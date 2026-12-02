@@ -104,7 +104,7 @@ namespace WarTable.EditorTools
                 float nx = gx / len, nz = gz / len; // 径向外方向
                 float theta = Mathf.Atan2(gz, gx);
                 float baseY = BoardMap.Height(gx, gz) * Y;
-                bool outlet = gz > 44f && BoardMap.RiverDistance(gx, gz) < BoardMap.RiverHalfWidth * 1.48f;
+                bool outlet = gz > BoardMap.HalfZ - 6f && BoardMap.RiverDistance(gx, gz) < BoardMap.RiverHalfWidth * 1.48f;
                 isOutlet[i] = outlet;
 
                 // 内沿紧咬地形边缘内缩 0.8 码，彻底杜绝缝隙漏光
@@ -133,17 +133,17 @@ namespace WarTable.EditorTools
 
                 float r3x = lx * 0.86f + nx * jag3;
                 float r3z = lz * 0.86f + nz * jag3;
-                float y3 = Mathf.Min(topY - dropAmt - 0.035f, -0.078f - nA * 0.025f);
+                float y3 = Mathf.Min(topY - dropAmt - 0.042f, -0.098f - nA * 0.032f);
                 r3[i] = new Vector3(r3x, y3, r3z);
 
                 float r4x = lx * 0.58f + nx * jag4;
                 float r4z = lz * 0.58f + nz * jag4;
-                float y4 = -0.185f - nB * 0.038f;
+                float y4 = -0.232f - nB * 0.046f;
                 r4[i] = new Vector3(r4x, y4, r4z);
 
                 float r5x = lx * 0.24f + nx * jag5;
                 float r5z = lz * 0.24f + nz * jag5;
-                float y5 = -0.295f - nA * 0.032f;
+                float y5 = -0.370f - nA * 0.040f;
                 r5[i] = new Vector3(r5x, y5, r5z);
             }
 
@@ -214,8 +214,8 @@ namespace WarTable.EditorTools
                 FlatQuad(r4[i], r4[j], r5[i], r5[j], colRockCool, colRockDeep, 1);
             }
 
-            // 浮岛底锥封底（指向核心悬垂尖锥 -0.37m）
-            Vector3 apex = new Vector3(0f, -0.375f, 0f);
+            // 浮岛底锥封底（指向核心悬垂尖锥 -0.47m）
+            Vector3 apex = new Vector3(0f, -0.470f, 0f);
             for (int i = 0; i < N; i++)
             {
                 int j = (i + 1) % N;
@@ -223,17 +223,17 @@ namespace WarTable.EditorTools
                 FlatTri(r5[i], apex, r5[j], colRockDeep * jit, (colRockDeep * 0.85f) * jit, colRockDeep * jit, 1);
             }
 
-            // 8 根悬垂尖锐倒锥石笋（底部起伏有力，消除单尖孤板感）
+            // 8 根悬垂尖锐倒锥石笋（适配 1.4× 浮岛底部尺寸）
             var spikes = new[]
             {
-                new Vector4( 0.00f, -0.26f,  0.00f, 0.23f),
-                new Vector4( 0.24f, -0.22f,  0.14f, 0.18f),
-                new Vector4(-0.26f, -0.22f,  0.16f, 0.19f),
-                new Vector4( 0.26f, -0.21f, -0.18f, 0.20f),
-                new Vector4(-0.24f, -0.21f, -0.20f, 0.19f),
-                new Vector4( 0.36f, -0.17f,  0.00f, 0.15f),
-                new Vector4(-0.35f, -0.16f, -0.02f, 0.15f),
-                new Vector4( 0.02f, -0.20f,  0.25f, 0.17f),
+                new Vector4( 0.00f, -0.32f,  0.00f, 0.29f),
+                new Vector4( 0.33f, -0.27f,  0.19f, 0.23f),
+                new Vector4(-0.35f, -0.27f,  0.22f, 0.24f),
+                new Vector4( 0.35f, -0.26f, -0.24f, 0.25f),
+                new Vector4(-0.33f, -0.26f, -0.27f, 0.24f),
+                new Vector4( 0.49f, -0.21f,  0.00f, 0.19f),
+                new Vector4(-0.48f, -0.20f, -0.03f, 0.19f),
+                new Vector4( 0.03f, -0.25f,  0.34f, 0.22f),
             };
             foreach (var sp in spikes)
                 AddSpire(v, nrm, col, tri, new Vector3(sp.x, sp.y, sp.z), sp.w * 0.45f, sp.w, colRockCool, colRockDeep * 0.82f, rnd);
@@ -261,17 +261,17 @@ namespace WarTable.EditorTools
             rockMesh.SetVertices(v); rockMesh.SetNormals(nrm); rockMesh.SetColors(col); rockMesh.SetTriangles(tri, 0);
             rockMesh.RecalculateBounds();
 
-            // 14 根青蓝魔法悬浮晶簇，斜插在悬崖底锥与岩笋周围
+            // 14 根青蓝魔法悬浮晶簇，斜插在悬崖底锥与岩笋周围（适配 1.4× 浮岛底部）
             var cv = new List<Vector3>(); var cn = new List<Vector3>(); var cc = new List<Color>(); var ct = new List<int>();
             Color cryBright = new Color(0.68f, 0.96f, 1.0f);
             Color cryBase = new Color(0.18f, 0.62f, 0.92f);
             for (int k = 0; k < 14; k++)
             {
                 float ang = k * Mathf.PI * 2f / 14f + 0.22f;
-                float rx = Mathf.Cos(ang) * (0.28f + (k % 3) * 0.08f);
-                float rz = Mathf.Sin(ang) * (0.22f + (k % 2) * 0.07f);
-                float cy = -0.21f - (k % 3) * 0.045f;
-                float cLen = 0.055f + (k % 3) * 0.024f;
+                float rx = Mathf.Cos(ang) * (0.37f + (k % 3) * 0.10f);
+                float rz = Mathf.Sin(ang) * (0.30f + (k % 2) * 0.09f);
+                float cy = -0.26f - (k % 3) * 0.055f;
+                float cLen = 0.070f + (k % 3) * 0.028f;
                 Vector3 dir = new Vector3(Mathf.Cos(ang) * 0.42f, -1f, Mathf.Sin(ang) * 0.42f).normalized;
                 AddCrystalPrism(cv, cn, cc, ct, new Vector3(rx, cy, rz), dir, cLen, cLen * 0.24f, cryBase, cryBright);
             }
@@ -381,28 +381,28 @@ namespace WarTable.EditorTools
             float zOut = BoardMap.HalfZ - 0.4f;
             float xOut = BoardMap.RiverX(zOut);
             Vector3 pOut = new Vector3(xOut * Y, BoardMap.WaterLevel * Y, zOut * Y);
-            Mesh mainFall = BuildCascadeMesh("Waterfall_Main", pOut, Vector3.forward, 0.072f, 0.095f, 0.050f, 0.34f);
+            Mesh mainFall = BuildCascadeMesh("Waterfall_Main", pOut, Vector3.forward, 0.082f, 0.110f, 0.060f, 0.42f);
             AddCascadeObj(root, "MainCliffWaterfall", mainFall, wfMat);
-            AddSplashParticles(root, "MainCrestMist", pOut + new Vector3(0f, 0.004f, 0.014f), mistMat, 0.030f, 0.020f, 22);
-            AddSplashParticles(root, "MainBottomMist", pOut + new Vector3(0f, -0.31f, 0.050f), mistMat, 0.055f, 0.042f, 32);
+            AddSplashParticles(root, "MainCrestMist", pOut + new Vector3(0f, 0.004f, 0.016f), mistMat, 0.034f, 0.024f, 24);
+            AddSplashParticles(root, "MainBottomMist", pOut + new Vector3(0f, -0.38f, 0.058f), mistMat, 0.064f, 0.048f, 34);
 
-            // 2. 左后叠瀑高峰山泉瀑布（贴合新内敛山峰南崖，两级跌落入河源深潭）
-            float rxSrc = BoardMap.RiverX(-31f);
-            Vector3 pTop = new Vector3((BoardMap.WaterfallPeak.x - 1.2f) * Y, 0.110f, -34.8f * Y);
-            Vector3 pMid = new Vector3((rxSrc + 1.4f) * Y, 0.050f, -32.8f * Y);
-            Vector3 pPool = new Vector3(rxSrc * Y, BoardMap.WaterLevel * Y - 0.002f, -30.8f * Y);
-            Mesh upFall = BuildSegmentFallMesh("Waterfall_PeakUpper", pTop, pMid, 0.028f, 0.038f);
-            Mesh loFall = BuildSegmentFallMesh("Waterfall_PeakLower", pMid, pPool, 0.036f, 0.048f);
+            // 2. 左后叠瀑高峰山泉瀑布（贴合 1.4× 新内敛山峰南崖，两级跌落入河源深潭）
+            float rxSrc = BoardMap.RiverX(-42.5f);
+            Vector3 pTop = new Vector3((BoardMap.WaterfallPeak.x - 1.5f) * Y, 0.132f, -48.5f * Y);
+            Vector3 pMid = new Vector3((rxSrc + 1.6f) * Y, 0.062f, -45.5f * Y);
+            Vector3 pPool = new Vector3(rxSrc * Y, BoardMap.WaterLevel * Y - 0.002f, -42.5f * Y);
+            Mesh upFall = BuildSegmentFallMesh("Waterfall_PeakUpper", pTop, pMid, 0.032f, 0.044f);
+            Mesh loFall = BuildSegmentFallMesh("Waterfall_PeakLower", pMid, pPool, 0.040f, 0.054f);
             AddCascadeObj(root, "PeakUpperWaterfall", upFall, wfMat);
             AddCascadeObj(root, "PeakLowerWaterfall", loFall, wfMat);
-            AddSplashParticles(root, "PeakMidMist", pMid + Vector3.up * 0.004f, mistMat, 0.020f, 0.018f, 16);
-            AddSplashParticles(root, "PeakPoolMist", pPool + Vector3.up * 0.004f, mistMat, 0.032f, 0.022f, 22);
+            AddSplashParticles(root, "PeakMidMist", pMid + Vector3.up * 0.004f, mistMat, 0.024f, 0.020f, 18);
+            AddSplashParticles(root, "PeakPoolMist", pPool + Vector3.up * 0.004f, mistMat, 0.036f, 0.026f, 24);
 
             // 3. 右后古堡峭壁飞泉（外沿跌下悬崖，平衡左右视觉）
-            Vector3 pRightCliff = new Vector3(-BoardMap.HalfX * Y - 0.015f, BoardMap.Height(-BoardMap.HalfX + 0.5f, -35f) * Y - 0.004f, -35f * Y);
-            Mesh rightFall = BuildCascadeMesh("Waterfall_RightSpring", pRightCliff, Vector3.left, 0.022f, 0.032f, 0.028f, 0.24f);
+            Vector3 pRightCliff = new Vector3(-BoardMap.HalfX * Y - 0.015f, BoardMap.Height(-BoardMap.HalfX + 0.5f, BoardMap.Knoll.y) * Y - 0.004f, BoardMap.Knoll.y * Y);
+            Mesh rightFall = BuildCascadeMesh("Waterfall_RightSpring", pRightCliff, Vector3.left, 0.026f, 0.038f, 0.032f, 0.30f);
             AddCascadeObj(root, "RightSpringWaterfall", rightFall, wfMat);
-            AddSplashParticles(root, "RightSpringMist", pRightCliff + new Vector3(-0.025f, -0.22f, 0f), mistMat, 0.026f, 0.025f, 18);
+            AddSplashParticles(root, "RightSpringMist", pRightCliff + new Vector3(-0.028f, -0.27f, 0f), mistMat, 0.030f, 0.028f, 20);
         }
 
         static GameObject AddCascadeObj(Transform parent, string name, Mesh mesh, Material mat)
@@ -580,18 +580,18 @@ namespace WarTable.EditorTools
             {
                 float a = k * Mathf.PI * 2f / 28f + ((float)rnd.NextDouble() - 0.5f) * 0.25f;
                 bool lowerBand = k < 18;
-                float rad = lowerBand ? (0.85f + (float)rnd.NextDouble() * 1.45f) : (1.55f + (float)rnd.NextDouble() * 1.65f);
+                float rad = lowerBand ? (1.15f + (float)rnd.NextDouble() * 1.85f) : (2.05f + (float)rnd.NextDouble() * 2.15f);
                 float cx = Mathf.Cos(a) * rad;
                 float cz = Mathf.Sin(a) * rad;
-                float cy = lowerBand ? (-0.28f - (float)rnd.NextDouble() * 0.20f) : (-0.06f + (float)rnd.NextDouble() * 0.45f);
+                float cy = lowerBand ? (-0.36f - (float)rnd.NextDouble() * 0.24f) : (-0.08f + (float)rnd.NextDouble() * 0.52f);
                 // 避开玩家正前方（+Z 近侧上方）与主力截屏相机的视锥走廊
-                if (cz > 0.42f && Mathf.Abs(cx) < 0.88f && cy > -0.22f) continue;
+                if (cz > 0.56f && Mathf.Abs(cx) < 1.15f && cy > -0.28f) continue;
 
                 var cgo = new GameObject($"Cloud_{cloudCount:00}");
                 cgo.transform.SetParent(cloudsRoot, false);
                 cgo.transform.localPosition = new Vector3(cx, cy, cz);
                 cgo.transform.localRotation = Quaternion.Euler(0f, (float)rnd.NextDouble() * 360f, 0f);
-                float sc = lowerBand ? (0.28f + (float)rnd.NextDouble() * 0.22f) : (0.20f + (float)rnd.NextDouble() * 0.24f);
+                float sc = lowerBand ? (0.34f + (float)rnd.NextDouble() * 0.26f) : (0.25f + (float)rnd.NextDouble() * 0.28f);
                 cgo.transform.localScale = new Vector3(sc * (1.1f + (float)rnd.NextDouble() * 0.3f), sc * 0.85f, sc);
                 cgo.AddComponent<MeshFilter>().sharedMesh = cloudMesh;
                 var cr = cgo.AddComponent<MeshRenderer>();
@@ -610,8 +610,8 @@ namespace WarTable.EditorTools
             float wfEndZ = (BoardMap.HalfZ * BoardMap.Yard + 0.06f) * BoardMap.BoardScale;
             foreach (var wc in new[]
             {
-                (dx:  0.00f, dy: -0.44f, dz: 0.02f, sc: 0.38f),
-                (dx: -0.14f, dy: -0.48f, dz: 0.08f, sc: 0.30f),
+                (dx:  0.00f, dy: -0.52f, dz: 0.02f, sc: 0.44f),
+                (dx: -0.16f, dy: -0.56f, dz: 0.08f, sc: 0.36f),
             })
             {
                 var cgo = new GameObject("Cloud_WaterfallBase");
@@ -628,7 +628,7 @@ namespace WarTable.EditorTools
                 bob.amplitude = 0.006f; bob.frequency = 0.55f; bob.phase = 1.2f;
             }
 
-            // 5 座精致多层岩阶卫星生态小浮岛环绕主岛空域（避开帅旗、镜头与画框边缘截断）
+            // 5 座精致多层岩阶卫星生态小浮岛环绕 1.4× 主岛空域（外推避免与主岛边缘穿插）
             var satRoot = new GameObject("SatelliteIslands").transform;
             satRoot.SetParent(previewRoot, false);
             var satRockMesh = SaveMesh(BuildMiniIslandMesh(), "SatelliteIslandMesh");
@@ -636,11 +636,11 @@ namespace WarTable.EditorTools
 
             var satSpecs = new[]
             {
-                (pos: new Vector3( 1.28f, -0.12f, -0.12f), sc: 0.12f, yaw:  25f, prop: "Tree_Oak_A", pYaw: 20f, pSc: 1.25f),
-                (pos: new Vector3( 1.36f,  0.26f, -1.28f), sc: 0.16f, yaw: 110f, prop: "Tree_Pine_A", pYaw: 40f, pSc: 1.45f),
-                (pos: new Vector3(-0.36f,  0.34f, -1.78f), sc: 0.18f, yaw: 195f, prop: "Ruined_Arch", pYaw: 15f, pSc: 1.35f),
-                (pos: new Vector3(-1.38f,  0.24f, -1.18f), sc: 0.15f, yaw: 260f, prop: "Tree_Oak_A", pYaw: -30f, pSc: 1.30f),
-                (pos: new Vector3(-1.18f, -0.08f,  0.14f), sc: 0.12f, yaw: -45f, prop: "Tree_Pine_A", pYaw: 75f, pSc: 1.25f),
+                (pos: new Vector3( 1.92f,  0.04f, -0.18f), sc: 0.15f, yaw:  25f, prop: "Tree_Oak_A", pYaw: 20f, pSc: 1.25f),
+                (pos: new Vector3( 1.82f,  0.34f, -1.72f), sc: 0.20f, yaw: 110f, prop: "Tree_Pine_A", pYaw: 40f, pSc: 1.45f),
+                (pos: new Vector3(-0.46f,  0.42f, -2.32f), sc: 0.22f, yaw: 195f, prop: "Ruined_Arch", pYaw: 15f, pSc: 1.35f),
+                (pos: new Vector3(-1.82f,  0.32f, -1.62f), sc: 0.19f, yaw: 260f, prop: "Tree_Oak_A", pYaw: -30f, pSc: 1.30f),
+                (pos: new Vector3(-1.84f,  0.04f,  0.14f), sc: 0.15f, yaw: -45f, prop: "Tree_Pine_A", pYaw: 75f, pSc: 1.25f),
             };
             for (int idx = 0; idx < satSpecs.Length; idx++)
             {

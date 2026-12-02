@@ -388,12 +388,12 @@ namespace WarTable.EditorTools
             }
         }
 
-        /// <summary>麦田：中心 (x, z)、边长（码）、转角。</summary>
+        /// <summary>麦田：中心 (x, z)、边长（码）、转角（移至 1.4× 外围东村梯田）。</summary>
         public static readonly Vector4[] Fields =
         {
-            new Vector4(-46.5f, 24f, 8f, 0.12f),
-            new Vector4(-54f, 42f, 8f, -0.08f),
-            new Vector4(-44.5f, 37.5f, 6f, 0.3f),
+            new Vector4(-64.5f, 32f, 9.0f, 0.12f),
+            new Vector4(-74.0f, 56f, 9.0f, -0.08f),
+            new Vector4(-62.0f, 50f, 7.5f, 0.30f),
         };
 
         public static bool InField(float x, float z)

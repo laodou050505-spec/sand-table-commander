@@ -37,29 +37,29 @@ namespace WarTable
             public Block(string troop, int count, float x, float z) { this.troop = troop; this.count = count; this.x = x; this.z = z; }
         }
 
-        /// <summary>MOBA 双路推塔 + 中央大野区对称开局布阵（码，模拟原型坐标：西路 +X、东路 −X、中央野区 0）。</summary>
+        /// <summary>1.4× 扩容 MOBA 双路推塔 + 中央野区对称开局布阵（码，模拟原型坐标：西路 +X、东路 −X、中央野区 0）。</summary>
         public static readonly Block[] Opening =
         {
             // 蓝方（Team 0, 南侧 +Z）
-            new("kd_guard",      5,  28.5f, 22.0f),
-            new("kd_hammer",     3,  31.5f, 25.5f),
-            new("kd_archer",     4,  26.5f, 26.8f),
-            new("kd_swordsman",  3,  12.0f, 21.5f),
-            new("kd_halberdier", 5,   0.0f, 22.0f),
-            new("kd_knight",     7, -10.5f, 21.0f),
-            new("kd_spearman",   6, -29.5f, 22.2f),
-            new("kd_footman",    5, -27.0f, 25.2f),
-            new("kd_crossbow",   3, -32.0f, 26.8f),
+            new("kd_guard",      5,  40.5f, 25.5f),
+            new("kd_hammer",     3,  43.5f, 29.0f),
+            new("kd_archer",     4,  38.5f, 29.8f),
+            new("kd_swordsman",  3,  17.0f, 26.5f),
+            new("kd_halberdier", 5,   0.0f, 28.5f),
+            new("kd_knight",     7, -15.5f, 27.0f),
+            new("kd_spearman",   6, -40.5f, 25.5f),
+            new("kd_footman",    5, -37.5f, 29.0f),
+            new("kd_crossbow",   3, -43.5f, 31.0f),
             // 红方（Team 1, 北侧 −Z，180° 中心对称）
-            new("cl_guardian",   5, -29.5f,-22.2f),
-            new("cl_crusher",    3, -32.0f,-25.5f),
-            new("cl_hunter",     6, -26.5f,-26.8f),
-            new("cl_berserker",  3, -12.0f,-21.5f),
-            new("cl_warrior",    5,   0.0f,-22.0f),
-            new("cl_wolfrider",  5,  10.5f,-21.0f),
-            new("cl_wolfarcher", 4,  -7.5f,-25.0f),
-            new("cl_pikeman",    5,  29.5f,-22.2f),
-            new("cl_skirmisher", 6,  27.5f,-25.8f),
+            new("cl_guardian",   5, -40.5f,-25.5f),
+            new("cl_crusher",    3, -43.5f,-29.0f),
+            new("cl_hunter",     6, -38.5f,-29.8f),
+            new("cl_berserker",  3, -17.0f,-26.5f),
+            new("cl_warrior",    5,   0.0f,-28.5f),
+            new("cl_wolfrider",  5,  15.5f,-27.0f),
+            new("cl_wolfarcher", 4, -11.0f,-32.0f),
+            new("cl_pikeman",    5,  40.5f,-25.5f),
+            new("cl_skirmisher", 6,  38.0f,-29.5f),
         };
 
         /// <summary>

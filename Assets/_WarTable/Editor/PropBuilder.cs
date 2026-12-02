@@ -135,9 +135,9 @@ namespace WarTable.EditorTools
         /// <summary>现代时代另外加的布景（只在现代出现）：岩丘哨位的沙袋、麦田物资点的弹药箱、石桥桥头的检查站（路障 + 沙袋，错开摆在路两边）。</summary>
         static readonly Place[] ModernExtra =
         {
-            new("M_Sandbags", -50f, -32.2f, 0f), new("M_Sandbags", -52.8f, -35f, 90f),
-            new("M_Crates", -52.6f, 28.8f, 30f),
-            new("M_Barricade", 41.4f, 9.3f, 5f), new("M_Sandbags", 41.4f, 2.3f, -8f),
+            new("M_Sandbags", -68.5f, -44.5f, 0f), new("M_Sandbags", -72.0f, -48.5f, 90f),
+            new("M_Crates", -72.5f, 39.5f, 30f),
+            new("M_Barricade", 58.2f, 12.2f, 5f), new("M_Sandbags", 58.2f, 3.0f, -8f),
         };
 
         /// <summary>
@@ -209,78 +209,78 @@ namespace WarTable.EditorTools
 
         public static readonly Place[] Layout =
         {
-            // ── 中场与双基地外侧火盆装饰（彻底让出 MOBA 双路、圣泉祭坛、双神符与 8 块草丛视野）
-            new("Campfire",  11.0f,  34.5f, 0f, 1.15f), new("Rock_B",  12.6f,  35.2f, 25f, 0.72f),
-            new("Campfire", -11.0f,  34.5f, 0f, 1.15f), new("Rock_B", -12.6f,  35.2f, 110f, 0.72f),
-            new("Campfire",  11.0f, -34.5f, 0f, 1.15f), new("Rock_B",  12.6f, -35.2f, 210f, 0.72f),
-            new("Campfire", -11.0f, -34.5f, 0f, 1.15f), new("Rock_B", -12.6f, -35.2f, 300f, 0.72f),
+            // ── 中场高台火盆装饰（彻底让出 112×112 主战场双路、战旗高台、双补给营与 8 块草丛视野）
+            new("Campfire",  14.5f,  48.0f, 0f, 1.15f), new("Rock_B",  16.4f,  48.8f, 25f, 0.75f),
+            new("Campfire", -14.5f,  48.0f, 0f, 1.15f), new("Rock_B", -16.4f,  48.8f, 110f, 0.75f),
+            new("Campfire",  14.5f, -48.0f, 0f, 1.15f), new("Rock_B",  16.4f, -48.8f, 210f, 0.75f),
+            new("Campfire", -14.5f, -48.0f, 0f, 1.15f), new("Rock_B", -16.4f, -48.8f, 300f, 0.75f),
 
-            // ── 外环两翼崖边断拱遗迹群 & 丰满植被（位于 |x|>=38.5，为 MOBA 东西主路让出宽阔信道）
-            new("Ruined_Arch",  39.2f, -8.5f, -55f, 1.0f), new("Cliff_Cluster",  40.2f, -12.2f,  30f, 0.90f),
-            new("Tree_Oak_A",   39.0f, -15.5f, 0f, 0.85f), new("Bush_A",        38.5f, -5.5f,   0f, 0.75f),
-            new("Ruined_Arch", -39.2f, -8.5f, 125f, 1.0f), new("Cliff_Cluster", -40.2f, -12.2f, -45f, 0.90f),
-            new("Tree_Oak_B",  -38.4f, 15.8f,  40f, 0.85f), new("Bush_A",       -38.5f, -3.8f,  80f, 0.75f),
+            // ── 外环两翼崖边断拱遗迹群 & 丰满植被（位于 |x|>=54.5，为 1.4× 地图双路让出宽阔信道）
+            new("Ruined_Arch",  54.2f, -10.5f, -55f, 1.05f), new("Cliff_Cluster",  55.5f, -14.8f,  30f, 0.92f),
+            new("Tree_Oak_A",   53.8f, -19.5f, 0f, 0.90f),   new("Bush_A",        54.5f,  -6.5f,   0f, 0.80f),
+            new("Ruined_Arch", -54.8f, -11.5f, 125f, 1.05f), new("Cliff_Cluster", -56.2f, -16.0f, -45f, 0.92f),
+            new("Tree_Oak_B",  -54.5f,  21.5f,  40f, 0.90f), new("Bush_A",       -54.2f,  -5.2f,  80f, 0.80f),
             // 两翼前后外缘点缀小树丛
-            new("Tree_Oak_B",   38.5f, 20.5f,  25f, 0.88f), new("Rock_B",  39.2f, 15.5f,  40f, 0.85f), new("Bush_A",  38.2f, 23.5f, 0f, 0.75f),
-            new("Tree_Pine_A", -38.5f,-18.5f,  15f, 0.85f), new("Rock_B", -39.2f,-15.8f,  90f, 0.85f), new("Bush_A", -38.2f,-22.5f, 50f, 0.75f),
-            new("Tree_Oak_A",   31.0f, 33.0f,  40f, 0.85f), new("Rock_A",  34.5f, 30.5f,  15f, 0.75f), new("Bush_A",  28.0f, 36.5f, 20f, 0.7f),
-            new("Tree_Oak_B",  -24.5f, 34.5f,  95f, 0.82f), new("Rock_B", -28.0f, 32.0f,  60f, 0.75f), new("Bush_A", -32.5f, 35.5f, 120f, 0.7f),
-            new("Tree_Pine_B",  29.5f,-32.5f,  10f, 0.88f), new("Rock_B",  25.5f,-34.5f, 140f, 0.75f), new("Tree_Oak_A", 34.0f,-30.0f, 65f, 0.85f),
-            new("Tree_Pine_A", -27.5f,-33.5f,  80f, 0.86f), new("Rock_A", -32.5f,-31.5f,  45f, 0.78f),
+            new("Tree_Oak_B",   55.0f,  28.5f,  25f, 0.92f), new("Rock_B",  56.0f,  22.5f,  40f, 0.88f), new("Bush_A",  54.5f,  32.5f, 0f, 0.80f),
+            new("Tree_Pine_A", -54.5f, -25.5f,  15f, 0.90f), new("Rock_B", -55.8f, -21.8f,  90f, 0.88f), new("Bush_A", -54.2f, -30.5f, 50f, 0.80f),
+            new("Tree_Oak_A",   45.5f,  46.0f,  40f, 0.90f), new("Rock_A",  49.5f,  42.5f,  15f, 0.80f), new("Bush_A",  42.0f,  50.5f, 20f, 0.75f),
+            new("Tree_Oak_B",  -38.5f,  48.5f,  95f, 0.88f), new("Rock_B", -43.5f,  45.5f,  60f, 0.78f), new("Bush_A", -47.5f,  50.0f, 120f, 0.75f),
+            new("Tree_Pine_B",  44.5f, -45.5f,  10f, 0.92f), new("Rock_B",  39.5f, -48.0f, 140f, 0.78f), new("Tree_Oak_A", 49.5f,-42.5f, 65f, 0.90f),
+            new("Tree_Pine_A", -41.5f, -46.5f,  80f, 0.90f), new("Rock_A", -47.5f, -44.0f,  45f, 0.82f),
 
             // ── 左右大桥迎宾骑士火盆雕像（正脸与火盆斜迎中心与前排镜头）
-            new("KnightStatue_Brazier", 41.5f, 1.0f, -40f), new("KnightStatue_Brazier", 41.5f, 11.0f, -55f),
-            new("KnightStatue_Brazier", -38.5f, 0.8f, 40f), new("KnightStatue_Brazier", -38.5f, 9.8f, 55f),
+            new("KnightStatue_Brazier",  58.5f,  2.0f, -40f, 1.10f), new("KnightStatue_Brazier",  58.5f, 14.5f, -55f, 1.10f),
+            new("KnightStatue_Brazier", -55.5f,  1.5f,  40f, 1.10f), new("KnightStatue_Brazier", -55.5f, 13.0f,  55f, 1.10f),
 
-            // ── 右侧布景带：童话村庄、教堂、牧场、悬崖哨塔、卡通大风车
-            new("Well", -52.2f, 2.0f, 0f), new("Market_Stall", -45.5f, 9f, 200f), new("Barrels_Crates", -42f, 11.6f, 35f), new("Wagon_Supply", -43f, -1f, 30f),
-            new("Cottage_B", -44.5f, -7.5f, 220f, 0.95f), new("Woodpile", -41.2f, -12.2f, 130f, 0.85f), new("Cottage_B", -45.5f, 16f, 120f), new("Cottage_C", -56f, 12f, 160f),
-            new("Woodpile", -57.5f, 6.5f, 90f), new("Haystack", -56f, 17.5f, 0f, 0.9f),
-            new("Chapel", -55.2f, -3.6f, 75f), new("Wall_Stone", -53.2f, -9.5f, 0f), new("Bush_A", -58.4f, -9.6f, 40f, 0.55f),
-            new("Wall_Stone", -52.6f, -14.1f, 90f, 1.5f), new("Wall_Stone", -52.6f, -19.75f, 90f, 1.5f), new("Wall_Stone", -52.6f, -25.25f, 90f, 1.5f),
-            new("Wall_Stone", -56.3f, -12.3f, 0f, 1.5f), new("Wall_Stone", -56.3f, -27.2f, 180f, 1.5f),
-            new("Sheep_Flock", -56.3f, -17f, 30f), new("Sheep_Flock", -55.8f, -23.5f, 150f, 0.9f),
-            new("Haystack", -44f, -15f, 40f, 0.85f), new("Tree_Oak_A", -44f, -22f, 0f, 0.85f), new("Bush_A", -41.6f, -18.2f, 60f, 0.7f),
+            // ── 右侧布景带（-X, -58..-80）：童话村庄、教堂、牧场、悬崖哨塔、卡通大风车
+            new("Well", -71.5f, 2.8f, 0f), new("Market_Stall", -63.5f, 12.5f, 200f), new("Barrels_Crates", -59.0f, 15.8f, 35f), new("Wagon_Supply", -60.5f, -1.5f, 30f),
+            new("Cottage_B", -62.0f, -10.5f, 220f, 1.0f), new("Woodpile", -58.5f, -16.8f, 130f, 0.90f), new("Cottage_B", -63.5f, 22.0f, 120f), new("Cottage_C", -76.5f, 16.5f, 160f),
+            new("Woodpile", -78.2f, 9.0f, 90f), new("Haystack", -76.5f, 24.0f, 0f, 0.95f),
+            new("Chapel", -75.5f, -5.0f, 75f), new("Wall_Stone", -73.0f, -13.2f, 0f), new("Bush_A", -78.5f, -13.2f, 40f, 0.65f),
+            new("Wall_Stone", -72.2f, -19.5f, 90f, 1.55f), new("Wall_Stone", -72.2f, -27.2f, 90f, 1.55f), new("Wall_Stone", -72.2f, -34.8f, 90f, 1.55f),
+            new("Wall_Stone", -76.8f, -17.0f, 0f, 1.55f), new("Wall_Stone", -76.8f, -37.2f, 180f, 1.55f),
+            new("Sheep_Flock", -76.8f, -23.5f, 30f), new("Sheep_Flock", -76.2f, -32.0f, 150f, 0.95f),
+            new("Haystack", -62.0f, -21.0f, 40f, 0.90f), new("Tree_Oak_A", -62.0f, -30.5f, 0f, 0.90f), new("Bush_A", -58.8f, -25.2f, 60f, 0.75f),
             // 右后古堡峭崖：哨塔 + 悬崖巨岩群 + 松树
-            new("Watchtower_Ruin", -50f, -35f, 200f), new("Cliff_Cluster", -56.2f, -36.0f, -60f, 1.05f), new("Cliff_Cluster", -42.5f, -37.5f, 20f, 0.90f),
-            new("Rock_A", -41.8f, -29.5f, 30f), new("Rock_B", -57.4f, -31.8f, 10f), new("Rock_B", -47.5f, -43.5f, 160f),
-            new("Tree_Pine_A", -55f, -44f, 0f), new("Tree_Pine_B", -43f, -45f, 70f, 0.8f),
+            new("Watchtower_Ruin", -68.5f, -48.5f, 200f, 1.12f), new("Cliff_Cluster", -76.8f, -50.0f, -60f, 1.12f), new("Cliff_Cluster", -59.5f, -52.0f, 20f, 0.95f),
+            new("Rock_A", -58.8f, -41.0f, 30f), new("Rock_B", -78.0f, -44.2f, 10f), new("Rock_B", -65.5f, -60.5f, 160f),
+            new("Tree_Pine_A", -75.5f, -61.0f, 0f), new("Tree_Pine_B", -59.5f, -62.5f, 70f, 0.85f),
             // 右前梯田：新卡通暖木风车 + 麦田 + 草垛
-            new("Windmill", -56f, 31.5f, 20f), new("Haystack", -50.2f, 32f, 0f), new("Tree_Oak_B", -42.5f, 46f, 30f, 0.8f),
+            new("Windmill", -76.5f, 43.0f, 20f, 1.08f), new("Haystack", -69.5f, 44.0f, 0f), new("Tree_Oak_B", -59.0f, 62.5f, 30f, 0.85f),
 
-            // ── 左侧布景带：深谷河道、双拱石桥、叠瀑高峰悬崖与秋林
-            new("Bridge_Stone", BoardMap.RiverX(BoardMap.BridgeZ), BoardMap.BridgeZ, 0f, 1.45f),
-            new("Jetty_Boat", 45.6f, 22f, 90f), new("Barrels_Crates", 42.6f, 24f, 110f), new("Bush_A", 42.3f, 19.5f, 0f, 0.7f),
-            new("Tree_Oak_A", 38.3f, -20.5f, 0f), new("Rock_B", 40.6f, -25.5f, 70f, 0.6f),
-            new("Tree_Oak_B", 40.8f, 37f, 60f, 0.85f),
-            new("Woodpile", 55f, 11f, 200f), new("Tree_Pine_A", 56f, 16.5f, 20f, 0.8f), new("Bush_A", 55f, -5.5f, 0f, 0.75f), new("Rock_B", 55.5f, -10f, 120f, 0.75f),
+            // ── 左侧布景带（+X, 60..80）：深谷河道、双拱石桥、叠瀑高峰悬崖与秋林
+            new("Bridge_Stone", BoardMap.RiverX(BoardMap.BridgeZ), BoardMap.BridgeZ, 0f, 1.65f),
+            new("Jetty_Boat", 62.8f, 30.5f, 90f, 1.10f), new("Barrels_Crates", 58.8f, 33.2f, 110f), new("Bush_A", 58.5f, 27.0f, 0f, 0.75f),
+            new("Tree_Oak_A", 53.5f, -28.0f, 0f), new("Rock_B", 56.5f, -35.0f, 70f, 0.65f),
+            new("Tree_Oak_B", 57.0f, 51.5f, 60f, 0.90f),
+            new("Woodpile", 75.5f, 15.0f, 200f), new("Tree_Pine_A", 77.0f, 22.8f, 20f, 0.85f), new("Bush_A", 75.5f, -7.5f, 0f, 0.80f), new("Rock_B", 76.2f, -14.0f, 120f, 0.80f),
             // 左后叠瀑高峰悬崖岩群 + 松林红枫
-            new("Cliff_Cluster", 53.8f, -37.2f, 45f, 1.05f), new("Cliff_Cluster", 44.5f, -40.5f, -20f, 0.90f),
-            new("Tree_Pine_B", 54f, -34f, 0f), new("Tree_Pine_A", 51.5f, -27f, 40f, 0.9f), new("Tree_Oak_B", 55f, -21f, 120f, 0.9f),
-            new("Rock_A", 51f, -43f, 30f, 0.8f), new("Bush_A", 50.5f, -17.5f, 0f, 0.8f), new("Tree_Pine_A", 56.5f, -46f, 80f, 0.8f),
-            new("Tree_Pine_B", 56.8f, -13.5f, 200f, 0.8f), new("Rock_B", 58f, -17.6f, 40f, 0.6f),
+            new("Cliff_Cluster", 74.2f, -51.5f, 45f, 1.12f), new("Cliff_Cluster", 62.0f, -56.0f, -20f, 0.95f),
+            new("Tree_Pine_B", 74.5f, -47.0f, 0f), new("Tree_Pine_A", 71.2f, -37.5f, 40f, 0.95f), new("Tree_Oak_B", 76.0f, -29.0f, 120f, 0.95f),
+            new("Rock_A", 71.0f, -59.5f, 30f, 0.85f), new("Bush_A", 70.0f, -24.5f, 0f, 0.85f), new("Tree_Pine_A", 77.5f, -63.5f, 80f, 0.85f),
+            new("Tree_Pine_B", 77.8f, -18.5f, 200f, 0.85f), new("Rock_B", 79.0f, -24.2f, 40f, 0.65f),
             // 左前立石小丘：立石圈 + 松树
-            new("Standing_Stones", 53f, 36f, 0f), new("Tree_Pine_A", 56.5f, 44.5f, 0f, 0.85f), new("Tree_Pine_B", 56f, 27.5f, 60f, 0.8f), new("Bush_A", 52f, 31f, 90f, 0.7f),
+            new("Standing_Stones", 73.5f, 49.0f, 0f), new("Tree_Pine_A", 77.5f, 61.5f, 0f, 0.90f), new("Tree_Pine_B", 77.0f, 38.0f, 60f, 0.85f), new("Bush_A", 72.0f, 43.0f, 90f, 0.75f),
 
-            // ── 南侧蓝军王国宏大主城大本营（z = +44..+48）
-            new("Kingdom_Gatehouse", -1.5f, 46.2f, 180f, 1.0f), new("std:kingdom", 5.2f, 43.2f, 22f),
-            new("Wall_Stone", -8.0f, 46.0f, 0f, 1.1f), new("Wall_Stone", 4.8f, 46.0f, 0f, 1.1f),
-            new("Tent_Kingdom_B", -12.5f, 45.8f, 180f), new("Barrels_Crates", -16.8f, 47.0f, 150f, 0.9f),
-            new("proc:pavilion", -21.5f, 45.6f, 165f), new("proc:pavilion", -28.0f, 45.2f, 195f, 0.92f), new("Campfire", -24.5f, 42.0f, 0f),
-            new("Woodpile", -24.5f, 48.2f, 180f, 0.85f), new("Barrels_Crates", -32.2f, 42.8f, 60f, 0.85f),
-            new("Weapon_Rack", 9.0f, 42.6f, 180f), new("Weapon_Rack", 13.6f, 42.4f, 170f, 0.95f), new("proc:pavilion", 11.5f, 46.6f, 190f, 0.95f),
-            new("Barrels_Crates", 17.2f, 46.2f, 20f), new("Wagon_Supply", 21.5f, 43.8f, 100f),
-            new("Archery_Target", 28.5f, 45.5f, 180f), new("Haystack", 32.8f, 47f, 0f, 0.8f), new("Barrels_Crates", 33.6f, 43.4f, 80f, 0.75f),
-            new("Tree_Oak_A", -36.5f, 46f, 80f, 0.8f), new("Bush_A", -39.5f, 41.8f, 30f, 0.7f),
+            // ── 南侧蓝军王国宏大外营地（z = +59..+67；主堡门楼已迁至 MOBA 主战核心 (0,49)）
+            new("std:kingdom", 10.5f, 59.5f, 22f, 1.12f),
+            new("Wall_Stone", -11.5f, 64.0f, 0f, 1.25f), new("Wall_Stone", 7.5f, 64.0f, 0f, 1.25f),
+            new("Tent_Kingdom_B", -17.5f, 63.5f, 180f, 1.08f), new("Barrels_Crates", -23.5f, 65.0f, 150f, 0.95f),
+            new("proc:pavilion", -30.0f, 63.2f, 165f, 1.05f), new("proc:pavilion", -39.0f, 62.6f, 195f, 0.98f), new("Campfire", -34.2f, 58.5f, 0f),
+            new("Woodpile", -34.2f, 66.8f, 180f, 0.90f), new("Barrels_Crates", -44.8f, 59.5f, 60f, 0.90f),
+            new("Weapon_Rack", 13.5f, 59.0f, 180f), new("Weapon_Rack", 19.5f, 58.8f, 170f, 0.98f), new("proc:pavilion", 16.5f, 64.5f, 190f, 1.0f),
+            new("Barrels_Crates", 24.5f, 64.0f, 20f), new("Wagon_Supply", 30.2f, 60.8f, 100f),
+            new("Archery_Target", 39.8f, 63.0f, 180f), new("Haystack", 45.5f, 65.2f, 0f, 0.85f), new("Barrels_Crates", 46.8f, 60.2f, 80f, 0.80f),
+            new("Tree_Oak_A", -50.8f, 63.8f, 80f, 0.85f), new("Bush_A", -55.0f, 58.2f, 30f, 0.75f),
 
-            // ── 北侧红军部落宏大要塞大本营（z = -44..-48）
-            new("Clan_Stronghold", 3.5f, -45.8f, 0f, 1.05f), new("std:clan", -5.2f, -42.5f, 22f),
-            new("Cliff_Cluster", 11.8f, -46.6f, 25f, 0.85f), new("Cliff_Cluster", -4.8f, -46.8f, -30f, 0.80f),
-            new("Tent_Clan_A", -11.5f, -45f, -15f), new("Campfire", -16.5f, -43f, 0f), new("Tent_Clan_A", -21.5f, -44.3f, 10f, 0.95f),
-            new("Tent_Clan_A", 16.5f, -45f, 10f), new("Campfire", 21.5f, -42.5f, 0f), new("Woodpile", 20.4f, -45.4f, 20f),
-            new("Palisade_Clan", -31f, -47.6f, 0f), new("Palisade_Clan", -25.0f, -48.6f, 0f), new("Palisade_Clan", 24.5f, -48f, 0f), new("Palisade_Clan", 31f, -47.6f, 0f),
-            new("Tent_Clan_A", 28f, -43.4f, 20f, 0.9f), new("Woodpile", -27.5f, -43f, 0f, 0.85f), new("Rock_B", 9.5f, -48f, 0f, 0.7f),
-            new("Tree_Dead", -37f, -43.5f, 30f), new("Tree_Dead", 37.5f, -42.5f, 200f, 0.9f), new("Rock_A", 37.8f, -47.8f, 120f, 0.6f),
+            // ── 北侧红军部落宏大外营地（z = -59..-67；主堡要塞已迁至 MOBA 主战核心 (0,-49)）
+            new("std:clan", -10.5f, -59.5f, 22f, 1.12f),
+            new("Cliff_Cluster", 16.5f, -64.5f, 25f, 0.92f), new("Cliff_Cluster", -7.0f, -64.8f, -30f, 0.88f),
+            new("Tent_Clan_A", -16.5f, -62.5f, -15f, 1.05f), new("Campfire", -23.0f, -59.8f, 0f), new("Tent_Clan_A", -30.0f, -61.5f, 10f, 1.0f),
+            new("Tent_Clan_A", 23.0f, -62.5f, 10f, 1.05f), new("Campfire", 30.0f, -59.2f, 0f), new("Woodpile", 28.5f, -63.2f, 20f),
+            new("Palisade_Clan", -43.0f, -66.0f, 0f, 1.08f), new("Palisade_Clan", -34.5f, -67.2f, 0f, 1.08f), new("Palisade_Clan", 34.0f, -66.5f, 0f, 1.08f), new("Palisade_Clan", 43.0f, -66.0f, 0f, 1.08f),
+            new("Tent_Clan_A", 39.0f, -60.5f, 20f, 0.95f), new("Woodpile", -38.5f, -60.0f, 0f, 0.90f), new("Rock_B", 13.5f, -66.5f, 0f, 0.75f),
+            new("Tree_Dead", -51.5f, -60.5f, 30f), new("Tree_Dead", 52.0f, -59.2f, 200f, 0.95f), new("Rock_A", 52.5f, -66.2f, 120f, 0.65f),
         };
 
         [MenuItem("WarTable/4 摆放布景")]
@@ -369,7 +369,7 @@ namespace WarTable.EditorTools
                 if (ms != null && ms.Value.id != "=") mid = ms.Value.id;
                 // 深空（4）：对照表 → 远侧换矿帮版 → 个别位置另外指定
                 string sid = Space.TryGetValue(p.id, out var s0) ? s0 : null;
-                if (sid != null && p.z < -38f && SpaceRedSide.TryGetValue(sid, out var srs)) sid = srs;   // 只有最远那一排（矿帮营地）；右侧整条布景带都是星枪团的基地
+                if (sid != null && p.z < -52f && SpaceRedSide.TryGetValue(sid, out var srs)) sid = srs;   // 最远一排红方矿帮营地；其余为星枪团基地
                 if (SpaceAt.TryGetValue((p.id, p.x, p.z), out var sat)) sid = sat;
                 foreach (var (era, tid) in new[] { (1, gid), (2, mid), (3, fid), (4, sid) })
                 {

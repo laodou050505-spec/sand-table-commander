@@ -978,7 +978,7 @@ namespace WarTable.Sim
                                + Math.Sqrt((e.X - anchorX) * (e.X - anchorX) + (e.Z - anchorZ) * (e.Z - anchorZ)) * 0.2;
 
                 if (_battle.Moba != null && !bow && !_battle.Moba.Nav.HasLineOfSight(a.X, a.Z, e.X, e.Z, 0.5))
-                    score += 22.0;
+                    score += 30.0;
 
                 var wl = _battle.Terrain.Wall;
                 if (wl != null && _battle.Siege && wl.GateClosed
@@ -1818,27 +1818,36 @@ namespace WarTable.Sim
             int enemyTeam = 1 - a.Team;
             if (a.MobaLane != 0)
             {
+                // 边路部队：严格按外塔(Tier=1) -> 高地塔(Tier=2) 顺序推进本路
+                MobaStructure? laneTarget = null;
                 foreach (var st in moba.Structures)
-                    if (!st.Destroyed && st.Team == enemyTeam && !st.IsCrystal && st.Lane == a.MobaLane)
-                        return st;
+                {
+                    if (st.Destroyed || st.Team != enemyTeam || st.IsCrystal || st.Lane != a.MobaLane) continue;
+                    if (laneTarget == null || st.Tier < laneTarget.Tier) laneTarget = st;
+                }
+                if (laneTarget != null) return laneTarget;
             }
             else
             {
-                // 中野游走兵团：若敌方双塔犹存先就近帮破一路以剥除水晶 60% 护盾
+                // 中野游走兵团：优先协攻距离最近、Tier 最低的外/高地箭楼，打通一路以剥除主堡加固
                 MobaStructure? nearestOuter = null;
+                int bestTier = int.MaxValue;
                 double od = double.PositiveInfinity;
                 foreach (var st in moba.Structures)
                 {
-                    if (st.Destroyed || st.Team == a.Team || st.IsCrystal) continue;
+                    if (st.Destroyed || st.Team != enemyTeam || st.IsCrystal) continue;
                     double d = Dist2D(a.X, a.Z, st.Cx, st.Cz);
-                    if (d < od) { od = d; nearestOuter = st; }
+                    if (st.Tier < bestTier || (st.Tier == bestTier && d < od))
+                    {
+                        bestTier = st.Tier; od = d; nearestOuter = st;
+                    }
                 }
                 if (nearestOuter != null) return nearestOuter;
             }
             foreach (var st in moba.Structures)
                 if (!st.Destroyed && st.Team == enemyTeam && st.IsCrystal)
                     return st;
-            return NearestEnemyStruct(moba, a.Team, a.X, a.Z, 200.0);
+            return NearestEnemyStruct(moba, a.Team, a.X, a.Z, 260.0);
         }
 
         bool AttackOrApproachStruct(Agent a, MobaState moba, MobaStructure st)
@@ -1916,16 +1925,16 @@ namespace WarTable.Sim
 
             // 2) 草丛刺客（双手剑 / 狂战士）：前期潜入河口草丛隐身蓄势，敌人迫近再破隐伏击
             bool isBushAssassin = a.Troop.Id is "kd_swordsman" or "cl_berserker";
-            if (isBushAssassin && !b.AmbushDone && _battle.Time < 15.0)
+            if (isBushAssassin && !b.AmbushDone && _battle.Time < 22.0)
             {
-                if (a.InBush && target != null && targetLos && targetDist <= 10.5)
+                if (a.InBush && target != null && targetLos && targetDist <= 12.0)
                 {
                     b.AmbushDone = true;
                 }
                 else
                 {
                     MobaBushZone? bestBush = null;
-                    double bestBd = 24.0;
+                    double bestBd = 34.0;
                     foreach (var bz in moba.Bushes)
                     {
                         double bd = Dist2D(a.X, a.Z, bz.Cx, bz.Cz);
@@ -1953,13 +1962,13 @@ namespace WarTable.Sim
                 }
             }
 
-            // 3) 骑兵野区神符抢夺与侧翼穿插包抄
+            // 3) 骑兵野区战备补给营抢夺与侧翼穿插包抄
             if (Agent.Mounted(a))
             {
-                if (target != null && targetLos && targetDist < 14.0)
+                if (target != null && targetLos && targetDist < 15.0)
                     return false; // 交给骑战或骑射贴身战斗
                 MobaRune? activeRune = null;
-                double rdBest = 28.0;
+                double rdBest = 42.0;
                 foreach (var r in moba.Runes)
                 {
                     if (!r.Active) continue;
@@ -1972,27 +1981,27 @@ namespace WarTable.Sim
                     SteerMobaRide(a, moba, activeRune.Cx, activeRune.Cz, 1.0);
                     return true;
                 }
-                if (moba.Altar.Owner != a.Team && _battle.Time < 20.0 && Dist2D(a.X, a.Z, moba.Altar.Cx, moba.Altar.Cz) < 25.0)
+                if (moba.Altar.Owner != a.Team && _battle.Time < 28.0 && Dist2D(a.X, a.Z, moba.Altar.Cx, moba.Altar.Cz) < 38.0)
                 {
                     if (a.Troop.Role == Role.HorseArcher && target != null && targetDist < 18.0) return false;
                     SteerMobaRide(a, moba, moba.Altar.Cx, moba.Altar.Cz, 1.0);
                     return true;
                 }
-                if (target != null && targetDist < 34.0) return false;
+                if (target != null && targetDist < 42.0) return false;
                 var goalCav = FindMobaGoalStruct(moba, a);
                 if (goalCav != null) return AttackOrApproachStruct(a, moba, goalCav);
                 return false;
             }
 
-            // 4) 中路圣泉争夺组（长戟兵 / 赤牙战士 / 圣泉增援）：优先夺下中央祭坛
+            // 4) 中路战旗高台争夺组（长戟兵 / 赤牙战士 / 高台增援）：优先夺下中央战旗
             if (a.MobaLane == 0 && !isBushAssassin)
             {
                 double altarDist = Dist2D(a.X, a.Z, moba.Altar.Cx, moba.Altar.Cz);
-                if (moba.Altar.Owner != a.Team && altarDist < 32.0)
+                if (moba.Altar.Owner != a.Team && altarDist < 48.0)
                 {
-                    if (target != null && targetLos && targetDist < 7.0) return false;
-                    if (altarDist > 3.2) { SteerMobaFoot(a, moba, moba.Altar.Cx, moba.Altar.Cz); return true; }
-                    if (target == null || !targetLos || targetDist > 6.5)
+                    if (target != null && targetLos && targetDist < 7.5) return false;
+                    if (altarDist > 3.5) { SteerMobaFoot(a, moba, moba.Altar.Cx, moba.Altar.Cz); return true; }
+                    if (target == null || !targetLos || targetDist > 7.0)
                     {
                         a.Input.MoveX = a.Input.MoveZ = 0;
                         if (Agent.HasShield(a) && ArrowsIncoming(a)) a.Input.Block = Dir.Up;
@@ -2007,11 +2016,11 @@ namespace WarTable.Sim
             {
                 double sd = Dist2D(a.X, a.Z, goalSt.Cx, goalSt.Cz);
                 bool isSiegeBreaker = a.Troop.Id is "kd_hammer" or "cl_crusher";
-                if (isSiegeBreaker && sd <= 12.0 && (target == null || !targetLos || targetDist > 2.6))
+                if (isSiegeBreaker && sd <= 16.0 && (target == null || !targetLos || targetDist > 2.8))
                     return AttackOrApproachStruct(a, moba, goalSt);
 
                 bool isTankShield = a.Troop.Id is "kd_guard" or "cl_guardian";
-                if (isTankShield && sd <= 14.0 && (target == null || !targetLos || targetDist > 6.5))
+                if (isTankShield && sd <= 18.0 && (target == null || !targetLos || targetDist > 6.5))
                     return AttackOrApproachStruct(a, moba, goalSt);
 
                 if (a.Troop.Role == Role.Archer)
@@ -2020,7 +2029,7 @@ namespace WarTable.Sim
                     return AttackOrApproachStruct(a, moba, goalSt);
                 }
 
-                if (target == null || !targetLos || targetDist > 8.5)
+                if (target == null || !targetLos || targetDist > 9.5)
                     return AttackOrApproachStruct(a, moba, goalSt);
             }
             return false;

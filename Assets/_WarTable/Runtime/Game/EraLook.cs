@@ -272,10 +272,15 @@ namespace WarTable.Game
                             mpb.SetColor("_ShadowColor", new Color(0.22f, 0.08f, 0.14f));
                             mpb.SetColor("_EmissionColor", new Color(0.36f, 0.08f, 0.14f));
                         }
-                        else if (mname.Contains("SiegeWood"))
+                        else if (mname.Contains("SiegeWood") || mname.Contains("MobaWood") || mname.Contains("DrumSkin") || mname.Contains("AltarBanner"))
                         {
                             mpb.SetColor("_BaseColor", new Color(0.32f, 0.36f, 0.44f));
                             mpb.SetColor("_ShadowColor", new Color(0.14f, 0.16f, 0.24f));
+                        }
+                        else if (mname.Contains("MobaIron") || mname.Contains("Kingdom_Gatehouse") || mname.Contains("Clan_Stronghold"))
+                        {
+                            mpb.SetColor("_BaseColor", new Color(0.50f, 0.56f, 0.68f));
+                            mpb.SetColor("_ShadowColor", new Color(0.18f, 0.22f, 0.34f));
                         }
                         else if (mname.Contains("Stone") || mname.Contains("Deck") || mname.Contains("Trim"))
                         {

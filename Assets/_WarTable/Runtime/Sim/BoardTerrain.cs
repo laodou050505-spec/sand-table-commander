@@ -16,7 +16,7 @@ namespace WarTable.Sim
         private readonly Wall? _siegeWall;
         public MobaState? Moba { get; set; }
 
-        public BoardTerrain(double half = 40.0) : base(half)
+        public BoardTerrain(double half = BoardMap.Half) : base(half)
         {
             foreach (var h in BoardMap.Hills)
                 if (Math.Abs(h.x) <= half + 5 && Math.Abs(h.y) <= half + 2)

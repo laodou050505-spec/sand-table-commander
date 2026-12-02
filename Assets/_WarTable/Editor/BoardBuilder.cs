@@ -117,7 +117,7 @@ namespace WarTable.EditorTools
 
         // ---------------------------------------------------------------- 地形
 
-        const int N = 180;   // 每格约 5.6 mm（起伏都很缓，草地细节靠贴图；240 格时地形一张就 14 万面）
+        const int N = 220;   // 1.4× 扩容地图保持细腻网格密度（约 12 万面）
 
         static void BuildTerrain(Transform root)
         {
@@ -170,8 +170,8 @@ namespace WarTable.EditorTools
                     mm.SetColor("_DirtColor", new Color(0.92f, 0.88f, 0.82f));
                     mm.SetColor("_RockColor", new Color(0.90f, 0.92f, 0.98f));
                     mm.SetColor("_SandColor", new Color(0.94f, 0.90f, 0.82f));
-                    mm.SetFloat("_Tile", 5.2f);
-                    mm.SetFloat("_RockTile", 6.5f);
+                    mm.SetFloat("_Tile", 6.8f);
+                    mm.SetFloat("_RockTile", 8.2f);
                     mm.SetFloat("_BlendSharp", 4.0f);
                 }
                 else

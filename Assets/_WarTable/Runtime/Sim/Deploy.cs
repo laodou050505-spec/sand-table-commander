@@ -308,33 +308,33 @@ namespace WarTable.Sim
                     }
                     if (team == 0)
                     {
-                        PlaceMoba("kd_guard",      29.5, 22.2, -1, "shieldwall");
-                        PlaceMoba("kd_hammer",     32.0, 25.5, -1, "line");
-                        PlaceMoba("kd_archer",     26.5, 26.8, -1, "loose");
-                        PlaceMoba("kd_swordsman",  12.0, 21.5,  0, "line");
-                        PlaceMoba("kd_halberdier",  0.0, 22.0,  0, "line");
-                        PlaceMoba("kd_knight",    -10.5, 21.0,  0, "line", files: 3);
-                        PlaceMoba("kd_spearman",  -29.5, 22.2,  1, "line");
-                        PlaceMoba("kd_footman",   -27.0, 25.2,  1, "line");
-                        PlaceMoba("kd_crossbow",  -32.0, 26.8,  1, "loose");
+                        PlaceMoba("kd_guard",      40.5, 25.5, -1, "shieldwall");
+                        PlaceMoba("kd_hammer",     43.5, 29.0, -1, "line");
+                        PlaceMoba("kd_archer",     38.5, 29.8, -1, "loose");
+                        PlaceMoba("kd_swordsman",  17.0, 26.5,  0, "line");
+                        PlaceMoba("kd_halberdier",  0.0, 28.5,  0, "line");
+                        PlaceMoba("kd_knight",    -15.5, 27.0,  0, "line", files: 3);
+                        PlaceMoba("kd_spearman",  -40.5, 25.5,  1, "line");
+                        PlaceMoba("kd_footman",   -37.5, 29.0,  1, "line");
+                        PlaceMoba("kd_crossbow",  -43.5, 31.0,  1, "loose");
                         var placed0 = new HashSet<string> { "kd_guard","kd_hammer","kd_archer","kd_swordsman","kd_halberdier","kd_knight","kd_spearman","kd_footman","kd_crossbow" };
                         var extra0 = seen.Where(id => !placed0.Contains(id)).Select(id => Mk(id, counts[id])).ToList();
-                        if (extra0.Count > 0) { Row(extra0, 30.0, 3.5); blocks.AddRange(extra0); }
+                        if (extra0.Count > 0) { Row(extra0, 42.0, 4.0); blocks.AddRange(extra0); }
                     }
                     else
                     {
-                        PlaceMoba("cl_guardian",  -29.5,-22.2,  1, "shieldwall");
-                        PlaceMoba("cl_crusher",   -32.0,-25.5,  1, "line");
-                        PlaceMoba("cl_hunter",    -26.5,-26.8,  1, "loose");
-                        PlaceMoba("cl_berserker", -12.0,-21.5,  0, "line");
-                        PlaceMoba("cl_warrior",     0.0,-22.0,  0, "line");
-                        PlaceMoba("cl_wolfrider",  10.5,-21.0,  0, "line", files: 3);
-                        PlaceMoba("cl_wolfarcher", -7.5,-25.0,  0, "loose");
-                        PlaceMoba("cl_pikeman",    29.5,-22.2, -1, "line");
-                        PlaceMoba("cl_skirmisher", 27.5,-25.8, -1, "loose");
+                        PlaceMoba("cl_guardian",  -40.5,-25.5,  1, "shieldwall");
+                        PlaceMoba("cl_crusher",   -43.5,-29.0,  1, "line");
+                        PlaceMoba("cl_hunter",    -38.5,-29.8,  1, "loose");
+                        PlaceMoba("cl_berserker", -17.0,-26.5,  0, "line");
+                        PlaceMoba("cl_warrior",     0.0,-28.5,  0, "line");
+                        PlaceMoba("cl_wolfrider",  15.5,-27.0,  0, "line", files: 3);
+                        PlaceMoba("cl_wolfarcher",-11.0,-32.0,  0, "loose");
+                        PlaceMoba("cl_pikeman",    40.5,-25.5, -1, "line");
+                        PlaceMoba("cl_skirmisher", 38.0,-29.5, -1, "loose");
                         var placed1 = new HashSet<string> { "cl_guardian","cl_crusher","cl_hunter","cl_berserker","cl_warrior","cl_wolfrider","cl_wolfarcher","cl_pikeman","cl_skirmisher" };
                         var extra1 = seen.Where(id => !placed1.Contains(id)).Select(id => Mk(id, counts[id])).ToList();
-                        if (extra1.Count > 0) { Row(extra1, -30.0, 3.5); blocks.AddRange(extra1); }
+                        if (extra1.Count > 0) { Row(extra1, -42.0, 4.0); blocks.AddRange(extra1); }
                     }
                     continue;
                 }
@@ -589,7 +589,7 @@ namespace WarTable.Sim
             }
             a.X = x;
             a.Z = z;
-            a.MobaLane = a.X > 16.0 ? -1 : a.X < -16.0 ? 1 : 0;
+            a.MobaLane = a.X > 27.5 ? -1 : a.X < -27.5 ? 1 : 0;
             var sw = b.Terrain.Wall;
             double hl = sw != null && sw.HalfLength > 0 ? sw.HalfLength : h;
             bool onWall = sw != null && b.Siege && a.Team == 1 && !m

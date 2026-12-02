@@ -16,14 +16,16 @@ namespace WarTable.Sim
             => Math.Abs(x - Cx) <= HalfW + pad && Math.Abs(z - Cz) <= HalfD + pad;
     }
 
-    /// <summary>MOBA 防御外塔与主城水晶（含护盾减伤、自动锁敌与被拆毁废墟）。</summary>
+    /// <summary>MOBA 防御箭楼与核心主堡（含分层城防加固、自动锁敌与被拆毁废墟）。</summary>
     public sealed class MobaStructure
     {
         public string Id = "";
         public string Name = "";
         public int Team;
-        /// <summary>-1=西路，0=中核水晶，+1=东路。</summary>
+        /// <summary>-1=西路，0=中核主堡，+1=东路。</summary>
         public int Lane;
+        /// <summary>1=外箭楼，2=高地箭楼，3=核心主堡。</summary>
+        public int Tier;
         public bool IsCrystal;
         public double Cx, Cz;
         public double Radius;
@@ -35,14 +37,30 @@ namespace WarTable.Sim
         public int LastTargetId;
         public bool Destroyed => Hp <= 0.0;
 
-        /// <summary>己方尚有外塔健在时，主城水晶享受 60% 护盾减伤。</summary>
+        /// <summary>
+        /// 分层城防加固：
+        /// - 高地箭楼（Tier=2）：同路外箭楼（Tier=1）尚存时享受 40% 加固减伤；
+        /// - 核心主堡（IsCrystal）：两路（西或东）中尚未有一路外塔+高地塔全破时，享受 60% 加固减伤。
+        /// </summary>
         public bool Shielded(MobaState arena)
         {
-            if (!IsCrystal || Destroyed) return false;
+            if (Destroyed) return false;
+            if (!IsCrystal)
+            {
+                if (Tier != 2) return false;
+                foreach (var s in arena.Structures)
+                    if (!s.IsCrystal && s.Team == Team && s.Lane == Lane && s.Tier == 1 && !s.Destroyed)
+                        return true;
+                return false;
+            }
+            bool westOpen = true, eastOpen = true;
             foreach (var s in arena.Structures)
-                if (!s.IsCrystal && s.Team == Team && !s.Destroyed)
-                    return true;
-            return false;
+            {
+                if (s.IsCrystal || s.Team != Team || s.Destroyed) continue;
+                if (s.Lane < 0) westOpen = false;
+                else if (s.Lane > 0) eastOpen = false;
+            }
+            return !(westOpen || eastOpen);
         }
     }
 
@@ -89,28 +107,32 @@ namespace WarTable.Sim
         public MobaNav(MobaState arena)
         {
             _arena = arena;
-            // 19 节点全部置于 Sim 坐标系中严格无障碍宽阔通道心
+            // 23 节点全部置于 1.4× 大地图 Sim 坐标系中严格无障碍宽阔通道心
             Nodes = new (double X, double Z)[]
             {
-                (  0.0,  25.0), // 0: 蓝水晶前方高地广场
-                (  0.0, -25.0), // 1: 红水晶前方高地广场
-                (  0.0,   0.0), // 2: 中央战魂圣泉祭坛
-                (-12.5,   0.0), // 3: Sim 西偏(-12.5)神符口 (Unity +12.5)
-                ( 12.5,   0.0), // 4: Sim 东偏(+12.5)神符口 (Unity -12.5)
-                (-12.5,  17.5), // 5: 东南野区高台
-                ( 12.5,  17.5), // 6: 西南野区高台
-                (-12.5, -17.5), // 7: 东北野区高台
-                ( 12.5, -17.5), // 8: 西北野区高台
-                (-24.8,  23.5), // 9: 蓝侧-X边路内通道口
-                ( 24.8,  23.5), // 10: 蓝侧+X边路内通道口
-                (-24.8, -23.5), // 11: 红侧-X边路内通道口
-                ( 24.8, -23.5), // 12: 红侧+X边路内通道口
-                (-25.5,   5.2), // 13: -X河口南草丛角
-                ( 25.5,   5.2), // 14: +X河口南草丛角
-                (-25.5,  -5.2), // 15: -X河口北草丛角
-                ( 25.5,  -5.2), // 16: +X河口北草丛角
-                (-35.2,   0.0), // 17: -X外缘草丛通道
-                ( 35.2,   0.0), // 18: +X外缘草丛通道
+                (  0.0,  34.0), // 0: 蓝主堡前广场
+                (  0.0, -34.0), // 1: 红主堡前广场
+                (  0.0,   0.0), // 2: 中央战旗高台
+                (-18.5,   0.0), // 3: Sim 西偏(-18.5)补给营口
+                ( 18.5,   0.0), // 4: Sim 东偏(+18.5)补给营口
+                (-18.5,  24.5), // 5: 东南野区高台
+                ( 18.5,  24.5), // 6: 西南野区高台
+                (-18.5, -24.5), // 7: 东北野区高台
+                ( 18.5, -24.5), // 8: 西北野区高台
+                (-35.0,  26.0), // 9: 蓝侧-X边路内通道口
+                ( 35.0,  26.0), // 10: 蓝侧+X边路内通道口
+                (-35.0, -26.0), // 11: 红侧-X边路内通道口
+                ( 35.0, -26.0), // 12: 红侧+X边路内通道口
+                (-24.0,  46.0), // 13: 蓝高地-X入口
+                ( 24.0,  46.0), // 14: 蓝高地+X入口
+                (-24.0, -46.0), // 15: 红高地-X入口
+                ( 24.0, -46.0), // 16: 红高地+X入口
+                (-35.0,   6.5), // 17: -X河口南草角
+                ( 35.0,   6.5), // 18: +X河口南草角
+                (-35.0,  -6.5), // 19: -X河口北草角
+                ( 35.0,  -6.5), // 20: +X河口北草角
+                (-47.5,   0.0), // 21: -X外缘草丛通道
+                ( 47.5,   0.0), // 22: +X外缘草丛通道
             };
 
             int n = Nodes.Length;
@@ -256,6 +278,7 @@ namespace WarTable.Sim
                     Name = t.Name,
                     Team = t.Team,
                     Lane = t.IsCrystal ? 0 : t.Lane, // -1=西路, 0=核心, +1=东路
+                    Tier = t.Tier,
                     IsCrystal = t.IsCrystal,
                     Cx = -t.Cx,
                     Cz = t.Cz,

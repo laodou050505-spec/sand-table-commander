@@ -12,7 +12,7 @@ namespace WarTable.EditorTools
     /// <summary>编辑器截图：临时相机渲染到 PNG。默认机位 = 坐在桌前的玩家（眼睛离桌面约 42 cm、离沙盘中心约 62 cm）。</summary>
     public static class WTCapture
     {
-        public static readonly Vector3 SeatEye = new Vector3(0f, 0.48f, 0.94f);
+        public static readonly Vector3 SeatEye = new Vector3(0f, 0.62f, 1.18f);
 
         public static string Shot(string path, Vector3 pos, Vector3 lookAt, float fov = 50f, int w = 1600, int h = 1000, Color? bg = null)
         {
@@ -118,15 +118,15 @@ namespace WarTable.EditorTools
                 }
                 Seat(Path.Combine(outDir, "02_board_medieval.png"), 54f);
 
-                // 45° 立体生态浮岛奇观全景：完整展现 6 层倒锥岩壁、青蓝魔晶、双悬空飞瀑直泻云海与环绕卫星小浮岛
-                var panoPos = new Vector3(1.08f, 0.48f, 1.56f);
-                var panoLook = new Vector3(0f, -0.10f, -0.02f);
-                Shot(Path.Combine(outDir, "02c_island_panorama.png"), panoPos, panoLook, 50f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
+                // 45° 立体生态浮岛奇观全景：完整展现 1.4× 超大主岛岩壁、青蓝魔晶、双悬空飞瀑与环绕卫星小浮岛
+                var panoPos = new Vector3(1.34f, 0.60f, 1.92f);
+                var panoLook = new Vector3(0f, -0.14f, -0.02f);
+                Shot(Path.Combine(outDir, "02c_island_panorama.png"), panoPos, panoLook, 52f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
 
-                // 中古卡通主战场近景（斜俯视角聚焦西路防御塔、路间石砌隔墙、河道疾风神符台、伏击草丛与推进阵线）
-                var medClosePos = board.transform.TransformPoint(new Vector3(-0.36f, 0.165f, 0.24f));
-                var medCloseLook = board.transform.TransformPoint(new Vector3(-0.18f, 0.035f, -0.04f));
-                Shot(Path.Combine(outDir, "02b_medieval_closeup.png"), medClosePos, medCloseLook, 48f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
+                // 中古卡通主战场近景（斜俯视角聚焦西路弩炮箭楼、石砌矮墙、战鼓补给营、Bush_A 灌木与中央战旗高台）
+                var medClosePos = board.transform.TransformPoint(new Vector3(-0.48f, 0.22f, 0.34f));
+                var medCloseLook = board.transform.TransformPoint(new Vector3(-0.22f, 0.04f, -0.02f));
+                Shot(Path.Combine(outDir, "02b_medieval_closeup.png"), medClosePos, medCloseLook, 50f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
 
                 // 2f. MOBA 真实模拟高潮战况全景（防御塔炮火光束 + 重锤拆塔 + 中央圣泉光环争夺 + 草丛潜行伏击 + 骑士绕野包抄）
                 if (armPrev) armPrev.gameObject.SetActive(false);
@@ -155,9 +155,9 @@ namespace WarTable.EditorTools
                 Seat(Path.Combine(outDir, "03_board_space.png"), 54f);
 
                 // 兵种近景：贴近我军前排与骑兵/机甲
-                var closePos = board.transform.TransformPoint(new Vector3(0.18f, 0.14f, 0.42f));
-                var closeLook = board.transform.TransformPoint(new Vector3(-0.02f, 0.04f, 0.16f));
-                Shot(Path.Combine(outDir, "04_troops_closeup.png"), closePos, closeLook, 40f, 1600, 1000, new Color(0.12f, 0.13f, 0.16f));
+                var closePos = board.transform.TransformPoint(new Vector3(0.24f, 0.16f, 0.54f));
+                var closeLook = board.transform.TransformPoint(new Vector3(0.02f, 0.04f, 0.25f));
+                Shot(Path.Combine(outDir, "04_troops_closeup.png"), closePos, closeLook, 42f, 1600, 1000, new Color(0.12f, 0.13f, 0.16f));
                 if (spacePreview) Object.DestroyImmediate(spacePreview);
 
                 // 5. 战役作战地图（西式奇幻纸质军事地图 + 航线 + 编成表）
@@ -192,8 +192,8 @@ namespace WarTable.EditorTools
                 // 把新版蓝方队长 kd_guard 与新版红方领主 cl_guardian 摆在右侧开阔草坡与石路旁（四分之三正面向玩家相机），视线延长线上正好完整带出山丘上的新版哨塔城堡 Watchtower_Ruin
                 var specs = new[]
                 {
-                    (id: "kd_guard", x: -16.0f, z: 4.5f, yaw: -25f, poseT: 0.22f, scale: 1.32f),
-                    (id: "cl_guardian", x: -23.0f, z: 2.8f, yaw: 30f, poseT: 0.35f, scale: 1.32f),
+                    (id: "kd_guard", x: -22.0f, z: 4.8f, yaw: -25f, poseT: 0.22f, scale: 1.32f),
+                    (id: "cl_guardian", x: -26.8f, z: 2.6f, yaw: 30f, poseT: 0.35f, scale: 1.32f),
                 };
                 foreach (var sp in specs)
                 {
@@ -215,9 +215,9 @@ namespace WarTable.EditorTools
                 }
                 ArmyPreview.ReleaseGround();
 
-                // 贴近双英雄特写（略抬机位确保两英雄双脚全露不被山坡遮腿，延长视线完整带出蓝顶哨塔城堡与燃烧骑士火盆）
-                var camPos = board.TransformPoint(new Vector3(-0.140f, 0.125f, 0.245f));
-                var lookAt = board.TransformPoint(new Vector3(-0.225f, 0.048f, -0.02f));
+                // 贴近双英雄特写（略抬机位确保两英雄双脚全露，避开中路补给营，延长视线完整带出箭楼、灌木、圣崖哨塔与燃烧火盆）
+                var camPos = board.TransformPoint(new Vector3(-0.185f, 0.115f, 0.205f));
+                var lookAt = board.TransformPoint(new Vector3(-0.245f, 0.040f, -0.02f));
                 Shot(Path.Combine(outDir, "07_hero_slice_showcase.png"), camPos, lookAt, 44f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
             }
             finally
@@ -236,10 +236,10 @@ namespace WarTable.EditorTools
                 // 左侧双雄全速奔跑冲锋（Tripo_run），右侧双雄持剑斧高位凌空猛劈硬撼（Tripo_slash：左蛮右骑外展武器与面容，盾牌收于外后侧）
                 var actors = new[]
                 {
-                    (id: "kd_guard",    x:  6.2f, z: 3.8f, yaw: -75f, clip: "Tripo_run",   t: 0.24f, scale: 1.38f),
-                    (id: "cl_guardian", x:  0.8f, z: 3.8f, yaw:  95f, clip: "Tripo_run",   t: 0.42f, scale: 1.38f),
-                    (id: "cl_guardian", x: -3.6f, z: 1.5f, yaw: -58f, clip: "Tripo_slash", t: 0.24f, scale: 1.42f),
-                    (id: "kd_guard",    x: -7.6f, z: 1.5f, yaw:  58f, clip: "Tripo_slash", t: 0.24f, scale: 1.42f),
+                    (id: "kd_guard",    x:  5.8f, z: 26.2f, yaw: -75f, clip: "Tripo_run",   t: 0.24f, scale: 1.38f),
+                    (id: "cl_guardian", x:  0.8f, z: 26.2f, yaw:  95f, clip: "Tripo_run",   t: 0.42f, scale: 1.38f),
+                    (id: "cl_guardian", x: -3.4f, z: 24.4f, yaw: -58f, clip: "Tripo_slash", t: 0.24f, scale: 1.42f),
+                    (id: "kd_guard",    x: -7.2f, z: 24.4f, yaw:  58f, clip: "Tripo_slash", t: 0.24f, scale: 1.42f),
                 };
 
                 Vector3 clashPos = Vector3.zero;
@@ -328,10 +328,10 @@ namespace WarTable.EditorTools
                     ps.Simulate(0.14f, true, true);
                 }
 
-                // 相机设在战场前方石板路上方近距斜仰角：近看 4 名无底座英雄跑动/劈砍全姿，远眺燃烧骑士雕像火盆 + 暖米石桥与秋林
-                var camPos = board.TransformPoint(new Vector3(-0.015f, 0.068f, 0.175f));
-                var lookAt = board.TransformPoint(new Vector3(-0.018f, 0.022f, 0.01f));
-                Shot(Path.Combine(outDir, "08_live_combat_action.png"), camPos, lookAt, 45f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
+                // 相机设在南高地开阔广场正上方近距斜角：无障碍近看 4 名无底座英雄全姿冲锋拼杀，背后映衬石墙垛口、中央战旗高台与氏族要塞主堡
+                var camPos = board.TransformPoint(new Vector3(-0.015f, 0.088f, 0.375f));
+                var lookAt = board.TransformPoint(new Vector3(-0.015f, 0.030f, 0.180f));
+                Shot(Path.Combine(outDir, "08_live_combat_action.png"), camPos, lookAt, 46f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
             }
             finally
             {
@@ -351,9 +351,9 @@ namespace WarTable.EditorTools
             try
             {
                 Settings.Era = 0;
-                var terrain = new BoardTerrain(40.0);
-                var plan = Deploy.DefaultPlan(Scenario.DefaultArmies, terrain, 34.0);
-                var (battle, _) = Scenario.SetupBattle(Scenario.DefaultArmies, null, seed: 7, distance: 34.0, plan: plan, terrain: terrain);
+                var terrain = new BoardTerrain(BoardMap.Half);
+                var plan = Deploy.DefaultPlan(Scenario.DefaultArmies, terrain, 48.0);
+                var (battle, _) = Scenario.SetupBattle(Scenario.DefaultArmies, null, seed: 7, distance: 48.0, plan: plan, terrain: terrain);
                 var ai = new WarTable.Sim.AI(battle);
                 var allGroups = new System.Collections.Generic.List<string>(Groups.All);
                 ai.SetOrder(0, allGroups, Orders.Auto, 0, 0, 0);
@@ -363,8 +363,8 @@ namespace WarTable.EditorTools
                 const float dt = 1f / 30f;
                 int towerShotsSeen = 0;
 
-                // 步进至约 14~20 秒，确保边路防御塔激烈开火拆塔、中央圣泉点争夺激烈且恰好保留 1~2 道活跃塔炮光束
-                for (int step = 0; step < 660; step++)
+                // 步进至约 18~28 秒，确保双路箭楼巨弩发射火焰弩箭、战旗高台激烈争夺且有充足同屏交火
+                for (int step = 0; step < 900; step++)
                 {
                     ai.Update(dt);
                     battle.Step(dt);
@@ -374,7 +374,7 @@ namespace WarTable.EditorTools
                     foreach (var ev in battle.Events)
                         if (ev is TowerShotEvent) { towerShotsSeen++; shotThisStep = true; }
 
-                    if (battle.Time >= 14.0 && (shotThisStep || battle.Time >= 20.0))
+                    if (battle.Time >= 18.0 && (shotThisStep || battle.Time >= 26.0))
                         break;
                 }
 
@@ -384,9 +384,9 @@ namespace WarTable.EditorTools
                 foreach (var ps in board.GetComponentsInChildren<ParticleSystem>(true))
                     if (ps.gameObject.activeInHierarchy) ps.Simulate(0.35f, true, false);
 
-                var camPos = board.TransformPoint(new Vector3(0.08f, 0.34f, 0.42f));
-                var lookAt = board.TransformPoint(new Vector3(-0.04f, 0.02f, -0.03f));
-                Shot(Path.Combine(outDir, "09_moba_battle_live.png"), camPos, lookAt, 54f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
+                var camPos = board.TransformPoint(new Vector3(0.10f, 0.46f, 0.56f));
+                var lookAt = board.TransformPoint(new Vector3(-0.04f, 0.02f, -0.04f));
+                Shot(Path.Combine(outDir, "09_moba_battle_live.png"), camPos, lookAt, 56f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
                 Debug.Log($"[WTCapture] MOBA 实时策略战况已拍 t={battle.Time:F2}s, 塔炮发射={towerShotsSeen}");
             }
             finally

@@ -469,7 +469,7 @@ namespace WarTable.Sim
                 target.Hp -= dmg;
                 target.SinceHit = 0;
                 target.LastCombatTime = Time;
-                double towerTopY = (Terrain?.Height(s.Cx, s.Cz) ?? 1.4) + (s.IsCrystal ? 4.8 : 6.4);
+                double towerTopY = (Terrain?.Height(s.Cx, s.Cz) ?? 1.4) + (s.IsCrystal ? 6.8 : (s.Tier == 2 ? 6.5 : 5.8));
                 Events.Add(new TowerShotEvent
                 {
                     StructureId = s.Id, Team = s.Team, TargetId = target.Id, Damage = dmg,
@@ -494,7 +494,7 @@ namespace WarTable.Sim
             if (!isRanged && (wpn.SwingType == DamageType.Blunt || (wpn.ShieldBonus ?? 1.0) > 1.0 || a.Troop.Id is "kd_hammer" or "cl_crusher"))
                 mul = 2.6;
             if (s.Shielded(Moba))
-                mul *= 0.40;
+                mul *= s.IsCrystal ? 0.40 : 0.60;
             if (Moba.Altar.Owner == a.Team)
                 mul *= 1.22;
 
@@ -1823,7 +1823,7 @@ namespace WarTable.Sim
                     foreach (var st in Moba.Structures)
                     {
                         if (st.Destroyed || st.Team == p.Team) continue;
-                        double topY = (Terrain?.HillHeight(st.Cx, st.Cz) ?? 1.4) + (st.IsCrystal ? 4.8 : 6.2);
+                        double topY = (Terrain?.HillHeight(st.Cx, st.Cz) ?? 1.4) + (st.IsCrystal ? 6.8 : (st.Tier == 2 ? 6.6 : 5.8));
                         if (py > topY) continue;
                         double d2 = (px - st.Cx) * (px - st.Cx) + (pz - st.Cz) * (pz - st.Cz);
                         if (d2 <= st.Radius * st.Radius)

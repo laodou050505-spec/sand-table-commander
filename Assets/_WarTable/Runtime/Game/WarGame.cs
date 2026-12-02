@@ -225,7 +225,7 @@ namespace WarTable.Game
             bool camp = CampaignMode && campaign && campaign.Pending;
             if (camp) { var (me, foe, sd) = campaign.BattleSetup(); armies = (me, foe); seed = sd; }
             Debug.Log($"[WarGame] 开局 种子 {seed}{(camp ? "（战役）" : "")}");
-            var terrain = new BoardTerrain(40);
+            var terrain = new BoardTerrain(BoardMap.Half);
             var plan = Deploy.DefaultPlan((armies.Team0, armies.Team1), terrain, 34);
             var (b, _) = Scenario.SetupBattle(armies, null, seed, 34, double.PositiveInfinity, "open", "xs", plan, terrain);
             if (camp) campaign.AfterSetup(b);

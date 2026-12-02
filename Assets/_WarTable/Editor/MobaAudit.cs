@@ -7,25 +7,25 @@ using WarTable.Sim;
 namespace WarTable.EditorTools
 {
     /// <summary>
-    /// MOBA 策略沙盘 90 秒全自动无头仿真验收器：
+    /// 1.4× 超大地图 MOBA 策略沙盘 120 秒全自动无头仿真验收器：
     /// 强制验证 6 大核心玩法断言：
-    /// 1) 零穿墙 & 零卡入未毁建筑柱体；
-    /// 2) 防御外塔主动开火且重锤手配合兵线摧毁至少 1 座防御塔；
+    /// 1) 零穿墙 & 零卡入未毁箭楼/主堡建筑柱体；
+    /// 2) 箭楼主动发射重弩开火且重锤手配合兵线摧毁至少 1 座防御塔；
     /// 3) 草丛隐身生效且触发破隐伏击暴击；
-    /// 4) 野区神符拾取且中央圣泉祭坛占领度推进或易主；
-    /// 5) 前 25 秒西路、东路、中央野区三区全部爆发实质性交锋（彻底消除单路硬刚）；
-    /// 6) 水晶 60% 护盾减伤有效，拆光外塔后摧毁主城水晶直接判胜！
+    /// 4) 河道补给营拾取且中央战旗高台占领度推进或易主；
+    /// 5) 前 35 秒西路、东路、中央野区三区全部爆发实质性交锋（彻底消除单路硬刚）；
+    /// 6) 8 塔双层城防加固机制有效：外塔保高地塔、双路至少一条全破才解主堡加固，拆毁敌方主堡直接判胜！
     /// </summary>
     public static class MobaAudit
     {
-        [MenuItem("WarTable/测试/验证 90 秒 MOBA 策略模拟全流程")]
+        [MenuItem("WarTable/测试/验证 120 秒 MOBA 策略模拟全流程")]
         public static void RunSimVerification()
         {
-            var terrain = new BoardTerrain(40.0);
+            var terrain = new BoardTerrain(BoardMap.Half);
             var moba = terrain.Moba ?? throw new InvalidOperationException("[MobaAudit] BoardTerrain.Moba 未激活！");
 
-            var plan = Deploy.DefaultPlan(Scenario.DefaultArmies, terrain, 34.0);
-            var (battle, _) = Scenario.SetupBattle(Scenario.DefaultArmies, null, seed: 7, distance: 34.0, plan: plan, terrain: terrain);
+            var plan = Deploy.DefaultPlan(Scenario.DefaultArmies, terrain, 48.0);
+            var (battle, _) = Scenario.SetupBattle(Scenario.DefaultArmies, null, seed: 7, distance: 48.0, plan: plan, terrain: terrain);
             var ai = new WarTable.Sim.AI(battle);
             var allGroups = new List<string>(Groups.All);
             ai.SetOrder(0, allGroups, Orders.Auto, 0, 0, 0);
@@ -47,7 +47,7 @@ namespace WarTable.EditorTools
             var obstacleViolations = new List<string>();
 
             const double dt = 1.0 / 30.0;
-            const int totalSteps = 90 * 30;
+            const int totalSteps = 120 * 30;
             for (int step = 0; step < totalSteps; step++)
             {
                 ai.Update(dt);
@@ -82,12 +82,12 @@ namespace WarTable.EditorTools
                         ex = he.X; ez = he.Z;
                     }
 
-                    if (!double.IsNaN(ex) && battle.Time <= 25.0)
+                    if (!double.IsNaN(ex) && battle.Time <= 35.0)
                     {
                         double ux = -ex;
-                        if (ux < -18.0) westCombat25s++;
-                        else if (ux > 18.0) eastCombat25s++;
-                        else if (Math.Abs(ux) <= 18.0 && Math.Abs(ez) <= 16.0) jungleCombat25s++;
+                        if (ux < -25.0) westCombat25s++;
+                        else if (ux > 25.0) eastCombat25s++;
+                        else if (Math.Abs(ux) <= 25.0 && Math.Abs(ez) <= 22.0) jungleCombat25s++;
                     }
                 }
 
@@ -117,16 +117,16 @@ namespace WarTable.EditorTools
             VerifyCrystalShieldAndVictoryRule();
 
             string summary =
-                $"[MobaAudit] 90 秒模拟完成(end={battle.Time:F2}s, Winner={battle.Winner})：塔防开火={towerShots} | 摧毁建筑={towersDestroyed}(重锤拆塔={breakerStructHits}) | " +
-                $"草丛隐身={stealthedAgents.Count}人/破隐暴击={ambushEvents}次 | 拾符={runePickups}次/祭坛占领={altarCaptures}次(峰值进度={maxAltarAbsProgress:F2}) | " +
-                $"前25s三区交火(西={westCombat25s}, 野={jungleCombat25s}, 东={eastCombat25s}) | 穿墙违规={obstacleViolations.Count}次";
+                $"[MobaAudit] 120 秒模拟完成(end={battle.Time:F2}s, Winner={battle.Winner})：箭楼开火={towerShots} | 摧毁建筑={towersDestroyed}(重锤拆塔={breakerStructHits}) | " +
+                $"草丛隐身={stealthedAgents.Count}人/破隐暴击={ambushEvents}次 | 补给营={runePickups}次/战旗占领={altarCaptures}次(峰值进度={maxAltarAbsProgress:F2}) | " +
+                $"前35s三区交火(西={westCombat25s}, 野={jungleCombat25s}, 东={eastCombat25s}) | 穿墙违规={obstacleViolations.Count}次";
             Debug.Log(summary);
 
             var errors = new List<string>();
             if (obstacleViolations.Count > 0)
                 errors.Add($"发生穿墙或卡塔 {obstacleViolations.Count} 次，首例：{obstacleViolations[0]}");
             if (towerShots < 15)
-                errors.Add($"防御塔开火次数不足 15 次（实际 {towerShots}）");
+                errors.Add($"箭楼开火次数不足 15 次（实际 {towerShots}）");
             if (towersDestroyed < 1)
                 errors.Add($"未摧毁任何防御塔（摧毁数={towersDestroyed}, 重锤拆塔命中={breakerStructHits}）");
             if (stealthedAgents.Count < 4)
@@ -134,11 +134,11 @@ namespace WarTable.EditorTools
             if (ambushEvents < 1)
                 errors.Add($"未触发草丛破隐伏击事件（实际 {ambushEvents}）");
             if (runePickups < 1)
-                errors.Add($"未拾取河道神符（实际 {runePickups}）");
+                errors.Add($"未拾取河道战备补给营（实际 {runePickups}）");
             if (altarCaptures < 1 && maxAltarAbsProgress < 0.4)
-                errors.Add($"中央圣泉争夺不充分（占领={altarCaptures}, 峰值进度={maxAltarAbsProgress:F2}）");
+                errors.Add($"中央战旗高台争夺不充分（占领={altarCaptures}, 峰值进度={maxAltarAbsProgress:F2}）");
             if (westCombat25s < 5 || eastCombat25s < 5 || jungleCombat25s < 5)
-                errors.Add($"前 25 秒未能实现西/野/东三区均衡交火（西={westCombat25s}, 野={jungleCombat25s}, 东={eastCombat25s}）");
+                errors.Add($"前 35 秒未能实现西/野/东三区均衡交火（西={westCombat25s}, 野={jungleCombat25s}, 东={eastCombat25s}）");
 
             if (errors.Count > 0)
                 throw new Exception("[MobaAudit] FAIL:\n - " + string.Join("\n - ", errors));
@@ -148,34 +148,44 @@ namespace WarTable.EditorTools
 
         static void VerifyCrystalShieldAndVictoryRule()
         {
-            var t = new BoardTerrain(40.0);
+            var t = new BoardTerrain(BoardMap.Half);
             var moba = t.Moba!;
             var b = new Battle(99) { Terrain = t, Moba = moba };
-            var redCrystal = moba.Structures.Find(s => s.Team == 1 && s.IsCrystal)!;
-            if (!redCrystal.Shielded(moba))
-                throw new Exception("[MobaAudit] 外塔尚存时主水晶 Shielded() 应返回 true！");
+            var redKeep = moba.Structures.Find(s => s.Team == 1 && s.IsCrystal)!;
+            var redW1 = moba.Structures.Find(s => s.Id == "tower_1_w1")!;
+            var redW2 = moba.Structures.Find(s => s.Id == "tower_1_w2")!;
+            if (!redW2.Shielded(moba))
+                throw new Exception("[MobaAudit] 外塔尚存时高地箭楼 Shielded() 应返回 true！");
+            if (!redKeep.Shielded(moba))
+                throw new Exception("[MobaAudit] 两路防线尚存时主堡 Shielded() 应返回 true！");
 
-            var hammer = b.Spawn("kd_hammer", redCrystal.Cx, redCrystal.Cz + redCrystal.Radius + 1.2, 0.0);
-            double hpBeforeShield = redCrystal.Hp;
-            b.HitStructure(hammer, redCrystal, 50.0, false);
-            double shieldedDmg = hpBeforeShield - redCrystal.Hp;
+            var hammer = b.Spawn("kd_hammer", redKeep.Cx, redKeep.Cz + redKeep.Radius + 1.2, 0.0);
+            double hpBeforeShield = redKeep.Hp;
+            b.HitStructure(hammer, redKeep, 50.0, false);
+            double shieldedDmg = hpBeforeShield - redKeep.Hp;
 
-            // 摧毁红方两座外塔解除水晶 60% 护盾
-            foreach (var st in moba.Structures)
-                if (st.Team == 1 && !st.IsCrystal) st.Hp = 0.0;
-            if (redCrystal.Shielded(moba))
-                throw new Exception("[MobaAudit] 外塔全灭后主水晶 Shielded() 应返回 false！");
+            // 先摧毁西路外塔：高地塔立刻解盾，但主堡仍有加固
+            redW1.Hp = 0.0;
+            if (redW2.Shielded(moba))
+                throw new Exception("[MobaAudit] 摧毁西外塔后西高地箭楼 Shielded() 应返回 false！");
+            if (!redKeep.Shielded(moba))
+                throw new Exception("[MobaAudit] 仅打穿西外塔、西高地塔犹存时主堡 Shielded() 应仍为 true！");
 
-            double hpBeforeUnshielded = redCrystal.Hp;
-            b.HitStructure(hammer, redCrystal, 50.0, false);
-            double unshieldedDmg = hpBeforeUnshielded - redCrystal.Hp;
+            // 再摧毁西路高地塔（即使东路双塔仍存，西路已打通 → 主堡应解除加固）
+            redW2.Hp = 0.0;
+            if (redKeep.Shielded(moba))
+                throw new Exception("[MobaAudit] 打穿任意一路（西路外塔+高地塔全破）后主堡 Shielded() 应返回 false！");
+
+            double hpBeforeUnshielded = redKeep.Hp;
+            b.HitStructure(hammer, redKeep, 50.0, false);
+            double unshieldedDmg = hpBeforeUnshielded - redKeep.Hp;
             if (unshieldedDmg <= shieldedDmg * 1.8)
-                throw new Exception($"[MobaAudit] 水晶破盾前后伤害未拉开应有倍数：护盾伤={shieldedDmg} vs 无盾伤={unshieldedDmg}");
+                throw new Exception($"[MobaAudit] 主堡破防前后伤害未拉开应有倍数：加固伤={shieldedDmg} vs 无盾伤={unshieldedDmg}");
 
-            // 打穿残余水晶血量应立即判蓝方获胜
-            b.HitStructure(hammer, redCrystal, 5000.0, false);
-            if (!redCrystal.Destroyed || b.Winner != 0)
-                throw new Exception($"[MobaAudit] 摧毁红方主水晶后未立即判蓝方胜利（Destroyed={redCrystal.Destroyed}, Winner={b.Winner}）");
+            // 打穿残余主堡血量应立即判蓝方获胜
+            b.HitStructure(hammer, redKeep, 5000.0, false);
+            if (!redKeep.Destroyed || b.Winner != 0)
+                throw new Exception($"[MobaAudit] 摧毁红方主堡后未立即判蓝方胜利（Destroyed={redKeep.Destroyed}, Winner={b.Winner}）");
         }
     }
 }
