@@ -55,11 +55,33 @@ namespace WarTable.Game
         public HitFx hitFx;
         /// <summary>玩法版（肉鸽战役）总控；主菜单“出征”进来时 CampaignMode = true，“演示 / 教学”是原来的单局对战。</summary>
         public Campaign.CampaignDirector campaign;
+        /// <summary>实战空间战术条、战报回执、战役节点铭牌与部队人数条。</summary>
+        public BattleHUD hud;
+        /// <summary>骨骼插槽（Socket_*）驱动的风格化特效引擎。</summary>
+        public SocketVfxSystem socketVfx;
+        /// <summary>实体礼盒二维码扫码解锁与桌面光柱召唤控制器。</summary>
+        public QrSummonController qrSummon;
+        /// <summary>MR 实景拍照相册与大招特效定格工作室。</summary>
+        public PhotoStudioController photoStudio;
         public bool CampaignMode { get; private set; }
         SquadRadial squad;
         double lastSquadT = -1;
         /// <summary>编辑器调试用的屏幕字（战旗标签、军令回报）；头显上不画。</summary>
         public bool debugText;
+        /// <summary>本局进入交战阶段以来经过的时间（秒）。</summary>
+        public float FightElapsed => fightTime;
+        /// <summary>返回当前双方存活（未溃逃）与开局初始人数，供空间战术条展示。</summary>
+        public (int meAlive, int meInit, int foeAlive, int foeInit) ForceStats()
+        {
+            if (Battle == null) return (0, 0, 0, 0);
+            int me = 0, foe = 0;
+            foreach (var a in Battle.Agents)
+            {
+                if (!a.Alive || a.Gone || a.Routed) continue;
+                if (a.Team == 0) me++; else foe++;
+            }
+            return (me, Mathf.Max(1, meStart), foe, Mathf.Max(1, foeStart));
+        }
 
         /// <summary>战速（封面“设置”里三档，默认 0.6）。</summary>
         public static float Speed => Settings.BattleSpeed;
@@ -102,7 +124,7 @@ namespace WarTable.Game
                 // 设置里点了“重新定位”：忘掉沙盘的位置，这一局开头重新走“手掌按桌面 → 调整 → 放好了”
                 if (menu.TakeReplace()) { if (tray) tray.Unplace(); setupDone = false; placedCue = false; Debug.Log("[WT-IN] replace-table"); }
                 CampaignMode = menu.StartedBy == MenuCover.Action.Begin && campaign;
-                Now = Phase.Place; if (tutorial && !CampaignMode) tutorial.Begin(mr && mr.Active);
+                Now = Phase.Place; if (tutorial) tutorial.Begin(mr && mr.Active);   // 战役和演示都在摆沙盘阶段给出引导，不再让玩家面对空沙盘发懵
             };
             if (menu) menu.sound = sound;
             if (result) result.sound = sound;
@@ -126,6 +148,29 @@ namespace WarTable.Game
                 else ShowCover();
             };
             if (!campaign) campaign = gameObject.AddComponent<Campaign.CampaignDirector>();
+            if (!hud)
+            {
+                hud = new GameObject("BattleHUD").AddComponent<BattleHUD>();
+                hud.transform.SetParent(transform, false);
+            }
+            hud.game = this; hud.mr = mr; hud.editorEye = previewCamera ? previewCamera.transform : null;
+            if (!socketVfx)
+            {
+                socketVfx = new GameObject("SocketVfxSystem").AddComponent<SocketVfxSystem>();
+                socketVfx.transform.SetParent(transform, false);
+            }
+            if (!qrSummon)
+            {
+                qrSummon = new GameObject("QrSummonController").AddComponent<QrSummonController>();
+                qrSummon.transform.SetParent(transform, false);
+            }
+            qrSummon.game = this;
+            if (!photoStudio)
+            {
+                photoStudio = new GameObject("PhotoStudioController").AddComponent<PhotoStudioController>();
+                photoStudio.transform.SetParent(transform, false);
+            }
+            photoStudio.game = this;
             // 11-20 小队令：三枚小令的画面（图标用指挥台军令按钮的同一套）
             if (!squad)
             {
@@ -245,8 +290,10 @@ namespace WarTable.Game
                 deck.show = !Paused && (inGame || SetupPending);
                 deck.main = SetupPending ? ConsoleDeck.Main.Ready : Now == Phase.Deploy && !switching && (!tutorial || tutorial.AllowFight) ? ConsoleDeck.Main.Fight : ConsoleDeck.Main.None;
                 deck.eraLive = !switching && !CampaignMode && (SetupPending || Now == Phase.Deploy || Now == Phase.Over);   // 战役固定深空
+                deck.hideEras = CampaignMode;
                 deck.modeLive = inGame && !(stage && stage.Switching);
                 deck.orderLive = Now == Phase.Fight;
+                deck.nudgeOrders = Now == Phase.Fight && Command != null && Command.AllOwnIdle && fightTime > 2.0f;
             }
             if (tray) tray.Blocked = orders && orders.Captures || Command != null && Command.Pinch.Holding.HasValue || deck && deck.Captures;
             // 11-06 自查：暂停菜单打开时旗牌、去向箭头、说明牌还在后面亮着，画面乱 → 暂停时一并收起（把手照常显示）
@@ -298,10 +345,11 @@ namespace WarTable.Game
             if (Battle.Winner.HasValue && Now == Phase.Fight)   // 11-10：没有练习局了，第一局就分胜负
             {
                 Now = Phase.Over;
-                if (tutorial) tutorial.Finish();   // 11-14：打完一局 = 新手教学结束，以后不再提示（封面“教学”可以重来）
+                var res = Result();
+                if (tutorial && (res.won || Tutorial.Seen)) tutorial.Finish();   // 只有赢下首战或四项操作全部学会才永久结束引导，首战失利仍保留软提示
                 if (result)
                 {
-                    var r = Result();
+                    var r = res;
                     if (tutorial) tutorial.Stop();
                     result.board = board;
                     if (CampaignMode && campaign && campaign.Pending)
@@ -325,17 +373,17 @@ namespace WarTable.Game
         bool xrPinch;
         Vector3? dragStart; Vector3 handStart; float dragGain;
 
-        // ── 11-09 实物令牌（别人试玩：看不懂要拖什么、眼动不准捏不上）：我军就在玩家这边，伸手捏住令牌就拿起来，不用眼睛。
-        //    放：落点在手的正下方；手伸出 ReachComfort 以外，落点按 ReachGain 倍往前延伸（坐着也能放到对面）。眼睛看着捏照旧可用。
-        const float ReachGrab = 0.05f, ReachComfort = 0.45f, ReachGain = 3f;
+        // ── 实物令牌（放宽抓取半径，桌面模式也支持隔空手指指向兜底，不再因为坐着够不着或停顿不够久而捏空）
+        const float ReachGrab = 0.085f, ReachComfort = 0.45f, ReachGain = 3f;
         bool setupDone, placedCue;
         /// <summary>沙盘摆出来了、还在“调整位置”（还没点“放好了”）。</summary>
         public bool SetupPending => Now == Phase.Place && tray && tray.Placed && !setupDone && mr && mr.Active;
         bool directGrab;
         PinchTarget? reachPrev;
         float reachSince;
-        // 11-09 防误触
-        const float StdHold = 0.7f, ReachDwell = 0.25f;   // 11-09：手伸过去途中一蜷不算拿，要在令牌上停 0.25 秒
+        // 防误触（大幅降低悬停门槛，避免“伸手碰到旗牌立刻捏反而被吞掉”）
+        const float StdHold = 0.7f, ReachDwell = 0.03f;
+        readonly List<Ray> ptrRays = new();
         float stdStart = -1f; bool stdConsumed, stdRawWas; int dragHand = -1;
         LineRenderer tether;
         FingerCue fingerCue;
@@ -450,8 +498,14 @@ namespace WarTable.Game
             bool raw = pinchHand >= 0;
             // 11-06：拖沙盘只认把手。把手挪到正前方后正好是手自然捏的位置 → 只有“捏在把手上、而且眼睛没看着任何部队 / 帅旗”才算想抓沙盘，
             // 看着部队捏照常交给战场（真抓沙盘时第二只手一捏上，Grabbing 会把这一笔作废）
-            // 说明面板（手势 / 兵法 / 收起）：看着它捏一下就切页 / 收起 / 展开，这一捏不交给战场（免得透过面板捏到后面的部队）
-            bool onLegend = false;   // 11-10：说明面板挪到手边，只用手指点（不再看着捏）
+            // 说明面板（操作 / 兵法 / 收起）：既可以直接伸手戳，也可以坐着用手指隔空指向后捏一下切换/收起
+            bool onLegend = false;
+            if (signs && !Paused && (Now == Phase.Deploy || Now == Phase.Fight))
+            {
+                mr.Pointers(ptrRays);
+                foreach (var pr in ptrRays)
+                    if (signs.LegendInput(pr, mr.PinchDown)) { onLegend = true; break; }
+            }
             // 11-07 真机日志：把手挪到眼前木框正中后，正是手自然搁着、捏合的地方——单手一捏就被当成“想抓沙盘”吞掉。
             // 现在只有两只手都靠在各自的把手上才算要拖沙盘（TrayRig 也只认双手），单手捏到把手附近照常交给战场
             bool onHandles = tray && tray.Placed && tray.HandleHot(0) && tray.HandleHot(1);
@@ -460,26 +514,51 @@ namespace WarTable.Game
             if (!raw) rimPinch = false;
             rawPinchWas = raw;
             bool pinching = raw && !switched && !rimPinch && !grabbing && (!tray || tray.Placed);
-            // 11-11 用户：把部队拖到某处松手后，收手时部队又被拖走、换了位置——收手时捏合识别抖一下，被当成又捏了一次（手正好经过令牌）。
-            // ①松手后锁一下：拖完 0.7 s、点完 0.35 s 内不认新的捏，而且新的捏必须是锁过之后才开始的（锁着时一直“捏着”的不算）；
-            // ②捏要稳住 0.1 s 才交给战场（一两帧的抖动不算）
+            // 防抖锁：既避免收手时二次误捏，又保证连续调遣不同部队时手感跟手不卡顿
             if (!pinching)
             {
-                if (pinchGate && Command != null) lockUntil = Time.time + (Command.Pinch.Drawing ? 0.7f : 0.35f);
+                if (pinchGate && Command != null) lockUntil = Time.time + (Command.Pinch.Drawing ? 0.35f : 0.18f);
                 pinchGate = false; pinchSince = -1f;
             }
             else if (!pinchGate)
             {
                 if (pinchSince < 0f) pinchSince = Time.time;
-                if (pinchSince >= lockUntil && Time.time - pinchSince >= 0.1f) pinchGate = true;
+                if (pinchSince >= lockUntil && Time.time - pinchSince >= 0.045f) pinchGate = true;
             }
             pinching = pinchGate;
 
-            // 封面的交互（看着菜单项捏一下）在 MenuCover 里；摆沙盘在 TrayRig 里
-            if (Now == Phase.Cover || Now == Phase.Place || Command == null) { ReachHand = -1; Tether(false, default, default); if (fingerCue) fingerCue.Tick(false, -1, this); return; }
+            // 确保 FingerCue 已建好（在战役地图 / 选卡阶段也提供指尖光圈与金色指向细线）
+            if (!fingerCue && gestureFlash)
+            {
+                fingerCue = new GameObject("FingerCue").AddComponent<FingerCue>(); fingerCue.transform.SetParent(transform, false);
+                fingerCue.mr = mr; fingerCue.mat = gestureFlash.quad.sharedMaterial;
+            }
+            if (Now == Phase.Camp)
+            {
+                ReachHand = -1; Tether(false, default, default);
+                Vector3? campAim = null; bool campHot = false;
+                if (campaign)
+                {
+                    if (campaign.Cards && campaign.Cards.Showing && campaign.Cards.PointerHitWorld.HasValue)
+                    { campAim = campaign.Cards.PointerHitWorld; campHot = true; }
+                    else if (campaign.Map && campaign.Map.PointerHitWorld.HasValue)
+                    { campAim = campaign.Map.PointerHitWorld; campHot = campaign.Map.HoverNode != null; }
+                }
+                int ch = r.tracked ? 1 : l.tracked ? 0 : -1;
+                if (fingerCue) fingerCue.Tick(!Paused && !grabbing, campHot ? ch : -1, this, campAim, ch);
+                return;
+            }
+            // 封面的交互（看着菜单项捏一下）在 MenuCover 里；摆沙盘在 TrayRig 里（摆沙盘时保留手指光圈，方便确认捏合状态）
+            if (Now == Phase.Cover || Now == Phase.Place || Command == null)
+            {
+                ReachHand = -1; Tether(false, default, default);
+                bool showPlaceCue = Now == Phase.Place && !Paused && !grabbing;
+                if (fingerCue) fingerCue.Tick(showPlaceCue, -1, this);
+                return;
+            }
             if (grabbing) Command.Pinch.Cancel();
 
-            // 11-09：先看手伸到了哪块令牌上（不靠眼睛）；正捏着时只看捏的那只手
+            // 先看手伸到了哪块令牌上（不靠眼睛）；正捏着时只看捏的那只手
             PinchTarget? reach = null; int rh = -1; float rdist = 9f;
             if (!Paused && !grabbing && (Now == Phase.Deploy || Now == Phase.Fight))
                 for (int i = 0; i < 2; i++)
@@ -488,31 +567,30 @@ namespace WarTable.Game
                     var t0 = ReachTarget(i == 0 ? l : r, out float d0);
                     if (t0.HasValue && d0 < rdist) { rdist = d0; reach = t0; rh = i; }
                 }
-            // 11-16 沉浸模式：部队在几米外，伸手够不着 → 头到指尖的连线指着哪支我军（它的旗牌 / 脚下那一圈）就是哪支。只看手，不看眼睛
-            bool pointed = false;
-            if (!reach.HasValue && tray && tray.Immersive && !Paused && !grabbing && (Now == Phase.Deploy || Now == Phase.Fight) && !(orders && orders.Captures) && !(deck && deck.Captures))
-                for (int i = 0; i < 2 && !reach.HasValue; i++)
+            // 隔空指向兜底（桌面模式和沉浸模式均生效）：手没直接碰着令牌时，头→指尖连线指着哪支我军旗牌就能选它并隔空拖动
+            bool pointed = false; Vector3? pointAimPos = null;
+            if (!reach.HasValue && !Paused && !grabbing && (Now == Phase.Deploy || Now == Phase.Fight) && !(orders && orders.Captures) && !(deck && deck.Captures) && !onLegend)
+                for (int i = 1; i >= 0 && !reach.HasValue; i--)   // 右手优先
                 {
                     if (pinchHand >= 0 && pinchHand != i) continue;
                     var h = i == 0 ? l : r;
                     if (!h.tracked) continue;
-                    var d = h.pinchPoint - mr.Head;
+                    var d = (h.pinch ? h.pinchPoint : h.indexTip) - mr.Head;
                     if (d.sqrMagnitude < 0.02f || Vector3.Angle(d, mr.cam.transform.forward) > 55f) continue;
                     var t0 = PointOwn(new Ray(mr.Head, d.normalized));
-                    if (t0.HasValue) { reach = t0; rh = i; rdist = 0.03f; pointed = true; }
+                    if (t0.HasValue)
+                    {
+                        reach = t0; rh = i; rdist = 0.03f; pointed = true;
+                        if (signs && signs.OwnTile(FromGrpName(t0.Value.group), out var tp, out _)) pointAimPos = tp;
+                    }
                 }
             ReachHand = rh;
             // 手刚碰到一块令牌：轻响一声（= 可以捏了）
             if (reach.HasValue && !raw && (!reachPrev.HasValue || reachPrev.Value.kind != reach.Value.kind || reachPrev.Value.group != reach.Value.group) && sound) sound.Cue("hover");
             if (!raw && !SameTarget(reach, reachPrev)) reachSince = Time.time;
             reachPrev = raw ? reachPrev : reach;
-            if (!fingerCue && gestureFlash)
-            {
-                fingerCue = new GameObject("FingerCue").AddComponent<FingerCue>(); fingerCue.transform.SetParent(transform, false);
-                fingerCue.mr = mr; fingerCue.mat = gestureFlash.quad.sharedMaterial;
-            }
             if (orders && orders.HoverHand >= 0) rh = orders.HoverHand;   // 靠着令牌时手指圈也变金
-            if (fingerCue) fingerCue.Tick((Now == Phase.Deploy || Now == Phase.Fight) && !Paused && !grabbing, rh, this);
+            if (fingerCue) fingerCue.Tick((Now == Phase.Deploy || Now == Phase.Fight) && !Paused && !grabbing, rh, this, pointed && !pinching ? pointAimPos : null, pointed ? rh : -1);
 
             // 视线落在什么上：短暂移开（眨眼、眼跳）0.3 秒内仍算看着刚才那个，捏的时候不会扑空
             // 11-08 用户：别靠眼睛盯——眼睛大致看着那片，手捏住旗牌就能拖。像隔空捏东西：从眼睛连向捏合手指的这条线碰到哪块旗牌，就是哪支部队。
@@ -563,14 +641,19 @@ namespace WarTable.Game
             P2? point = null;
             if (pinching && !xrPinch)
             {
-                // 防误触 ③：手扫过令牌时顺手一捏不算拿——手要在这块令牌上停够 ReachDwell 秒
-                directGrab = reach.HasValue && rh == pinchHand && Time.time - reachSince >= ReachDwell;
-                if (reach.HasValue && !directGrab) { hoverT = null; }
-                if (pointed) directGrab = false;   // 指着拿的：落点沿“头 → 手”这条线打到地上（不是手的正下方）
+                // 手碰到令牌即可直接拿（不再因停顿不足 0.25s 吞掉捏合）；若是隔空指着的，走头→手射线拖动
+                directGrab = reach.HasValue && rh == pinchHand && !pointed && Time.time - reachSince >= ReachDwell;
+                if (reach.HasValue && !pointed && !directGrab && Time.time - reachSince < ReachDwell) directGrab = true;
                 var startRay = new Ray(mr.Head, (hand.pinchPoint - mr.Head).normalized);
-                dragStart = view.terrainCollider && view.terrainCollider.Raycast(startRay, out var hit, 60f) ? hit.point : null;   // 11-16：不再用视线兜底
+                dragStart = view.terrainCollider && view.terrainCollider.Raycast(startRay, out var hit, 60f) ? hit.point : null;
                 handStart = hand.pinchPoint;
                 if (directGrab) dragStart = DirectDrop(hand.pinchPoint) ?? dragStart;
+                // 若射线略过边缘没打中地形，用目标部队自身脚下作为拖动起点，保证不会因起点为空拖不动
+                if (!dragStart.HasValue && hoverT is { kind: TargetKind.Own } ht)
+                {
+                    var (rx, rz, _) = Command.Ring(FromGrpName(ht.group), BattleCommand.Me);
+                    dragStart = SimToWorld(rx, Battle.Terrain!.Height(rx, rz), rz);
+                }
                 dragGain = dragStart.HasValue ? Mathf.Clamp(Vector3.Distance(dragStart.Value, mr.Head) / Mathf.Max(0.05f, Vector3.Distance(handStart, mr.Head)), 1f, MaxDragGain) : 1f;
             }
             if (pinching && dragStart.HasValue)
@@ -595,9 +678,9 @@ namespace WarTable.Game
             if (!pinching) { dragStart = null; handHist.Clear(); directGrab = false; }
             xrPinch = pinching;
             Command.Update(Time.deltaTime, hoverT, pinching, point);
-            // 拿着令牌：手指到令牌之间一根细金线
+            // 拿着令牌（近手抓或隔空指着拖）：手指到令牌之间一根细金线，清晰确认正在拖拽哪支部队
             var held = Command.Pinch.Holding;
-            if (pinching && directGrab && held.HasValue)
+            if (pinching && held.HasValue)
             {
                 var e = held.Value.end;
                 Tether(true, hand.pinchPoint, SimToWorld(e.x, Battle.Terrain!.Height(e.x, e.z) + 9, e.z));
@@ -866,6 +949,7 @@ namespace WarTable.Game
         static bool SameTarget(PinchTarget? a, PinchTarget? b) => a.HasValue == b.HasValue && (!a.HasValue || a.Value.kind == b.Value.kind && a.Value.group == b.Value.group);
 
         static Grp ToGrp(string g) => g == Groups.Arch ? Grp.Arch : g == Groups.Cav ? Grp.Cav : g == Groups.Ha ? Grp.Ha : Grp.Inf;
+        static string FromGrpName(Grp g) => g == Grp.Arch ? Groups.Arch : g == Grp.Cav ? Groups.Cav : g == Grp.Ha ? Groups.Ha : Groups.Inf;
 
         static bool LookingAt(Transform t, Ray gaze)
         {

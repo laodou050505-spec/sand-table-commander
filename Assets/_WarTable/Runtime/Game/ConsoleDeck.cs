@@ -49,6 +49,8 @@ namespace WarTable.Game
         [System.NonSerialized] public Main main;
         /// <summary>风格小人 / 放大开关 / 军令按钮现在能不能按。</summary>
         [System.NonSerialized] public bool eraLive, modeLive, orderLive;
+        /// <summary>战役模式下隐藏五个不可切换的风格小人（避免迷惑）；刚开战未下令时给军令按钮加呼吸光引导。</summary>
+        [System.NonSerialized] public bool hideEras, nudgeOrders;
         /// <summary>整排显示。</summary>
         [System.NonSerialized] public bool show;
 
@@ -360,13 +362,17 @@ namespace WarTable.Game
             mainWas = main;
 
             // ── 风格台座
+            bool showLeft = !hideEras || (mr && mr.Active);
+            if (leftPod.gameObject.activeSelf != showLeft) leftPod.gameObject.SetActive(showLeft);
             leftPod.SetPositionAndRotation(frame.origin - rot * new Vector3(LeftX, 0f, 0f), rot);
+            var podModel = leftPod.Find("Model"); if (podModel && podModel.gameObject.activeSelf == hideEras) podModel.gameObject.SetActive(!hideEras);
             int hoverNow = -1;
             for (int i = 0; i < Settings.Eras; i++)
             {
                 var ped = eraPed[i]; if (!ped) continue;
-                bool ready = Settings.Ready(i);
+                bool ready = !hideEras && Settings.Ready(i);
                 if (ped.gameObject.activeSelf != ready) ped.gameObject.SetActive(ready);
+                if (eraLabel[i] && hideEras && eraLabel[i].gameObject.activeSelf) eraLabel[i].gameObject.SetActive(false);
                 if (!ready) continue;
                 bool cur = i == Settings.Era;
                 var b = eraBtn[i];
@@ -405,7 +411,7 @@ namespace WarTable.Game
             {
                 modeBtn.Tick(mr, modeLive && !grabbing, editorCam);
                 modePress = Mathf.MoveTowards(modePress, modeBtn.Down || modeBtn.Pressed ? 1f : 0f, dt * 12f);
-                modeCap.localPosition = new Vector3(-(Settings.Eras * EraStep + 0.006f), 0.012f - 0.005f * modePress, 0f);
+                modeCap.localPosition = new Vector3(hideEras ? 0f : -(Settings.Eras * EraStep + 0.006f), 0.012f - 0.005f * modePress, 0f);
                 var c = imm ? new Color(0.85f, 0.6f, 0.2f) : new Color(0.25f, 0.5f, 0.85f);
                 Tint(modeCapR, c * (modeLive ? 1f : 0.45f), c * (modeBtn.Hover && modeLive ? 0.8f : 0.2f));
                 var tex = imm ? (zh ? tableZh : tableEn) : (zh ? immerseZh : immerseEn);
@@ -423,8 +429,9 @@ namespace WarTable.Game
                 orderPress[i] = Mathf.MoveTowards(orderPress[i], b.Down || b.Pressed ? 1f : 0f, dt * 12f);
                 orderCapT[i].localPosition = new Vector3(OrderX0 + i * OrderStep, 0.0115f - 0.005f * orderPress[i], 0f);
                 float flash = Mathf.Clamp01(1f - (t - orderFlash[i]) / 0.6f);   // 按下后亮一下再落回去
+                float nudge = nudgeOrders ? (0.35f + 0.45f * (0.5f + 0.5f * Mathf.Sin(t * 4.2f + i * 0.6f))) : 0f;
                 var c = OrderCol[i];
-                if (orderLive) Tint(orderRends[i], c * (b.Hover ? 1.2f : 1f), c * (0.22f + (b.Hover ? 0.5f : 0f) + 1.4f * flash));
+                if (orderLive) Tint(orderRends[i], c * (b.Hover ? 1.25f : 1f + nudge * 0.25f), c * (0.24f + nudge + (b.Hover ? 0.55f : 0f) + 1.4f * flash));
                 else Tint(orderRends[i], Color.Lerp(c, new Color(0.3f, 0.3f, 0.3f), 0.7f) * 0.55f, Color.black);
                 if (orderIcon[i] && orderCap[i]) SetLab(orderIcon[i], orderCap[i], orderLive ? Color.white : new Color(0.6f, 0.6f, 0.6f, 0.8f));
                 var tex = (zh ? orderZh : orderEn)[i];

@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 using WarTable.Campaign;
 using WarTable.Command;
 using WarTable;
@@ -7,7 +8,7 @@ namespace WarTable.Game
 {
     /// <summary>
     /// 小队令的画面（11-20，设计稿第 5 节）：捏住自己的旗牌不动时，旗牌脚下先画一圈金色进度弧；
-    /// 满 0.4 秒后三枚小令（藏青圆章 + 指挥台同款的冲锋 / 坚守 / 撤退图标）从旗牌里弹出来，排成一把扇子；
+    /// 满 0.4 秒后三枚小令（藏青圆章 + 指挥台同款的冲锋 / 坚守 / 撤退图标 + 清晰文字铭牌）从旗牌里弹出来，排成一把扇子；
     /// 手挪向哪一枚，哪一枚就放大变亮，其余两枚变暗；松手 = 只给这一队下这道令，三枚收回旗牌。
     /// 小令立在旗牌旁边、正对玩家的眼睛（不平铺在沙盘上，坐着也看得清）。
     /// </summary>
@@ -17,16 +18,21 @@ namespace WarTable.Game
         public Texture2D[] icons = new Texture2D[3];
         Transform[] tokens;
         MeshRenderer[] discs, glyphs;
+        Text[] labels;
         MeshRenderer arc;
         float show, holdShow; float[] hot = new float[3];
         string lastGroup;
         Vector3 anchor;
         static readonly Color Dim = new(0.5f, 0.5f, 0.54f, 1f);   // 没被指着的两枚压暗（不透明：后面的牌子不能透出来）
+        static readonly string[] NamesZh = { "冲锋", "坚守", "撤退" };
+        static readonly string[] NamesEn = { "CHARGE", "HOLD", "RETREAT" };
 
         void Build()
         {
             if (tokens != null || !CampaignArt.Ready) return;
-            tokens = new Transform[3]; discs = new MeshRenderer[3]; glyphs = new MeshRenderer[3];
+            tokens = new Transform[3]; discs = new MeshRenderer[3]; glyphs = new MeshRenderer[3]; labels = new Text[3];
+            var font = BattleHUD.LoadUIFont();
+            var uiMat = BattleHUD.CreateUIMaterial(true);
             for (int i = 0; i < 3; i++)
             {
                 tokens[i] = new GameObject("SquadOrder" + i).transform; tokens[i].SetParent(transform, false);
@@ -35,6 +41,23 @@ namespace WarTable.Game
                 g.name = "Icon"; g.transform.SetParent(tokens[i], false); g.transform.localPosition = new Vector3(0, 0, -0.01f); g.transform.localScale = Vector3.one * 0.86f;
                 glyphs[i] = g.GetComponent<MeshRenderer>(); glyphs[i].sharedMaterial = CampaignArt.Mat(icons[i], 3061);
                 glyphs[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+                // 圆章正下方清晰文字标签，让新手一眼明白三枚图标分别代表什么军令
+                var lc = new GameObject("LabelCanvas");
+                lc.transform.SetParent(tokens[i], false);
+                lc.transform.localPosition = new Vector3(0f, -0.72f, -0.02f);
+                lc.transform.localScale = Vector3.one * 0.0085f;
+                var canvas = lc.AddComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace; canvas.sortingOrder = 80;
+                var crt = lc.GetComponent<RectTransform>(); crt.sizeDelta = new Vector2(140, 44);
+                var bg = new GameObject("Bg");
+                var brt = bg.AddComponent<RectTransform>(); brt.SetParent(crt, false); brt.sizeDelta = new Vector2(132, 40);
+                var bimg = bg.AddComponent<Image>(); bimg.color = new Color(0.06f, 0.08f, 0.14f, 0.92f); bimg.material = uiMat; bimg.raycastTarget = false;
+                var tg = new GameObject("Txt");
+                var trt = tg.AddComponent<RectTransform>(); trt.SetParent(brt, false); trt.sizeDelta = new Vector2(126, 38);
+                var txt = tg.AddComponent<Text>();
+                txt.font = font; txt.fontSize = 26; txt.alignment = TextAnchor.MiddleCenter;
+                txt.color = new Color(0.96f, 0.92f, 0.82f, 1f); txt.material = uiMat; txt.raycastTarget = false;
+                labels[i] = txt;
             }
             arc = CampaignArt.Quad(transform, "ring_0", 1f, new Color(1f, 0.82f, 0.45f), 3059);
             // 小令永远画在最上层（旗牌、状态牌都在 3050 左右，会把它挡住）
@@ -90,6 +113,11 @@ namespace WarTable.Game
                 t.localScale = Vector3.one * 0.03f * k * Mathf.Max(0.001f, e) * (1f + 0.3f * hot[i]);
                 var col = pick < 0 ? Color.white : Color.Lerp(Dim, Color.white, hot[i]);
                 CampaignArt.Tint(discs[i], col); CampaignArt.Tint(glyphs[i], col);
+                if (labels != null && labels[i])
+                {
+                    labels[i].text = Loc.Current == Loc.Lang.Zh ? NamesZh[i] : NamesEn[i];
+                    labels[i].color = i == pick ? new Color(1f, 0.84f, 0.42f, 1f) : new Color(0.94f, 0.90f, 0.82f, pick < 0 ? 1f : 0.6f);
+                }
             }
         }
 

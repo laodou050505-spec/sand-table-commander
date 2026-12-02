@@ -12,6 +12,7 @@ namespace WarTable.Game
     {
         public readonly Agent Agent;
         public readonly GameObject Root;
+        public FigureRig Rig => rig;
         readonly FigureRig rig;
         readonly Transform figure, rider, mountRoot, mountT;
         readonly Vector3 riderRest;
@@ -22,6 +23,12 @@ namespace WarTable.Game
         bool frozen, deadMountPlaced, mountWasLive;
         HoverMount hover;
         Quaternion spineLean = Quaternion.identity;
+
+        // 骨骼插槽特效驱动状态：受击闪白 + 自定义 HeroVfxConfig 归一化帧追踪
+        float hitFlash;
+        string prevVfxClip;
+        float prevVfxT;
+        static readonly int FlashId = Shader.PropertyToID("_Flash");
 
         /// <summary>赢的一方（打完后站着的人欢呼）。</summary>
         public static int? Victor;
@@ -34,9 +41,17 @@ namespace WarTable.Game
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), EmissionId = Shader.PropertyToID("_EmissionColor");
         static readonly Color RoutBase = new(0.62f, 0.62f, 0.6f, 1f), RoutGlow = new(0.24f, 0.24f, 0.22f, 1f);
 
+        /// <summary>触发受击瞬间闪白（配合 Socket_Chest 受击爆发增强打击感）。</summary>
+        public void TriggerHitFlash(float intensity = 0.85f) => hitFlash = Mathf.Max(hitFlash, intensity);
+
         void ShowRout(bool on)
         {
             routShown = on;
+            ApplyTintAndFlash();
+        }
+
+        void ApplyTintAndFlash()
+        {
             if (tintRs == null)
             {
                 var list = new System.Collections.Generic.List<Renderer>(Root.GetComponentsInChildren<Renderer>(true));
@@ -47,8 +62,10 @@ namespace WarTable.Game
             foreach (var r in tintRs)
             {
                 if (!r) continue;
-                if (!on) { r.SetPropertyBlock(null); continue; }
-                routMpb.Clear(); routMpb.SetColor(BaseColorId, RoutBase); routMpb.SetColor(EmissionId, RoutGlow);
+                if (!routShown && hitFlash <= 0.001f) { r.SetPropertyBlock(null); continue; }
+                routMpb.Clear();
+                if (routShown) { routMpb.SetColor(BaseColorId, RoutBase); routMpb.SetColor(EmissionId, RoutGlow); }
+                if (hitFlash > 0.001f) routMpb.SetFloat(FlashId, hitFlash);
                 r.SetPropertyBlock(routMpb);
             }
         }
@@ -113,6 +130,7 @@ namespace WarTable.Game
             deathClip = a.Id % 2 == 0 ? "Death" : "DeathBack";
             // 棋子在显示层自己管 LOD 之外的事；预制体上的 LODGroup 保留（原模 / 低模）
             rig.rider.Init();
+            rig.EnsureSockets();
             if (rig.mount)
             {
                 // 坐骑拆成独立对象：骑手阵亡 / 落马后坐骑自己跑散或倒在原地（原型 updateMount）
@@ -299,6 +317,40 @@ namespace WarTable.Game
             }
             if (reacting && react == Reaction.Salute) Salute(rw);
             if (reacting && react == Reaction.Rear && mountRoot && onHorse) RearUp(rt);
+
+            // ── 受击闪白衰减
+            if (hitFlash > 0f)
+            {
+                hitFlash = Mathf.Max(0f, hitFlash - dt * 5.8f);
+                ApplyTintAndFlash();
+            }
+
+            // ── 骨骼插槽特效驱动（必须在骨骼动画与脊柱旋转算完后采样，保证 Socket 世界坐标零延迟）
+            var vfx = SocketVfxSystem.Instance;
+            if (vfx && !vfx.Frozen)
+            {
+                bool slashing = a.Alive && !a.Routed && act.Kind == "attack" && act.Released && act.T < 0.92;
+                vfx.UpdateMeleeTrail(a.Id, rig, slashing, a.Team);
+                TickVfxConfig(vfx, act);
+            }
+        }
+
+        void TickVfxConfig(SocketVfxSystem vfx, AgentAction act)
+        {
+            if (!rig || !rig.vfxConfig || rig.vfxConfig.cues == null || rig.vfxConfig.cues.Length == 0) return;
+            string clip = !string.IsNullOrEmpty(act.Clip) ? act.Clip : act.Kind;
+            float normT = Mathf.Clamp01((float)act.T);
+            if (clip != prevVfxClip) { prevVfxClip = clip; prevVfxT = -0.01f; }
+            float scale = Root.transform.lossyScale.x / Mathf.Max(1e-4f, BoardMap.BoardScale);
+            foreach (var cue in rig.vfxConfig.cues)
+            {
+                if (cue == null) continue;
+                bool match = string.IsNullOrEmpty(cue.clipName) || cue.clipName == "*" ||
+                             (!string.IsNullOrEmpty(clip) && clip.StartsWith(cue.clipName, System.StringComparison.OrdinalIgnoreCase));
+                if (!match) continue;
+                if (prevVfxT < cue.at && normT >= cue.at) vfx.PlayCue(rig, cue, null, scale);
+            }
+            prevVfxT = normT;
         }
 
         /// <summary>

@@ -72,7 +72,9 @@ namespace WarTable.Game
                 foreach (var r in go.GetComponentsInChildren<Renderer>()) if (m) r.sharedMaterial = m;
             }
             float k = board.lossyScale.x;
-            var from = v.Root.transform.position + board.up * (1.5f * BoardMap.Yard * k);
+            var muzzle = v.Rig ? v.Rig.GetSocket(SocketId.WeaponMuzzle) : null;
+            var from = muzzle ? muzzle.position : (v.Root.transform.position + board.up * (1.5f * BoardMap.Yard * k));
+            if (SocketVfxSystem.Instance && v.Rig) SocketVfxSystem.Instance.PlayMuzzleFlash(v.Rig, a.Team, k / BoardMap.BoardScale);
             float dist = Vector3.Distance(from, target), dur = Mathf.Clamp(dist / (0.9f * k), 0.25f, 0.6f);
             float arc = bolt ? 0f : dist * 0.12f;
             var prev = from;
@@ -115,6 +117,7 @@ namespace WarTable.Game
             arrowPool.Clear(); javelinPool.Clear(); boltPool.Clear(); boltR.Clear(); boltTeam.Clear();
             if (armies) Destroy(armies.gameObject);
             if (missiles) Destroy(missiles.gameObject);
+            if (SocketVfxSystem.Instance) SocketVfxSystem.Instance.ClearAll();
             FigureView.Victor = null;
         }
 
@@ -152,9 +155,23 @@ namespace WarTable.Game
         public void Sync(float dt, List<BattleEvent> events)
         {
             if (battle == null) return;
+            float boardK = board ? board.lossyScale.x / BoardMap.BoardScale : 1f;
             if (events != null)
                 foreach (var e in events)
+                {
                     if (e is SpawnEvent s) { var a = battle.Get(s.AgentId); if (a != null) Spawn(a); }
+                    else if (e is ShootEvent sh && views.TryGetValue(sh.AgentId, out var sfv) && SocketVfxSystem.Instance)
+                        SocketVfxSystem.Instance.PlayMuzzleFlash(sfv.Rig, sfv.Agent.Team, boardK);
+                    else if (e is HitEvent he && views.TryGetValue(he.Target, out var tfv))
+                    {
+                        tfv.TriggerHitFlash(he.Killed ? 1f : 0.72f);
+                        if (SocketVfxSystem.Instance)
+                        {
+                            var atk = battle.Get(he.Attacker);
+                            SocketVfxSystem.Instance.PlayChestHit(tfv.Rig, atk != null ? atk.Team : 1 - tfv.Agent.Team, boardK);
+                        }
+                    }
+                }
             if (battle.Winner.HasValue) FigureView.Victor = battle.Winner;
             foreach (var v in views.Values) v.Update(dt);
             SyncMissiles();

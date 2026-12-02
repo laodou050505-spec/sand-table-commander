@@ -31,8 +31,8 @@ namespace WarTable.Game
         public float tipWidth = 0.42f;
         readonly LazyFollow tipFollow = new() { distance = 0.6f, below = 0.2f, angle = 30f, yTol = 0.03f };
 
-        const float ShowFor = 10f, Cooldown = 12f, IdleAfter = 10f, LearnShow = 1.8f, Gap = 1.5f;
-        const int MaxShows = 3;
+        const float ShowFor = 16f, Cooldown = 5f, IdleAfter = 7f, LearnShow = 1.8f, Gap = 1.0f;
+        const int MaxShows = 4;
 
         bool headset, running;
         Hint? cur; float curT = -99f, hiddenT = -99f, lastActT;
@@ -195,8 +195,8 @@ namespace WarTable.Game
             Hint[] order = fight ? new[] { Hint.Attack, Hint.Charge } : new[] { Hint.Move, Hint.Banner };
             Hint? next = null;
             foreach (var h in order) if (!Learned(h) && shows[(int)h] < MaxShows) { next = h; break; }
-            // 布阵：先教移动；玩家一直没拖（20 秒后），和“捏帅旗开战”轮流提示——想直接开打的玩家也知道怎么开
-            if (!fight && next == Hint.Move && cur != Hint.Move && deployT >= 0f && Time.time - deployT > 20f
+            // 布阵：先教移动；玩家 8 秒内没拖就轮换提示“按红色开战”——想直接开打的玩家立刻知道怎么开
+            if (!fight && next == Hint.Move && cur != Hint.Move && deployT >= 0f && Time.time - deployT > 8f
                 && !Learned(Hint.Banner) && shows[(int)Hint.Banner] < shows[(int)Hint.Move] && shows[(int)Hint.Banner] < MaxShows) next = Hint.Banner;
             if (next == null) return null;
             if (learning.HasValue || Time.time - learnT < LearnShow + Gap) return null;   // 刚盖完印：先让玩家看清

@@ -27,6 +27,8 @@ namespace WarTable.Campaign
         public event System.Action<Def> OnPick;
         public bool Showing => cards.Count > 0;
         public int Count => cards.Count;
+        /// <summary>当前指向射线命中的卡片世界位置（供 FingerCue 画指向激光点）。</summary>
+        public Vector3? PointerHitWorld { get; private set; }
 
         float size = 1f;
         class Card { public Def d; public Transform t; public MeshRenderer ring; public Rect hit; public float hover, inT, pickT = -1f, outT = -1f; public Vector3 rest; }
@@ -139,6 +141,7 @@ namespace WarTable.Campaign
 
         void Update()
         {
+            PointerHitWorld = null;
             if (cards.Count == 0) return;
             float dt = Time.deltaTime;
             bool busy = false;
@@ -153,7 +156,7 @@ namespace WarTable.Campaign
                 {
                     float best = float.MaxValue;
                     for (int i = 0; i < cards.Count; i++)
-                        if (Hit(cards[i], ray, out float d) && d < best) { best = d; hover = i; }
+                        if (Hit(cards[i], ray, out float d) && d < best) { best = d; hover = i; PointerHitWorld = ray.GetPoint(d); }
                     if (hover >= 0) break;
                 }
                 int touch = -1;

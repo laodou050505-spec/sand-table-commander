@@ -215,6 +215,44 @@ namespace WarTable.EditorTools
             // 11-10 用户：兵法里说主将，但看不到主将在哪 → 主将头顶金色“帅”字牌
             signs.generalZh = CoverBuilder.Tex("badge_general_zh"); signs.generalEn = CoverBuilder.Tex("badge_general_en");
             game.signs = signs;
+            // 空间战术条（BattleHUD）：当前阶段、实时操作指引、双方兵力条、战报回执、战役节点铭牌、部队人数条
+            {
+                var hgo = new GameObject("BattleHUD"); hgo.transform.SetParent(go.transform, false);
+                var hud = hgo.AddComponent<BattleHUD>();
+                hud.game = game; hud.mr = game.mr; hud.editorEye = camT;
+                hud.uiMat = BoardBuilder.Mat("M_HudUI", "WarTable/HudUI");
+                hud.uiTopMat = BoardBuilder.Mat("M_HudUI_Top", "WarTable/HudUI", m => { m.SetFloat("_ZTest", (float)CompareFunction.Always); m.renderQueue = 3190; });
+                hud.uiFont = Resources.Load<Font>("Fonts/WarTableUI");
+                game.hud = hud;
+            }
+            // 骨骼插槽特效引擎 + 扫码召唤 + MR 实景拍照相册（同时静态保留 WarTable/StylizedMini 材质防 Build 裁剪）
+            {
+                var vgo = new GameObject("SocketVfxSystem"); vgo.transform.SetParent(go.transform, false);
+                var svfx = vgo.AddComponent<SocketVfxSystem>();
+                svfx.trailMat = BoardBuilder.Mat("M_SocketTrail", "WarTable/CoverUnlit", m =>
+                {
+                    m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); m.SetFloat("_DstBlend", (float)BlendMode.One);
+                    m.SetFloat("_Cull", 0f); m.renderQueue = 3120;
+                });
+                svfx.glowMat = BoardBuilder.Mat("M_SocketGlow", "WarTable/CoverUnlit", m =>
+                {
+                    m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); m.SetFloat("_DstBlend", (float)BlendMode.One);
+                    m.SetFloat("_Cull", 0f); m.renderQueue = 3125;
+                });
+                // 预生成一份 StylizedMini 材质资产供美术与运行期复用
+                BoardBuilder.Mat("M_StylizedMini_Template", "WarTable/StylizedMini");
+                game.socketVfx = svfx;
+
+                var qgo = new GameObject("QrSummonController"); qgo.transform.SetParent(go.transform, false);
+                var qr = qgo.AddComponent<QrSummonController>();
+                qr.game = game;
+                game.qrSummon = qr;
+
+                var pgo = new GameObject("PhotoStudioController"); pgo.transform.SetParent(go.transform, false);
+                var ps = pgo.AddComponent<PhotoStudioController>();
+                ps.game = game;
+                game.photoStudio = ps;
+            }
             // 11-16 用户：交互要“一看就会”→ 指挥台：正中大按钮（放好了 / 开战）、左边五个风格小人、最左沉浸开关；只认手，不靠眼睛
             {
                 var dk = new GameObject("ConsoleDeck"); dk.transform.SetParent(go.transform, false);

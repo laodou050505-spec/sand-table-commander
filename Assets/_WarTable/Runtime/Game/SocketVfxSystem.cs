@@ -1,0 +1,609 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace WarTable.Game
+{
+    /// <summary>
+    /// 骨骼插槽（Socket）驱动的风格化特效发射引擎：
+    ///   - 完整实现 5 种标准发射模式：AttachToSocket（随骨蓄力）、MeleeTrail（武器 Base→Tip 刀光弧带）、
+    ///     WorldBurst（枪口焰/砸地波/召唤光柱）、Projectile（Muzzle→目标 Chest 精准弹道）、Beam（持续奥术光束）；
+    ///   - 支持全局 Freeze（子弹时间定格），专门配合 MR 实景拍照相册在特效最华丽的一帧定格抓拍；
+    ///   - 全对象池 + 程序化轻网格（支持 PICO Single-Pass Stereo，战斗中零 GC 分配）。
+    /// </summary>
+    public class SocketVfxSystem : MonoBehaviour
+    {
+        public static SocketVfxSystem Instance { get; private set; }
+
+        [Tooltip("风格化发光特效材质（支持透明混合与顶点色，默认使用 WarTable/CoverUnlit 或 SoftParticle）")]
+        public Material trailMat;
+        public Material glowMat;
+
+        /// <summary>子弹时间定格开关：开启后所有刀光、弹道、光柱、冲击波全部冻结在当前姿态，供 MR 实景拍照环绕抓拍。</summary>
+        public bool Frozen { get; set; }
+
+        static readonly Color BlueSlash = new(0.32f, 0.86f, 1f, 0.95f);
+        static readonly Color BlueEdge = new(1f, 0.88f, 0.45f, 0.9f);
+        static readonly Color RedSlash = new(1f, 0.36f, 0.18f, 0.95f);
+        static readonly Color RedEdge = new(1f, 0.78f, 0.28f, 0.9f);
+        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
+
+        // ── 1. 武器刀光拖尾（MeleeTrail）
+        class MeleeTrailInst
+        {
+            public GameObject go;
+            public Mesh mesh;
+            public MeshRenderer r;
+            public Transform baseSocket, tipSocket;
+            public Color color;
+            public bool emitting;
+            public float fade;
+            public readonly List<(Vector3 b, Vector3 t, float age)> samples = new(18);
+        }
+        readonly Dictionary<int, MeleeTrailInst> activeTrails = new();
+        readonly Stack<MeleeTrailInst> trailPool = new();
+
+        // ── 2. 爆发冲击波 / 召唤光柱（WorldBurst & SummonPillar）
+        class BurstInst
+        {
+            public GameObject go;
+            public MeshRenderer r;
+            public Transform attachTo;
+            public Vector3 worldPos;
+            public Quaternion worldRot;
+            public Color color;
+            public float age, dur, s0, s1;
+            public bool isPillar;
+        }
+        readonly List<BurstInst> activeBursts = new();
+        readonly Stack<BurstInst> ringPool = new();
+        readonly Stack<BurstInst> pillarPool = new();
+        readonly Stack<BurstInst> orbPool = new();
+
+        // ── 3. 精准弹道（Projectile）
+        class ProjInst
+        {
+            public GameObject go;
+            public MeshRenderer r;
+            public Vector3 p0, p1;
+            public Transform targetSocket;
+            public Color color, hitColor;
+            public float age, dur, arc, scale;
+            public GameObject customHitPrefab;
+        }
+        readonly List<ProjInst> activeProjs = new();
+        readonly Stack<ProjInst> projPool = new();
+
+        // ── 4. 持续光束（Beam）
+        class BeamInst
+        {
+            public LineRenderer lr;
+            public Transform fromSocket, toSocket;
+            public Color color;
+            public float age, dur, width;
+        }
+        readonly List<BeamInst> activeBeams = new();
+        readonly Stack<BeamInst> beamPool = new();
+
+        // ── 5. 自定义美术 Prefab 实例回收管理
+        struct CustomInst { public GameObject go; public float dieAt; }
+        readonly List<CustomInst> customInsts = new();
+
+        Mesh ringMesh, pillarMesh, orbMesh;
+        MaterialPropertyBlock mpb;
+        bool inited;
+
+        void Awake()
+        {
+            Instance = this;
+            EnsureInit();
+        }
+
+        void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
+        void EnsureInit()
+        {
+            if (inited) return;
+            inited = true;
+            mpb = new MaterialPropertyBlock();
+            var sh = Shader.Find("WarTable/CoverUnlit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            if (!trailMat)
+            {
+                trailMat = new Material(sh) { name = "M_SocketTrail", renderQueue = 3120 };
+                trailMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                trailMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One); // 风格化亮光叠加
+                trailMat.SetFloat("_Cull", 0f);
+                trailMat.SetTexture(BaseMapId, Texture2D.whiteTexture);
+            }
+            if (!glowMat)
+            {
+                glowMat = new Material(sh) { name = "M_SocketGlow", renderQueue = 3125 };
+                glowMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                glowMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+                glowMat.SetFloat("_Cull", 0f);
+                glowMat.SetTexture(BaseMapId, Texture2D.whiteTexture);
+            }
+            ringMesh = BuildRingMesh(28, 0.62f, 1.0f);
+            pillarMesh = BuildPillarMesh(20);
+            orbMesh = BuildOctaOrbMesh();
+        }
+
+        // ------------------------------------------------------------ 公共发射接口
+
+        /// <summary>按配置条从角色指定骨骼 Socket 发射特效。</summary>
+        public void PlayCue(FigureRig rig, VfxCue cue, FigureRig target = null, float boardScale = 1f)
+        {
+            if (!rig || cue == null) return;
+            EnsureInit();
+            var src = rig.GetSocket(cue.socket);
+            if (!src) return;
+
+            if (cue.customPrefab && cue.mode != VfxSpawnMode.Projectile)
+            {
+                var inst = Instantiate(cue.customPrefab, src.position, src.rotation);
+                if (cue.mode == VfxSpawnMode.AttachToSocket) inst.transform.SetParent(src, true);
+                inst.transform.localScale *= Mathf.Max(0.05f, cue.scale * boardScale);
+                customInsts.Add(new CustomInst { go = inst, dieAt = Time.time + Mathf.Max(0.15f, cue.duration) });
+                return;
+            }
+
+            switch (cue.mode)
+            {
+                case VfxSpawnMode.AttachToSocket:
+                    SpawnOrb(src, cue.color, cue.duration, 0.008f * cue.scale * boardScale, 0.024f * cue.scale * boardScale);
+                    break;
+                case VfxSpawnMode.WorldBurst:
+                    SpawnRing(src.position, src.rotation, cue.color, cue.duration, 0.008f * cue.scale * boardScale, 0.045f * cue.scale * boardScale);
+                    break;
+                case VfxSpawnMode.Projectile:
+                {
+                    var tgt = target ? target.GetSocket(SocketId.Chest) : null;
+                    Vector3 endPos = tgt ? tgt.position : src.position + src.forward * (0.28f * boardScale);
+                    SpawnProjectile(src.position, tgt, endPos, cue.color, cue.secondaryColor, cue.projectileSpeed * boardScale, cue.arcHeight, cue.scale * boardScale, cue.hitPrefab);
+                    break;
+                }
+                case VfxSpawnMode.Beam:
+                {
+                    var tgt = target ? target.GetSocket(SocketId.Chest) : null;
+                    if (tgt) SpawnBeam(src, tgt, cue.color, cue.duration, 0.0055f * cue.scale * boardScale);
+                    break;
+                }
+                case VfxSpawnMode.MeleeTrail:
+                    BeginMeleeTrail(rig.GetHashCode(), rig, cue.color);
+                    break;
+            }
+        }
+
+        /// <summary>开启 / 维持某角色的武器刀光拖尾（实时采样 Socket_Weapon_Base → Socket_Weapon_Tip）。</summary>
+        public void UpdateMeleeTrail(int ownerKey, FigureRig rig, bool emitting, int team, Color? overrideColor = null)
+        {
+            EnsureInit();
+            if (!emitting)
+            {
+                if (activeTrails.TryGetValue(ownerKey, out var t)) t.emitting = false;
+                return;
+            }
+            if (!rig) return;
+            var col = overrideColor ?? (team == 0 ? BlueSlash : RedSlash);
+            BeginMeleeTrail(ownerKey, rig, col);
+        }
+
+        void BeginMeleeTrail(int ownerKey, FigureRig rig, Color color)
+        {
+            if (!activeTrails.TryGetValue(ownerKey, out var tr))
+            {
+                tr = trailPool.Count > 0 ? trailPool.Pop() : CreateTrail();
+                tr.samples.Clear();
+                tr.fade = 1f;
+                tr.go.SetActive(true);
+                activeTrails[ownerKey] = tr;
+            }
+            tr.baseSocket = rig.GetSocket(SocketId.WeaponBase);
+            tr.tipSocket = rig.GetSocket(SocketId.WeaponTip);
+            tr.color = color;
+            tr.emitting = true;
+            tr.fade = 1f;
+        }
+
+        /// <summary>在武器发射口（Socket_Weapon_Muzzle）触发风格化开火/施法闪光。</summary>
+        public void PlayMuzzleFlash(FigureRig rig, int team, float scale = 1f)
+        {
+            if (!rig) return;
+            EnsureInit();
+            var m = rig.GetSocket(SocketId.WeaponMuzzle);
+            var col = team == 0 ? BlueEdge : RedEdge;
+            SpawnOrb(m, col, 0.16f, 0.006f * scale, 0.018f * scale);
+            SpawnRing(m.position, m.rotation, team == 0 ? BlueSlash : RedSlash, 0.22f, 0.004f * scale, 0.026f * scale);
+        }
+
+        /// <summary>在目标胸口（Socket_Chest）触发风格化受击爆发。</summary>
+        public void PlayChestHit(FigureRig targetRig, int attackerTeam, float scale = 1f)
+        {
+            if (!targetRig) return;
+            EnsureInit();
+            var c = targetRig.GetSocket(SocketId.Chest);
+            var col = attackerTeam == 0 ? BlueEdge : RedEdge;
+            SpawnRing(c.position, Quaternion.LookRotation(Vector3.up, Vector3.forward), col, 0.26f, 0.005f * scale, 0.032f * scale);
+            SpawnOrb(c, Color.white, 0.14f, 0.006f * scale, 0.016f * scale);
+        }
+
+        /// <summary>
+        /// 实体扫码 / 卡槽落地召唤仪式：在世界坐标（或 Socket_Root）展开旋转魔法阵 + 冲天风格化光柱。
+        /// </summary>
+        public void PlaySummonPillar(Vector3 worldPos, Color color, float scale = 1f, float duration = 1.25f)
+        {
+            EnsureInit();
+            SpawnRing(worldPos + Vector3.up * 0.004f, Quaternion.identity, color, duration, 0.015f * scale, 0.095f * scale);
+            SpawnRing(worldPos + Vector3.up * 0.008f, Quaternion.identity, Color.white, duration * 0.65f, 0.01f * scale, 0.065f * scale);
+            var b = pillarPool.Count > 0 ? pillarPool.Pop() : CreateBurst("Pillar", pillarMesh, true);
+            b.attachTo = null;
+            b.worldPos = worldPos;
+            b.worldRot = Quaternion.identity;
+            b.color = color;
+            b.age = 0f;
+            b.dur = duration;
+            b.s0 = 0.038f * scale;
+            b.s1 = 0.058f * scale;
+            b.go.SetActive(true);
+            activeBursts.Add(b);
+        }
+
+        /// <summary>清空全部活跃特效（切场景/重开对局时调用）。</summary>
+        public void ClearAll()
+        {
+            foreach (var tr in activeTrails.Values) { tr.go.SetActive(false); trailPool.Push(tr); }
+            activeTrails.Clear();
+            foreach (var b in activeBursts) { b.go.SetActive(false); ReturnBurst(b); }
+            activeBursts.Clear();
+            foreach (var p in activeProjs) { p.go.SetActive(false); projPool.Push(p); }
+            activeProjs.Clear();
+            foreach (var bm in activeBeams) { bm.lr.gameObject.SetActive(false); beamPool.Push(bm); }
+            activeBeams.Clear();
+            foreach (var c in customInsts) if (c.go) Destroy(c.go);
+            customInsts.Clear();
+        }
+
+        // ------------------------------------------------------------ 每帧更新
+
+        readonly List<int> deadTrailKeys = new();
+        readonly List<Vector3> tVerts = new(64);
+        readonly List<Vector2> tUvs = new(64);
+        readonly List<int> tTris = new(128);
+
+        void LateUpdate()
+        {
+            if (Frozen) return;
+            float dt = Time.deltaTime;
+            if (dt <= 0f) return;
+
+            UpdateTrails(dt);
+            UpdateBursts(dt);
+            UpdateProjectiles(dt);
+            UpdateBeams(dt);
+
+            for (int i = customInsts.Count - 1; i >= 0; i--)
+            {
+                if (Time.time >= customInsts[i].dieAt)
+                {
+                    if (customInsts[i].go) Destroy(customInsts[i].go);
+                    customInsts.RemoveAt(i);
+                }
+            }
+        }
+
+        void UpdateTrails(float dt)
+        {
+            deadTrailKeys.Clear();
+            const float sampleLife = 0.16f;
+            foreach (var kv in activeTrails)
+            {
+                var tr = kv.Value;
+                if (tr.emitting && tr.baseSocket && tr.tipSocket && tr.baseSocket.gameObject.activeInHierarchy)
+                {
+                    var b = tr.baseSocket.position;
+                    var t = tr.tipSocket.position;
+                    // 若兵器端点过近，略微沿前向撑开避免零面积退化
+                    if ((t - b).sqrMagnitude < 1e-6f) t = b + tr.tipSocket.forward * 0.025f;
+                    tr.samples.Add((b, t, 0f));
+                    if (tr.samples.Count > 16) tr.samples.RemoveAt(0);
+                }
+                for (int i = tr.samples.Count - 1; i >= 0; i--)
+                {
+                    var s = tr.samples[i];
+                    s.age += dt;
+                    if (s.age >= sampleLife) tr.samples.RemoveAt(i);
+                    else tr.samples[i] = s;
+                }
+                if (!tr.emitting) tr.fade -= dt * 5f;
+                if (tr.samples.Count < 2)
+                {
+                    tr.mesh.Clear();
+                    if (!tr.emitting && tr.fade <= 0f) deadTrailKeys.Add(kv.Key);
+                    continue;
+                }
+
+                tVerts.Clear(); tUvs.Clear(); tTris.Clear();
+                int n = tr.samples.Count;
+                for (int i = 0; i < n; i++)
+                {
+                    float u = i / (float)(n - 1);
+                    tVerts.Add(tr.samples[i].b);
+                    tVerts.Add(tr.samples[i].t);
+                    tUvs.Add(new Vector2(u, 0f));
+                    tUvs.Add(new Vector2(u, 1f));
+                    if (i < n - 1)
+                    {
+                        int k = i * 2;
+                        tTris.Add(k); tTris.Add(k + 1); tTris.Add(k + 2);
+                        tTris.Add(k + 1); tTris.Add(k + 3); tTris.Add(k + 2);
+                    }
+                }
+                tr.mesh.Clear();
+                tr.mesh.SetVertices(tVerts);
+                tr.mesh.SetUVs(0, tUvs);
+                tr.mesh.SetTriangles(tTris, 0);
+                tr.mesh.RecalculateBounds();
+
+                var col = tr.color;
+                col.a *= Mathf.Clamp01(tr.fade);
+                tr.r.GetPropertyBlock(mpb);
+                mpb.SetColor(BaseColorId, col);
+                tr.r.SetPropertyBlock(mpb);
+            }
+            foreach (var k in deadTrailKeys)
+            {
+                var tr = activeTrails[k];
+                tr.go.SetActive(false);
+                trailPool.Push(tr);
+                activeTrails.Remove(k);
+            }
+        }
+
+        void UpdateBursts(float dt)
+        {
+            for (int i = activeBursts.Count - 1; i >= 0; i--)
+            {
+                var b = activeBursts[i];
+                b.age += dt;
+                float u = Mathf.Clamp01(b.age / Mathf.Max(0.01f, b.dur));
+                if (u >= 1f)
+                {
+                    b.go.SetActive(false);
+                    ReturnBurst(b);
+                    activeBursts.RemoveAt(i);
+                    continue;
+                }
+                float ease = 1f - (1f - u) * (1f - u);
+                if (b.attachTo) b.go.transform.SetPositionAndRotation(b.attachTo.position, b.attachTo.rotation);
+                else b.go.transform.SetPositionAndRotation(b.worldPos, b.worldRot);
+
+                if (b.isPillar)
+                {
+                    float r = Mathf.Lerp(b.s0, b.s1, ease);
+                    float h = (0.28f + 0.14f * ease) * (b.s1 / 0.058f);
+                    b.go.transform.localScale = new Vector3(r, h, r);
+                    b.go.transform.Rotate(0f, dt * 110f, 0f, Space.Self);
+                }
+                else
+                {
+                    float s = Mathf.Lerp(b.s0, b.s1, ease);
+                    b.go.transform.localScale = Vector3.one * s;
+                }
+                var col = b.color;
+                col.a *= (1f - u) * (u < 0.15f ? u / 0.15f : 1f);
+                b.r.GetPropertyBlock(mpb);
+                mpb.SetColor(BaseColorId, col);
+                b.r.SetPropertyBlock(mpb);
+            }
+        }
+
+        void UpdateProjectiles(float dt)
+        {
+            for (int i = activeProjs.Count - 1; i >= 0; i--)
+            {
+                var p = activeProjs[i];
+                if (p.targetSocket && p.targetSocket.gameObject.activeInHierarchy) p.p1 = p.targetSocket.position;
+                p.age += dt;
+                float u = Mathf.Clamp01(p.age / Mathf.Max(0.05f, p.dur));
+                float dist = Vector3.Distance(p.p0, p.p1);
+                var pos = Vector3.Lerp(p.p0, p.p1, u) + Vector3.up * (Mathf.Sin(u * Mathf.PI) * dist * p.arc);
+                p.go.transform.position = pos;
+                p.go.transform.localScale = Vector3.one * (0.011f * p.scale * (1f + 0.2f * Mathf.Sin(p.age * 28f)));
+                if (u >= 1f)
+                {
+                    if (p.customHitPrefab)
+                    {
+                        var h = Instantiate(p.customHitPrefab, p.p1, Quaternion.identity);
+                        customInsts.Add(new CustomInst { go = h, dieAt = Time.time + 1.2f });
+                    }
+                    else
+                    {
+                        SpawnRing(p.p1, Quaternion.identity, p.hitColor, 0.3f, 0.008f * p.scale, 0.042f * p.scale);
+                        SpawnOrb(null, p.hitColor, 0.18f, 0.01f * p.scale, 0.025f * p.scale, p.p1);
+                    }
+                    p.go.SetActive(false);
+                    projPool.Push(p);
+                    activeProjs.RemoveAt(i);
+                }
+            }
+        }
+
+        void UpdateBeams(float dt)
+        {
+            for (int i = activeBeams.Count - 1; i >= 0; i--)
+            {
+                var bm = activeBeams[i];
+                bm.age += dt;
+                float u = Mathf.Clamp01(bm.age / Mathf.Max(0.02f, bm.dur));
+                if (u >= 1f || !bm.fromSocket || !bm.toSocket)
+                {
+                    bm.lr.gameObject.SetActive(false);
+                    beamPool.Push(bm);
+                    activeBeams.RemoveAt(i);
+                    continue;
+                }
+                bm.lr.SetPosition(0, bm.fromSocket.position);
+                bm.lr.SetPosition(1, bm.toSocket.position);
+                float pulse = 1f + 0.25f * Mathf.Sin(bm.age * 45f);
+                bm.lr.widthMultiplier = bm.width * pulse * (1f - 0.5f * u);
+                var col = bm.color; col.a *= (1f - u * 0.7f);
+                bm.lr.GetPropertyBlock(mpb);
+                mpb.SetColor(BaseColorId, col);
+                bm.lr.SetPropertyBlock(mpb);
+            }
+        }
+
+        // ------------------------------------------------------------ 对象池构造辅助
+
+        MeleeTrailInst CreateTrail()
+        {
+            var go = new GameObject("Vfx_MeleeTrail");
+            go.transform.SetParent(transform, false);
+            var mesh = new Mesh { name = "MeleeTrailMesh" }; mesh.MarkDynamic();
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = trailMat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            return new MeleeTrailInst { go = go, mesh = mesh, r = r };
+        }
+
+        BurstInst CreateBurst(string tag, Mesh mesh, bool pillar)
+        {
+            var go = new GameObject("Vfx_" + tag);
+            go.transform.SetParent(transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = glowMat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            return new BurstInst { go = go, r = r, isPillar = pillar };
+        }
+
+        void ReturnBurst(BurstInst b)
+        {
+            if (b.isPillar) pillarPool.Push(b);
+            else if (b.go.name.Contains("Orb")) orbPool.Push(b);
+            else ringPool.Push(b);
+        }
+
+        void SpawnRing(Vector3 pos, Quaternion rot, Color col, float dur, float s0, float s1)
+        {
+            var b = ringPool.Count > 0 ? ringPool.Pop() : CreateBurst("Ring", ringMesh, false);
+            b.attachTo = null; b.worldPos = pos; b.worldRot = rot; b.color = col;
+            b.age = 0f; b.dur = dur; b.s0 = s0; b.s1 = s1;
+            b.go.SetActive(true); activeBursts.Add(b);
+        }
+
+        void SpawnOrb(Transform attach, Color col, float dur, float s0, float s1, Vector3? fallbackPos = null)
+        {
+            var b = orbPool.Count > 0 ? orbPool.Pop() : CreateBurst("Orb", orbMesh, false);
+            b.attachTo = attach; b.worldPos = attach ? attach.position : (fallbackPos ?? Vector3.zero);
+            b.worldRot = Quaternion.identity; b.color = col;
+            b.age = 0f; b.dur = dur; b.s0 = s0; b.s1 = s1;
+            b.go.SetActive(true); activeBursts.Add(b);
+        }
+
+        void SpawnProjectile(Vector3 p0, Transform targetSocket, Vector3 p1, Color col, Color hitCol, float speed, float arc, float scale, GameObject customHit)
+        {
+            ProjInst p;
+            if (projPool.Count > 0) p = projPool.Pop();
+            else
+            {
+                var go = new GameObject("Vfx_Proj"); go.transform.SetParent(transform, false);
+                go.AddComponent<MeshFilter>().sharedMesh = orbMesh;
+                var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = glowMat;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                p = new ProjInst { go = go, r = r };
+            }
+            p.p0 = p0; p.p1 = p1; p.targetSocket = targetSocket; p.color = col; p.hitColor = hitCol;
+            p.age = 0f; p.dur = Mathf.Clamp(Vector3.Distance(p0, p1) / Mathf.Max(0.2f, speed), 0.14f, 1.2f);
+            p.arc = arc; p.scale = scale; p.customHitPrefab = customHit;
+            p.r.GetPropertyBlock(mpb); mpb.SetColor(BaseColorId, col); p.r.SetPropertyBlock(mpb);
+            p.go.transform.position = p0; p.go.SetActive(true);
+            activeProjs.Add(p);
+        }
+
+        void SpawnBeam(Transform from, Transform to, Color col, float dur, float width)
+        {
+            BeamInst bm;
+            if (beamPool.Count > 0) bm = beamPool.Pop();
+            else
+            {
+                var go = new GameObject("Vfx_Beam"); go.transform.SetParent(transform, false);
+                var lr = go.AddComponent<LineRenderer>();
+                lr.sharedMaterial = glowMat; lr.useWorldSpace = true; lr.positionCount = 2; lr.numCapVertices = 2;
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                bm = new BeamInst { lr = lr };
+            }
+            bm.fromSocket = from; bm.toSocket = to; bm.color = col; bm.age = 0f; bm.dur = dur; bm.width = width;
+            bm.lr.gameObject.SetActive(true);
+            activeBeams.Add(bm);
+        }
+
+        // ------------------------------------------------------------ 轻量程序化网格
+
+        static Mesh BuildRingMesh(int seg, float inner, float outer)
+        {
+            var m = new Mesh { name = "VfxRing" };
+            var v = new Vector3[(seg + 1) * 2]; var u = new Vector2[(seg + 1) * 2]; var t = new int[seg * 6];
+            for (int i = 0; i <= seg; i++)
+            {
+                float a = i * Mathf.PI * 2f / seg, cs = Mathf.Cos(a), sn = Mathf.Sin(a);
+                v[i * 2] = new Vector3(cs * inner, 0f, sn * inner);
+                v[i * 2 + 1] = new Vector3(cs * outer, 0f, sn * outer);
+                u[i * 2] = new Vector2((float)i / seg, 0f); u[i * 2 + 1] = new Vector2((float)i / seg, 1f);
+                if (i < seg)
+                {
+                    int k = i * 2, ti = i * 6;
+                    t[ti] = k; t[ti + 1] = k + 2; t[ti + 2] = k + 1;
+                    t[ti + 3] = k + 1; t[ti + 4] = k + 2; t[ti + 5] = k + 3;
+                }
+            }
+            m.vertices = v; m.uv = u; m.triangles = t; m.RecalculateNormals(); m.RecalculateBounds();
+            return m;
+        }
+
+        static Mesh BuildPillarMesh(int seg)
+        {
+            var m = new Mesh { name = "VfxPillar" };
+            var v = new Vector3[(seg + 1) * 2]; var u = new Vector2[(seg + 1) * 2]; var t = new int[seg * 6];
+            for (int i = 0; i <= seg; i++)
+            {
+                float a = i * Mathf.PI * 2f / seg, cs = Mathf.Cos(a), sn = Mathf.Sin(a);
+                v[i * 2] = new Vector3(cs, 0f, sn);
+                v[i * 2 + 1] = new Vector3(cs * 0.72f, 1f, sn * 0.72f);
+                u[i * 2] = new Vector2((float)i / seg, 0f); u[i * 2 + 1] = new Vector2((float)i / seg, 1f);
+                if (i < seg)
+                {
+                    int k = i * 2, ti = i * 6;
+                    t[ti] = k; t[ti + 1] = k + 1; t[ti + 2] = k + 2;
+                    t[ti + 3] = k + 1; t[ti + 4] = k + 3; t[ti + 5] = k + 2;
+                }
+            }
+            m.vertices = v; m.uv = u; m.triangles = t; m.RecalculateNormals(); m.RecalculateBounds();
+            return m;
+        }
+
+        static Mesh BuildOctaOrbMesh()
+        {
+            var m = new Mesh { name = "VfxOrb" };
+            m.vertices = new[]
+            {
+                new Vector3(0, 1, 0), new Vector3(0, -1, 0),
+                new Vector3(1, 0, 0), new Vector3(-1, 0, 0),
+                new Vector3(0, 0, 1), new Vector3(0, 0, -1)
+            };
+            m.triangles = new[]
+            {
+                0, 4, 2,  0, 2, 5,  0, 5, 3,  0, 3, 4,
+                1, 2, 4,  1, 5, 2,  1, 3, 5,  1, 4, 3
+            };
+            m.RecalculateNormals(); m.RecalculateBounds();
+            return m;
+        }
+    }
+}

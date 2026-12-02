@@ -236,6 +236,12 @@ namespace WarTable.Campaign
         }
 
         public bool Moving => moveT >= 0f;
+        /// <summary>当前手指向/悬停的可达节点（供 HUD 显示中文/英文功能铭牌）。</summary>
+        public MapNode HoverNode => Live && moveT < 0f && hover >= 0 && run != null ? run.Node(hover) : null;
+        /// <summary>当前悬停节点的世界坐标。</summary>
+        public Vector3 HoverNodeWorldPos => HoverNode != null ? transform.TransformPoint(NodePos(HoverNode)) : transform.position;
+        /// <summary>当前指向射线落在地图平面上的世界坐标（供 FingerCue 画指向光点）。</summary>
+        public Vector3? PointerHitWorld { get; private set; }
 
         void Update()
         {
@@ -255,7 +261,7 @@ namespace WarTable.Campaign
                 if (moveT >= 1.25f) { var n = moving; moveT = -1f; moving = null; OnPick?.Invoke(n); }
                 return;
             }
-            if (!Live) return;
+            if (!Live) { PointerHitWorld = null; hover = -1; return; }
             // ── 编成表加减
             int tot = muster.Sum(t => t.n);
             foreach (var c in cells)
@@ -270,6 +276,7 @@ namespace WarTable.Campaign
             // ── 选下一站
             var reach = run.Reachable().Select(n => n.id).ToHashSet();
             int h = -1; bool tap = false;
+            PointerHitWorld = null;
             rays.Clear();
             if (mr && mr.Active) { mr.Pointers(rays); tap = mr.PinchDown; }
             else if (editorCam && Mouse.current != null) { rays.Add(WarTable.Game.FlyCam.View(editorCam).ScreenPointToRay(Mouse.current.position.ReadValue())); tap = Mouse.current.leftButton.wasPressedThisFrame; }
@@ -278,13 +285,15 @@ namespace WarTable.Campaign
             foreach (var ray in rays)
             {
                 if (!plane.Raycast(ray, out float dist)) continue;
-                var lp = transform.InverseTransformPoint(ray.GetPoint(dist));
-                float best = 0.055f;
+                var wp = ray.GetPoint(dist);
+                var lp = transform.InverseTransformPoint(wp);
+                if (!PointerHitWorld.HasValue && Mathf.Abs(lp.x) <= PW * 0.52f && Mathf.Abs(lp.z) <= PH * 0.52f) PointerHitWorld = wp;
+                float best = 0.068f;
                 foreach (var v in nodes)
                 {
                     if (!reach.Contains(v.n.id)) continue;
                     var q = NodePos(v.n); float dd = new Vector2(lp.x - q.x, lp.z - q.z).magnitude;
-                    if (dd < best) { best = dd; h = v.n.id; }
+                    if (dd < best) { best = dd; h = v.n.id; PointerHitWorld = transform.TransformPoint(q); }
                 }
                 if (h >= 0) break;
             }

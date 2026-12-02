@@ -44,8 +44,35 @@ namespace WarTable.Command
         readonly Dictionary<string, List<Agent>>[] groupsNow = { NewGroups(), NewGroups() };
 
         public string Hover { get; private set; }
-        /// <summary>最近的提示（军令回执、主将阵亡等），给状态牌看。</summary>
+        /// <summary>最近的提示（军令回执、主将阵亡等），给状态牌和空间战术条看。</summary>
         public string Message { get; private set; } = "";
+        /// <summary>提示消息版本号与是否为重要警报（主将阵亡/拒绝等）。</summary>
+        public int MessageSeq { get; private set; }
+        public bool MessageAlert { get; private set; }
+        /// <summary>开局时每支编队的初始人数（键 = team + group），供旗牌兵力条使用。</summary>
+        readonly Dictionary<string, int> startCounts = new();
+        /// <summary>本局布阵期或交战期玩家是否已经下过至少一次指令。</summary>
+        public bool AnyPlayerCommand { get; private set; }
+        /// <summary>布阵期预定了进攻目标的部队数。</summary>
+        public int QueuedCount => queued.Count;
+        /// <summary>交战中是否全部我军都还处于原地待命（玩家未下令）。</summary>
+        public bool AllOwnIdle
+        {
+            get
+            {
+                if (Deploying) return false;
+                bool any = false;
+                foreach (var g in AllGroups)
+                {
+                    if (groupsNow[Me][g].Count == 0) continue;
+                    any = true;
+                    if (StateOf(g) != "idle") return false;
+                }
+                return any;
+            }
+        }
+        /// <summary>查询某支编队开局时的初始人数。</summary>
+        public int StartCountOf(int team, string g) => startCounts.TryGetValue(team + g, out var n) ? n : 1;
         /// <summary>下了一道军令（命令名、哪些部队）：战场上那几支部队的光环弹一下（FieldUI），代替文字回报。</summary>
         public event Action<string, IReadOnlyList<string>> Ordered;
         /// <summary>交互反馈（不写字，界面层出声 / 闪光环）：select 选中、deselect 取消、deny 这一下不行（没选部队就点敌军、布阵时冲敌）、fight 开战。</summary>
@@ -59,6 +86,9 @@ namespace WarTable.Command
         {
             this.battle = battle; this.ai = ai; this.plan = plan; this.startFight = startFight;
             RefreshGroups();
+            foreach (var team in new[] { Me, Foe })
+                foreach (var g in AllGroups)
+                    startCounts[team + g] = Math.Max(1, groupsNow[team][g].Count);
         }
 
         static Dictionary<string, List<Agent>> NewGroups() => AllGroups.ToDictionary(g => g, _ => new List<Agent>());
@@ -171,10 +201,10 @@ namespace WarTable.Command
         public void Events(List<BattleEvent> events)
         {
             foreach (var e in events)
-                if (e is CommanderEvent c) Say(Loc.T(c.Team == Me ? "say.ourGeneralDown" : "say.theirGeneralDown"));
+                if (e is CommanderEvent c) Say(Loc.T(c.Team == Me ? "say.ourGeneralDown" : "say.theirGeneralDown"), true);
         }
 
-        public void Say(string s) { Message = s; messageT = 3; }
+        public void Say(string s, bool alert = false) { Message = s; MessageAlert = alert; MessageSeq++; messageT = alert ? 4.5 : 3; }
 
         static Grp ToGrp(string g) => g == Groups.Arch ? Grp.Arch : g == Groups.Cav ? Grp.Cav : g == Groups.Ha ? Grp.Ha : Grp.Inf;
         static string FromGrp(Grp g) => g == Grp.Arch ? Groups.Arch : g == Grp.Cav ? Groups.Cav : g == Grp.Ha ? Groups.Ha : Groups.Inf;
@@ -273,6 +303,7 @@ namespace WarTable.Command
                 return;
             }
             foreach (var x in sel) queued[x] = foe;
+            AnyPlayerCommand = true;
             Say(Loc.F("say.attack", SelectedLabel(), Loc.T("group." + foe)));
             Ordered?.Invoke("aim", sel);   // 界面层：落令声、旗牌脉冲、金箭头、“目标·××”小牌
         }
@@ -297,6 +328,7 @@ namespace WarTable.Command
                 foreach (var g in groups) { following.Remove(g); attacking.Remove(g); holdGround.Remove(g); }
                 ai.MoveTo(Me, groups, at.x, at.z, yaw);
             }
+            AnyPlayerCommand = true;
             Say(Loc.F("say.move", SelectedLabel()));
             Ordered?.Invoke("move", Selected.ToList());
         }
@@ -340,6 +372,7 @@ namespace WarTable.Command
         {
             if (Winner != null) return;
             if (cmd == "fight") { Fight(); return; }
+            if (!Deploying && cmd != "all" && !cmd.StartsWith("sel:")) AnyPlayerCommand = true;
             if (cmd.StartsWith("sel:"))
             {
                 var g = cmd.Substring(4);
@@ -561,7 +594,7 @@ namespace WarTable.Command
                 var mine = groupsNow[Me][g];
                 if (mine.Count == 0 || following.Contains(g) || attacking.ContainsKey(g)) continue;
                 if (ai.EffectiveOrder(Me, g).Order != Orders.Hold) continue;
-                double reach = holdGround.Contains(g) ? 6 : 10, r2 = reach * reach;
+                double reach = holdGround.Contains(g) ? 6 : 14, r2 = reach * reach;
                 bool close = false;
                 foreach (var e in battle.Agents)
                 {

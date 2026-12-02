@@ -80,6 +80,16 @@ namespace WarTable.Game
             pos = default; height = 0f; return false;
         }
 
+        /// <summary>任意一方某支部队的旗牌当前 Transform 与高度（供 BattleHUD 贴人数与兵力条）。</summary>
+        public bool TryGetTile(int team, string group, out Transform tr, out float height)
+        {
+            if (tiles.TryGetValue(team + group, out var r) && r && r.gameObject.activeInHierarchy)
+            {
+                tr = r.transform; height = tr.localScale.y; return true;
+            }
+            tr = null; height = 0f; return false;
+        }
+
         public bool TileScore(int team, string group, Ray ray, out float score)
         {
             score = 1f;
