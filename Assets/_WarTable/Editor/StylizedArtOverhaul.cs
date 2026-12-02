@@ -197,6 +197,156 @@ namespace WarTable.EditorTools
             Debug.Log($"[StylizedArtOverhaul] 欧美卡通奇幻手办美术升级完成：共刷新 {updatedCount} 枚 MiniLit 材质、边框、水体、底座与封面布光。");
         }
 
+        [MenuItem("WarTable/海外风格工具/重建欧美卡通标杆切片 (双英雄+双武器+城堡)")]
+        public static void RebuildHeroSlice()
+        {
+            AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
+            EditorSceneManager.OpenScene("Assets/_WarTable/Scenes/Board.unity", OpenSceneMode.Single);
+
+            // 1. 刷新标杆武器、角色贴图材质并套用欧美卡通标准
+            string[] heroIds = { "kd_guard", "cl_guardian" };
+            string[] propIds = { "arming_sword", "clan_axe" };
+            foreach (string pid in propIds)
+                RefreshDemoMaterial("props", pid);
+            foreach (string hid in heroIds)
+                RefreshDemoMaterial("troops", hid);
+
+            // 2. 重建两个主力英雄预制体（保留原有 .prefab GUID 不破引用），自动跑 SnapToPalm + Socket + 注入 FigureHandIK
+            foreach (string hid in heroIds)
+            {
+                var pf = DemoFigures.Build(hid);
+                if (!pf)
+                {
+                    Debug.LogWarning($"[StylizedArtOverhaul] 重建 {hid} 预制体失败");
+                    continue;
+                }
+                string pfPath = DemoFigures.PrefabPath(hid, null);
+                var editRoot = PrefabUtility.LoadPrefabContents(pfPath);
+                try
+                {
+                    var rig = editRoot.GetComponent<FigureRig>();
+                    if (rig)
+                    {
+                        rig.EnsureSockets();
+                        if (rig.rider)
+                        {
+                            var ik = rig.rider.GetComponent<FigureHandIK>() ?? rig.rider.gameObject.AddComponent<FigureHandIK>();
+                            ik.shoulderAbduct = hid == "cl_guardian" ? 12f : 9f;
+                            ik.shoulderForward = 5f;
+                            ik.twoHandGripWeight = 0.68f;
+                            ik.maxHeadLookDeg = 22f;
+                        }
+                    }
+                    PrefabUtility.SaveAsPrefabAsset(editRoot, pfPath);
+                }
+                finally { PrefabUtility.UnloadPrefabContents(editRoot); }
+                Debug.Log($"[StylizedArtOverhaul] 已重建并装配欧美卡通英雄标杆: {hid}");
+            }
+
+            // 3. 重新从 lod0..2.fbx 构建卡通哨塔城堡 Watchtower_Ruin.prefab 的 LOD 层级与新 M_Watchtower_Ruin 材质
+            // （必须重建 Mesh 引用，避免替换 FBX 后因网格对象 UUID 变更导致原 Prefab MeshFilter 丢失）
+            var wtMat = BoardBuilder.Mat("M_Watchtower_Ruin", "WarTable/MiniLit", m =>
+            {
+                var albedo = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_WarTable/Art/Models/P2/Watchtower_Ruin/albedo.png");
+                if (albedo) m.SetTexture("_BaseMap", albedo);
+                m.SetColor("_BaseColor", Color.white);
+                m.SetFloat("_Gloss", 0.16f);
+                m.SetFloat("_RimStrength", 0.28f);
+            });
+            string wtPfPath = $"{WTArt.PrefabDir}/Watchtower_Ruin.prefab";
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(wtPfPath))
+            {
+                var wtEdit = PrefabUtility.LoadPrefabContents(wtPfPath);
+                try
+                {
+                    for (int i = wtEdit.transform.childCount - 1; i >= 0; i--)
+                        Object.DestroyImmediate(wtEdit.transform.GetChild(i).gameObject);
+
+                    var lods = new System.Collections.Generic.List<LOD>();
+                    var lh = (float[])WTArt.LodHeights.Clone();
+                    int maxLod = WTArt.MaxLod.TryGetValue("Watchtower_Ruin", out var ml) ? ml : 2;
+                    lh[maxLod] = 0.0005f;
+                    Bounds b = default;
+                    bool hasB = false;
+
+                    for (int i = 0; i <= maxLod; i++)
+                    {
+                        var fbx = AssetDatabase.LoadAssetAtPath<GameObject>($"{WTArt.P2Dst}/Watchtower_Ruin/lod{i}.fbx");
+                        if (!fbx) continue;
+                        var inst = (GameObject)PrefabUtility.InstantiatePrefab(fbx);
+                        PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+                        inst.name = "LOD" + i;
+                        inst.transform.SetParent(wtEdit.transform, false);
+                        // 场景中该塔实例旋转约 200°；令正门在 Prefab 本地朝 -Z（绕 Y 转 180°），最终在场景中正门正好斜朝玩家与主战场方向 (+20°)
+                        inst.transform.localRotation = Quaternion.Euler(0, 180f, 0) * inst.transform.localRotation;
+                        inst.transform.localPosition = Quaternion.Euler(0, 180f, 0) * inst.transform.localPosition;
+                        var rs = inst.GetComponentsInChildren<Renderer>(true);
+                        foreach (var r in rs)
+                        {
+                            r.sharedMaterial = wtMat;
+                            if (!hasB) { b = r.bounds; hasB = true; }
+                            else if (i == 0) b.Encapsulate(r.bounds);
+                        }
+                        lods.Add(new LOD(lh[i], rs));
+                    }
+
+                    if (hasB)
+                    {
+                        float s0 = 0.095f / Mathf.Max(b.size.y, 1e-4f);
+                        foreach (Transform c in wtEdit.transform)
+                        {
+                            c.localScale *= s0;
+                            c.localPosition = (c.localPosition - new Vector3(b.center.x, b.min.y, b.center.z)) * s0;
+                        }
+                        var lg = wtEdit.GetComponent<LODGroup>() ?? wtEdit.AddComponent<LODGroup>();
+                        lg.SetLODs(lods.ToArray());
+                        lg.RecalculateBounds();
+                        Debug.Log($"[StylizedArtOverhaul] Watchtower_Ruin 重建完成: bounds={b.size}, s0={s0:F4}, lods={lods.Count}");
+                    }
+
+                    PrefabUtility.SaveAsPrefabAsset(wtEdit, wtPfPath);
+                }
+                finally { PrefabUtility.UnloadPrefabContents(wtEdit); }
+            }
+
+            // 4. 更新场景中的沙盘兵阵预览
+            var board = GameObject.Find(BoardBuilder.Root);
+            if (board)
+            {
+                var look = board.GetComponent<BoardLook>();
+                if (look) look.Apply();
+                var oldArm = board.transform.Find(ArmyPreview.Root);
+                if (oldArm) Object.DestroyImmediate(oldArm.gameObject);
+                ArmyPreview.Build();
+            }
+
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
+            EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene());
+            Debug.Log("[StylizedArtOverhaul] 5 件标杆切片（双英雄 + 双武器 + 哨塔城堡）已全部装配就绪。");
+        }
+
+        static void RefreshDemoMaterial(string kind, string name)
+        {
+            string texDir = $"{DemoFigures.Dir}/{kind}/{name}_tex";
+            Texture2D tex = null;
+            if (System.IO.Directory.Exists(texDir))
+            {
+                tex = System.IO.Directory.GetFiles(texDir, "*.png")
+                    .OrderByDescending(System.IO.File.GetLastWriteTimeUtc)
+                    .Select(p => AssetDatabase.LoadAssetAtPath<Texture2D>(p.Replace('\\', '/')))
+                    .FirstOrDefault(t => t);
+            }
+            BoardBuilder.Mat($"M_Demo_{name}", "WarTable/MiniLit", m =>
+            {
+                if (tex) m.SetTexture("_BaseMap", tex);
+                m.SetColor("_BaseColor", Color.white);
+                m.SetFloat("_UseVertexColor", 0);
+                m.SetFloat("_Gloss", 0.18f);
+                m.SetFloat("_RimStrength", 0.30f);
+            });
+        }
+
         static void FixBannerMaterial(string matPath, string texName, Color fallbackCol)
         {
             var m = AssetDatabase.LoadAssetAtPath<Material>(matPath);

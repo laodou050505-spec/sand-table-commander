@@ -16,6 +16,7 @@ namespace WarTable.Game
         readonly FigureRig rig;
         readonly Transform figure, rider, mountRoot, mountT;
         readonly Vector3 riderRest;
+        readonly FigureHandIK handIK;
         readonly string deathClip;
         readonly System.Func<float, float, (Vector3 pos, Vector3 up)> ground;
 
@@ -143,6 +144,8 @@ namespace WarTable.Game
             figure = rig.figure;
             restFigureScale = figure.localScale;
             rider = rig.rider.transform;
+            handIK = rig.rider.GetComponent<FigureHandIK>();
+            if (handIK) handIK.Init(figure);
             riderRest = rider.localPosition;
             deathClip = a.Id % 2 == 0 ? "Death" : "DeathBack";
             // 棋子在显示层自己管 LOD 之外的事；预制体上的 LODGroup 保留（原模 / 低模）
@@ -356,6 +359,15 @@ namespace WarTable.Game
             }
             if (reacting && react == Reaction.Salute) Salute(rw);
             if (reacting && react == Reaction.Rear && mountRoot && onHorse) RearUp(rt);
+
+            // ── 欧美卡通 Q 版轻量运行时 IK（宽肩外展防穿胸 + 双手辅助吸附 + 头部微注视）
+            if (handIK && a.Alive && act.Kind != "dead")
+            {
+                bool twoHand = held.Cls == WeaponClass.TwoHanded || held.Cls == WeaponClass.Polearm;
+                bool activeGrip = twoHand && (act.Kind == "attack" || act.Kind == "block" || a.Braced);
+                Vector3 lookWs = Root.transform.parent ? Root.transform.parent.TransformDirection(new Vector3(-(float)System.Math.Sin(showYaw), 0f, (float)System.Math.Cos(showYaw))) : figure.forward;
+                handIK.Apply(dt, figure, lookWs, twoHand, rig.GetSocket(SocketId.WeaponBase), activeGrip ? 1f : 0.35f);
+            }
 
             // ── 受击闪白衰减
             if (hitFlash > 0f)

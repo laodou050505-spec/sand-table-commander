@@ -106,7 +106,9 @@ namespace WarTable.EditorTools
                 Settings.Era = 0;
                 if (eraLook && applyEra != null) applyEra.Invoke(eraLook, new object[] { 0 });
                 var armPrev = board.transform.Find(ArmyPreview.Root);
-                if (!armPrev) { ArmyPreview.Build(); armPrev = board.transform.Find(ArmyPreview.Root); }
+                if (armPrev) Object.DestroyImmediate(armPrev.gameObject);
+                ArmyPreview.Build();
+                armPrev = board.transform.Find(ArmyPreview.Root);
                 if (armPrev) armPrev.gameObject.SetActive(true);
                 Seat(Path.Combine(outDir, "02_board_medieval.png"), 54f);
 
@@ -114,6 +116,11 @@ namespace WarTable.EditorTools
                 var medClosePos = board.transform.TransformPoint(new Vector3(-0.22f, 0.13f, 0.40f));
                 var medCloseLook = board.transform.TransformPoint(new Vector3(-0.02f, 0.03f, 0.12f));
                 Shot(Path.Combine(outDir, "02b_medieval_closeup.png"), medClosePos, medCloseLook, 42f, 1600, 1000, new Color(0.14f, 0.18f, 0.25f));
+
+                // 2d. 欧美卡通标杆切片超清特写（临时隐藏大军阵列以聚焦双新英雄+双武器+山顶新城堡）
+                if (armPrev) armPrev.gameObject.SetActive(false);
+                CaptureHeroSliceShowcase(board.transform, outDir);
+                if (armPrev) armPrev.gameObject.SetActive(true);
 
                 // 2c. 4A 桌顶高空破界大招实机定格展示（魔法阵 + 天剑光柱 + 冲击波 + 碎晶）
                 var skyTmp = new GameObject("__TempSkyUlt").AddComponent<SkyUltimateSpectacle>();
@@ -159,6 +166,49 @@ namespace WarTable.EditorTools
             }
 
             Debug.Log("[WTCapture] 风格总览截图完成 → " + outDir);
+        }
+
+        static void CaptureHeroSliceShowcase(Transform board, string outDir)
+        {
+            var showcaseRoot = new GameObject("__HeroSliceShowcase");
+            showcaseRoot.transform.SetParent(board, false);
+            try
+            {
+                // 把新版蓝方队长 kd_guard 与新版红方领主 cl_guardian 摆在右侧开阔草坡与石路旁（四分之三正面向玩家相机），视线延长线上正好完整带出山丘上的新版哨塔城堡 Watchtower_Ruin
+                var specs = new[]
+                {
+                    (id: "kd_guard", x: -16.0f, z: 4.0f, yaw: -25f, poseT: 0.22f, scale: 1.32f),
+                    (id: "cl_guardian", x: -23.5f, z: 1.0f, yaw: 30f, poseT: 0.35f, scale: 1.32f),
+                };
+                foreach (var sp in specs)
+                {
+                    var pf = AssetDatabase.LoadAssetAtPath<GameObject>($"{DemoFigures.PrefabDir}/{sp.id}.prefab");
+                    if (!pf) continue;
+                    var (pos, up) = ArmyPreview.Ground(sp.x, sp.z);
+                    var go = (GameObject)PrefabUtility.InstantiatePrefab(pf, showcaseRoot.transform);
+                    DemoFigures.Pose(go, sp.id, sp.poseT);
+                    var ik = go.GetComponentInChildren<FigureHandIK>(true);
+                    if (ik)
+                    {
+                        var rig = go.GetComponent<FigureRig>();
+                        ik.Init(rig ? rig.figure : go.transform);
+                        ik.Apply(0.016f, rig ? rig.figure : go.transform, go.transform.forward, false, null, 0f);
+                    }
+                    go.transform.localPosition = pos;
+                    go.transform.localRotation = Quaternion.FromToRotation(Vector3.up, up) * Quaternion.Euler(0, sp.yaw, 0);
+                    go.transform.localScale = Vector3.one * sp.scale;
+                }
+                ArmyPreview.ReleaseGround();
+
+                // 贴近双英雄特写（保证蓝骑士头盔羽翎与底座完整入镜），延长视线将右上山顶新版蓝顶哨塔城堡完整收入中上方构图
+                var camPos = board.TransformPoint(new Vector3(-0.145f, 0.082f, 0.235f));
+                var lookAt = board.TransformPoint(new Vector3(-0.235f, 0.040f, -0.02f));
+                Shot(Path.Combine(outDir, "07_hero_slice_showcase.png"), camPos, lookAt, 44f, 1600, 1000, new Color(0.14f, 0.19f, 0.28f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(showcaseRoot);
+            }
         }
 
         static GameObject BuildEraPreview(Transform board, string eraFolder)
