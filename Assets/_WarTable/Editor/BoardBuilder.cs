@@ -41,7 +41,8 @@ namespace WarTable.EditorTools
             root.transform.localScale = Vector3.one * BoardMap.BoardScale;
             BuildTerrain(root.transform);
             BuildWater(root.transform);
-            BuildFrame(root.transform);
+            FloatingIslandBuilder.BuildIslandBase(root.transform);
+            FloatingIslandBuilder.BuildWaterfalls(root.transform);
             ScatterBuilder.Build(root.transform);
             BuildPreview();
             EditorSceneManager.MarkSceneDirty(root.scene);
@@ -391,31 +392,25 @@ namespace WarTable.EditorTools
         {
             var p = new GameObject(Preview);
             p.tag = "EditorOnly";
-            var desk = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            Object.DestroyImmediate(desk.GetComponent<Collider>());
-            desk.name = "Desk";
-            desk.transform.SetParent(p.transform, false);
-            desk.transform.localPosition = new Vector3(0, TableY * BoardMap.BoardScale - 0.02f, 0.12f);
-            desk.transform.localScale = new Vector3(2.3f, 0.04f, 1.75f);
-            desk.GetComponent<MeshRenderer>().sharedMaterial = Mat("M_PreviewDesk", "WarTable/MiniLit", mm =>
-            {
-                mm.SetColor("_BaseColor", new Color(0.22f, 0.24f, 0.29f)); mm.SetFloat("_Gloss", 0.08f);
-            });
+            // 取消老旧灰平板桌面 Desk，改为立体浮岛环绕晴空渐变天穹 + 28 朵卡通云海 + 5 座卫星小浮岛
+            FloatingIslandBuilder.BuildSkyAndClouds(p.transform);
+
             // 主光是游戏的一部分（不能放在 EditorOnly 的预览节点下，否则打包后头显里没有主光）；
             // 放在场景顶层，不挂沙盘（封面阶段沙盘藏起来时兵符也要有光），TrayRig 摆沙盘时跟着沙盘转
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.28f;
-            sun.color = new Color(1.0f, 0.92f, 0.78f);
+            sun.intensity = 1.42f;
+            sun.color = new Color(1.0f, 0.91f, 0.72f);
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.62f;
-            sun.shadowBias = 0.02f; sun.shadowNormalBias = 0.2f;
-            // 光从玩家身后左上方照过来：朝向玩家的棋子正面亮堂，阴影通透
-            sun.transform.rotation = Quaternion.LookRotation(new Vector3(-0.45f, -0.78f, -0.55f));
+            sun.shadowStrength = 0.88f;
+            sun.shadowBias = 0.005f;
+            sun.shadowNormalBias = 0.02f;
+            // 约 30° 低角黄金午后侧斜阳光，打出欧美卡通长投影与山脊峭壁明暗冷暖立体感
+            sun.transform.rotation = Quaternion.LookRotation(new Vector3(-0.76f, -0.50f, -0.42f));
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.62f, 0.75f, 0.96f);
-            RenderSettings.ambientEquatorColor = new Color(0.66f, 0.61f, 0.54f);
-            RenderSettings.ambientGroundColor = new Color(0.36f, 0.34f, 0.32f);
+            RenderSettings.ambientSkyColor = new Color(0.54f, 0.76f, 0.98f);
+            RenderSettings.ambientEquatorColor = new Color(0.68f, 0.64f, 0.56f);
+            RenderSettings.ambientGroundColor = new Color(0.32f, 0.34f, 0.44f);
         }
     }
 }

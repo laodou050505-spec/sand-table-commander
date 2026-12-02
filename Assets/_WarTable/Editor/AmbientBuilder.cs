@@ -48,16 +48,33 @@ namespace WarTable.EditorTools
                         Flame(root, p, fireMat, 1.75f);
                         fires++;
                     }
+                    else if (t.name.StartsWith("Kingdom_Gatehouse") || t.name.StartsWith("Clan_Stronghold"))
+                    {
+                        var b = Bounds(t);
+                        // 城门与要塞门前两侧火盆燃起明亮暖火
+                        float span = Mathf.Max(b.extents.x, b.extents.z) * 0.44f;
+                        float fwd = Mathf.Min(b.extents.x, b.extents.z) * 0.52f;
+                        float y = b.min.y + b.size.y * 0.22f;
+                        foreach (float s in new[] { -1f, 1f })
+                        {
+                            Vector3 wb = new Vector3(b.center.x, y, b.center.z) + t.forward * fwd + t.right * (s * span);
+                            var p = board.InverseTransformPoint(wb);
+                            Smoke(root, p, smokeMat, 0.72f);
+                            Flame(root, p, fireMat, 1.45f);
+                            fires++;
+                        }
+                    }
                 }
 
             // 飘落金橙秋叶粒子（柔和缓缓掠过秋日沙盘）
             AutumnLeaves(root, smokeMat);
 
-            // 鸟群：对岸树林上空、村庄上空、战场高空各一群（码 → 本地米）
+            // 鸟群：对岸树林上空、村庄上空、战场高空、前崖瀑布云海上空各一群（码 → 本地米）
             Flock(root, new Vector3(53, 0, -22), 6, 0.10f, 0.20f, 5);
             Flock(root, new Vector3(-50, 0, 8), 4, 0.08f, 0.17f, 9);
             Flock(root, new Vector3(4, 0, -6), 5, 0.26f, 0.34f, 13);
-            Debug.Log($"[Ambient] 篝火 {fires}，鸟群 3");
+            Flock(root, new Vector3(44, 0, 46), 4, 0.11f, 0.18f, 17);
+            Debug.Log($"[Ambient] 篝火 {fires}，鸟群 4");
         }
 
         /// <summary>

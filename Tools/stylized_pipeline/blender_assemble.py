@@ -33,6 +33,11 @@ AUTUMN_BUILDINGS = (
     "Cottage_B",
     "Chapel",
     "Rock_A",
+    "Kingdom_Gatehouse",
+    "Clan_Stronghold",
+    "Ruined_Arch",
+    "Windmill",
+    "Cliff_Cluster",
 )
 
 # 将不同绑骨版本或 Tripo Mixamo 骨名统一映射为标准 mixamorig:* 骨名

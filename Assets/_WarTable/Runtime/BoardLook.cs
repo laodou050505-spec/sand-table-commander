@@ -11,14 +11,14 @@ namespace WarTable
     {
         [Header("欧美卡通手办风格化控制")]
         [Range(0, 1)] public float stylizedCartoon = 1f;
-        [Range(0, 0.6f)] public float dryBrush = 0.15f;
+        [Range(0, 0.6f)] public float dryBrush = 0.16f;
 
         [Header("全局光影与色阶")]
-        [Range(0, 1)] public float rim = 0.42f;
-        [Range(0, 1.5f)] public float ambient = 0.78f;
-        [Range(0.5f, 1.5f)] public float saturation = 1.15f;
+        [Range(0, 1)] public float rim = 0.40f;
+        [Range(0, 1.5f)] public float ambient = 0.62f;
+        [Range(0.5f, 1.5f)] public float saturation = 1.18f;
         [Range(0.5f, 1.5f)] public float brightness = 1.01f;
-        [Range(0.8f, 1.5f)] public float textureContrast = 1.14f;
+        [Range(0.8f, 1.5f)] public float textureContrast = 1.16f;
 
         void OnEnable() => Apply();
         void OnValidate() => Apply();

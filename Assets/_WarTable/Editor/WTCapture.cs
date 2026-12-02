@@ -11,7 +11,7 @@ namespace WarTable.EditorTools
     /// <summary>编辑器截图：临时相机渲染到 PNG。默认机位 = 坐在桌前的玩家（眼睛离桌面约 42 cm、离沙盘中心约 62 cm）。</summary>
     public static class WTCapture
     {
-        public static readonly Vector3 SeatEye = new Vector3(0f, 0.46f, 0.84f);
+        public static readonly Vector3 SeatEye = new Vector3(0f, 0.48f, 0.94f);
 
         public static string Shot(string path, Vector3 pos, Vector3 lookAt, float fov = 50f, int w = 1600, int h = 1000, Color? bg = null)
         {
@@ -23,9 +23,9 @@ namespace WarTable.EditorTools
                 cam.transform.rotation = Quaternion.LookRotation(lookAt - pos);
                 cam.fieldOfView = fov;
                 cam.nearClipPlane = 0.01f;
-                cam.farClipPlane = 20f;
+                cam.farClipPlane = 80f;
                 cam.clearFlags = CameraClearFlags.SolidColor;
-                cam.backgroundColor = bg ?? new Color(0.78f, 0.76f, 0.72f);
+                cam.backgroundColor = bg ?? new Color(0.48f, 0.76f, 0.96f);
                 var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { antiAliasing = 8 };
                 cam.targetTexture = rt;
                 cam.Render(); // 先预热一帧确保新激活物体 Shader 变体与纹理完成 GPU 上传
@@ -110,17 +110,22 @@ namespace WarTable.EditorTools
                 ArmyPreview.Build();
                 armPrev = board.transform.Find(ArmyPreview.Root);
                 if (armPrev) armPrev.gameObject.SetActive(true);
-                // EditMode 下手动步进一帧粒子模拟，让骑士火盆焰烟与秋日落叶直接显现
+                // EditMode 下手动步进一帧粒子模拟，让骑士火盆焰烟、瀑布白沫与秋日落叶直接显现
                 foreach (var ps in board.GetComponentsInChildren<ParticleSystem>(true))
                 {
-                    if (ps.gameObject.activeInHierarchy) ps.Simulate(0.8f, true, true);
+                    if (ps.gameObject.activeInHierarchy) ps.Simulate(1.1f, true, true);
                 }
                 Seat(Path.Combine(outDir, "02_board_medieval.png"), 54f);
 
-                // 中古卡通主战场近景（清晰展示无底座棋子踏地踩在暖米石板广场、翡翠河水与秋日景物）
-                var medClosePos = board.transform.TransformPoint(new Vector3(-0.22f, 0.13f, 0.40f));
+                // 45° 立体生态浮岛奇观全景：完整展现 6 层倒锥岩壁、青蓝魔晶、双悬空飞瀑直泻云海与环绕卫星小浮岛
+                var panoPos = new Vector3(1.08f, 0.48f, 1.56f);
+                var panoLook = new Vector3(0f, -0.10f, -0.02f);
+                Shot(Path.Combine(outDir, "02c_island_panorama.png"), panoPos, panoLook, 50f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
+
+                // 中古卡通主战场近景（清晰展示阶梯高台、石板广场与无底座棋子踩地清晰暖阳长阴影）
+                var medClosePos = board.transform.TransformPoint(new Vector3(-0.22f, 0.14f, 0.40f));
                 var medCloseLook = board.transform.TransformPoint(new Vector3(-0.02f, 0.03f, 0.12f));
-                Shot(Path.Combine(outDir, "02b_medieval_closeup.png"), medClosePos, medCloseLook, 42f, 1600, 1000, new Color(0.16f, 0.22f, 0.32f));
+                Shot(Path.Combine(outDir, "02b_medieval_closeup.png"), medClosePos, medCloseLook, 42f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
 
                 // 2d. 欧美卡通标杆切片超清特写 + 2e. 活体奔跑与剑斧硬撼交锋动态实拍（临时隐藏大军阵列）
                 if (armPrev) armPrev.gameObject.SetActive(false);
@@ -183,8 +188,8 @@ namespace WarTable.EditorTools
                 // 把新版蓝方队长 kd_guard 与新版红方领主 cl_guardian 摆在右侧开阔草坡与石路旁（四分之三正面向玩家相机），视线延长线上正好完整带出山丘上的新版哨塔城堡 Watchtower_Ruin
                 var specs = new[]
                 {
-                    (id: "kd_guard", x: -16.0f, z: 4.0f, yaw: -25f, poseT: 0.22f, scale: 1.32f),
-                    (id: "cl_guardian", x: -23.5f, z: 1.0f, yaw: 30f, poseT: 0.35f, scale: 1.32f),
+                    (id: "kd_guard", x: -16.0f, z: 4.5f, yaw: -25f, poseT: 0.22f, scale: 1.32f),
+                    (id: "cl_guardian", x: -23.0f, z: 2.8f, yaw: 30f, poseT: 0.35f, scale: 1.32f),
                 };
                 foreach (var sp in specs)
                 {
@@ -206,10 +211,10 @@ namespace WarTable.EditorTools
                 }
                 ArmyPreview.ReleaseGround();
 
-                // 贴近双英雄特写（保证蓝骑士头盔羽翎与双脚直接踩地柔和阴影完整入镜），延长视线将右上山顶蓝顶哨塔城堡与骑士火盆一并纳入构图
-                var camPos = board.TransformPoint(new Vector3(-0.145f, 0.082f, 0.235f));
-                var lookAt = board.TransformPoint(new Vector3(-0.235f, 0.040f, -0.02f));
-                Shot(Path.Combine(outDir, "07_hero_slice_showcase.png"), camPos, lookAt, 44f, 1600, 1000, new Color(0.16f, 0.22f, 0.32f));
+                // 贴近双英雄特写（略抬机位确保两英雄双脚全露不被山坡遮腿，延长视线完整带出蓝顶哨塔城堡与燃烧骑士火盆）
+                var camPos = board.TransformPoint(new Vector3(-0.140f, 0.125f, 0.245f));
+                var lookAt = board.TransformPoint(new Vector3(-0.225f, 0.048f, -0.02f));
+                Shot(Path.Combine(outDir, "07_hero_slice_showcase.png"), camPos, lookAt, 44f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
             }
             finally
             {
@@ -322,7 +327,7 @@ namespace WarTable.EditorTools
                 // 相机设在战场前方石板路上方近距斜仰角：近看 4 名无底座英雄跑动/劈砍全姿，远眺燃烧骑士雕像火盆 + 暖米石桥与秋林
                 var camPos = board.TransformPoint(new Vector3(-0.015f, 0.068f, 0.175f));
                 var lookAt = board.TransformPoint(new Vector3(-0.018f, 0.022f, 0.01f));
-                Shot(Path.Combine(outDir, "08_live_combat_action.png"), camPos, lookAt, 45f, 1600, 1000, new Color(0.16f, 0.22f, 0.32f));
+                Shot(Path.Combine(outDir, "08_live_combat_action.png"), camPos, lookAt, 45f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
             }
             finally
             {

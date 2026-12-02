@@ -125,6 +125,52 @@ ASSETS = {
             "Pure white background, no flat grass base."
         ),
     },
+    "Kingdom_Gatehouse": {
+        "faces": 15000,
+        "prompt": (
+            f"{PROP_STYLE} Three-quarter front view of a heroic stylized fantasy Royal Lion Kingdom stone castle gatehouse citadel: "
+            "two stout chunky cream-ivory stone cylindrical towers flanking an open arched gateway with studded oak doors and golden portcullis teeth, "
+            "crowned with royal cobalt-blue conical shingle roofs, golden finial spires, golden lion crest banners over the arch, and two small flanking stone pedestals with warm glowing orange ember braziers. "
+            "Flat clean bottom along the stone foundation, pure solid #FFFFFF white background."
+        ),
+    },
+    "Clan_Stronghold": {
+        "faces": 15000,
+        "prompt": (
+            f"{PROP_STYLE} Three-quarter front view of a fierce stylized cartoon orc barbarian Clan Stronghold fortress gate: "
+            "massive red-brown timber log bastions reinforced with dark wrought-iron spiky bands and chunky stone pillars, "
+            "heavy horned ivory beast-skull emblem mounted above the arched log gateway, tattered crimson war banners, "
+            "and two flanking bronze fire-bowls filled with glowing orange embers. "
+            "Flat clean bottom along the fortification base, pure solid #FFFFFF white background."
+        ),
+    },
+    "Ruined_Arch": {
+        "faces": 10000,
+        "prompt": (
+            f"{PROP_STYLE} Three-quarter front view of a charming stylized ancient weathered ivory-stone ruined gothic archway: "
+            "two thick carved limestone pillars with broken upper stone blocks and a half-collapsed stone arch curve, "
+            "draped with lush emerald green cartoon vine leaves and patches of golden autumn moss. "
+            "Flat clean bottom under both stone pillar bases, zero grass ground slab, pure solid #FFFFFF white background."
+        ),
+    },
+    "Windmill": {
+        "faces": 12000,
+        "prompt": (
+            f"{PROP_STYLE} Three-quarter front view of a cozy stylized storybook fantasy timber-and-stone Windmill: "
+            "stout tapered warm cream limestone tower with chunky brown wooden beams, arched glowing amber windows, a pointed bright terracotta-orange shingle cap roof, "
+            "and a bold chunky four-blade wooden wind wheel covered in warm cream stitched canvas sails mounted prominently on the front. "
+            "Flat clean bottom at the stone foundation, zero ground slab, pure solid #FFFFFF white background."
+        ),
+    },
+    "Cliff_Cluster": {
+        "faces": 8000,
+        "prompt": (
+            f"{PROP_STYLE} Three-quarter view of a towering stylized Western cartoon layered cliff monolith rock formation: "
+            "bold blocky beveled warm slate-grey and sandstone-grey stone slabs stacked cleanly in dramatic stepped cliff tiers, "
+            "crowned on the flat upper ledges with thick sculpted cushion caps of vibrant lush emerald-olive moss grass overhanging the rock lip. "
+            "Roughly cubic proportions, flat bottom base, zero loose ground skirt, pure solid #FFFFFF white background."
+        ),
+    },
 }
 
 DONE_STATES = ("success",)

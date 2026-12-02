@@ -116,13 +116,13 @@ Shader "WarTable/TerrainSplat"
                 float3 nrm = normalize(i.normalWS);
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 half wrap = saturate(dot(nrm, main.direction) * 0.5 + 0.5);
-                half lit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap) * lerp(lerp(0.25, 0.42, sc), 1.0, main.shadowAttenuation);
-                half3 shCol = lerp(_ShadowColor.rgb, max(_ShadowColor.rgb, half3(0.42, 0.48, 0.68)), sc * 0.78);
-                half3 warmHi = lerp(1.0.xxx, half3(1.07, 1.02, 0.91), sc);
+                half lit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap) * lerp(0.18, 1.0, main.shadowAttenuation);
+                half3 shCol = lerp(_ShadowColor.rgb, half3(0.32, 0.43, 0.68), sc * 0.85);
+                half3 warmHi = lerp(1.0.xxx, half3(1.10, 1.03, 0.88), sc);
                 half3 col = alb * lerp(shCol, warmHi, lit) * main.color;
                 // 岩脊与坡顶淡雅干扫高光，让立体地形与石板边缘更具手绘层次
                 col += alb * pow(saturate(nrm.y), 3.0) * (w.b * 0.24 + w.g * 0.06 + 0.04) * sc * lit;
-                col += alb * SampleSH(nrm) * lerp(_Ambient, _Ambient * 1.18, sc);
+                col += alb * SampleSH(nrm) * lerp(_Ambient, _Ambient * 0.85, sc);
                 col = MixFog(col, i.fog);
                 return half4(col, 1);
             }

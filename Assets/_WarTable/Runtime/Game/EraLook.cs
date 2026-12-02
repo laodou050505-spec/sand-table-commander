@@ -31,6 +31,10 @@ namespace WarTable.Game
         public Material[] swapSpc;   // 深空风格（11-13），空项退回中古
         /// <summary>按时代换网格（王国圆帐的条纹是顶点色：哥特版另存一份换了色的网格）。</summary>
         public MeshFilter[] meshF; public Mesh[] meshMed, meshGoth, meshFut, meshMod;
+        /// <summary>浮岛岩体、底部晶簇、瀑布、天穹、云海渲染器（随时代风格同步变幻，如深空熔岩浮空陨石岛）。</summary>
+        public Renderer[] islandRocks, islandCrystals, waterfalls, clouds;
+        public GameObject[] satProps;
+        public Renderer skyDome;
         EraOnly[] eraOnly;
         int applied = -1;
         MaterialPropertyBlock mpb;
@@ -159,6 +163,87 @@ namespace WarTable.Game
                     else if (future || space) mpb.SetColor("_WorldTint", new Color(0.86f, 0.9f, 1f));
                     r.SetPropertyBlock(mpb);
                 }
+
+            // 浮岛本体岩壁、魔晶、飞瀑、晴空天穹与云海按时代统一切换
+            if (islandRocks != null)
+                foreach (var r in islandRocks)
+                {
+                    if (!r) continue;
+                    r.GetPropertyBlock(mpb); mpb.Clear();
+                    if (space) mpb.SetColor("_WorldTint", new Color(0.56f, 0.32f, 0.40f));
+                    else if (gothic) mpb.SetColor("_WorldTint", new Color(0.68f, 0.70f, 0.78f));
+                    else if (future) mpb.SetColor("_WorldTint", new Color(0.84f, 0.88f, 1.0f));
+                    r.SetPropertyBlock(mpb);
+                }
+            if (islandCrystals != null)
+                foreach (var r in islandCrystals)
+                {
+                    if (!r) continue;
+                    r.GetPropertyBlock(mpb); mpb.Clear();
+                    if (space)
+                    {
+                        mpb.SetColor("_BaseColor", new Color(1.0f, 0.44f, 0.10f));
+                        mpb.SetColor("_EmissionColor", new Color(0.95f, 0.28f, 0.04f));
+                    }
+                    else if (gothic)
+                    {
+                        mpb.SetColor("_BaseColor", new Color(0.76f, 0.34f, 0.88f));
+                        mpb.SetColor("_EmissionColor", new Color(0.55f, 0.18f, 0.65f));
+                    }
+                    r.SetPropertyBlock(mpb);
+                }
+            if (waterfalls != null)
+                foreach (var r in waterfalls)
+                {
+                    if (!r) continue;
+                    r.GetPropertyBlock(mpb); mpb.Clear();
+                    if (space)
+                    {
+                        mpb.SetColor("_ShallowColor", new Color(1.0f, 0.46f, 0.06f, 0.94f));
+                        mpb.SetColor("_DeepColor", new Color(0.44f, 0.08f, 0.01f, 0.98f));
+                        mpb.SetColor("_FoamColor", new Color(1.0f, 0.82f, 0.26f, 1f));
+                        mpb.SetFloat("_Emissive", 0.85f);
+                    }
+                    else if (future)
+                    {
+                        mpb.SetColor("_ShallowColor", new Color(0.42f, 0.92f, 1.0f, 0.86f));
+                        mpb.SetColor("_DeepColor", new Color(0.06f, 0.44f, 0.65f, 0.95f));
+                        mpb.SetFloat("_Emissive", 0.35f);
+                    }
+                    r.SetPropertyBlock(mpb);
+                }
+            if (skyDome)
+            {
+                skyDome.GetPropertyBlock(mpb); mpb.Clear();
+                if (space)
+                {
+                    mpb.SetColor("_ZenithColor", new Color(0.04f, 0.05f, 0.12f));
+                    mpb.SetColor("_MidColor", new Color(0.09f, 0.10f, 0.22f));
+                    mpb.SetColor("_HorizonColor", new Color(0.22f, 0.15f, 0.26f));
+                    mpb.SetColor("_LowerColor", new Color(0.05f, 0.06f, 0.13f));
+                    mpb.SetColor("_SunColor", new Color(0.90f, 0.46f, 0.22f));
+                }
+                else if (gothic)
+                {
+                    mpb.SetColor("_ZenithColor", new Color(0.16f, 0.20f, 0.32f));
+                    mpb.SetColor("_MidColor", new Color(0.32f, 0.36f, 0.48f));
+                    mpb.SetColor("_HorizonColor", new Color(0.58f, 0.56f, 0.60f));
+                    mpb.SetColor("_LowerColor", new Color(0.28f, 0.30f, 0.40f));
+                }
+                skyDome.SetPropertyBlock(mpb);
+            }
+            if (clouds != null)
+                foreach (var r in clouds)
+                {
+                    if (!r) continue;
+                    r.GetPropertyBlock(mpb); mpb.Clear();
+                    if (space) mpb.SetColor("_WorldTint", new Color(0.24f, 0.20f, 0.36f));
+                    else if (gothic) mpb.SetColor("_WorldTint", new Color(0.58f, 0.60f, 0.68f));
+                    r.SetPropertyBlock(mpb);
+                }
+            if (satProps != null)
+                foreach (var g in satProps)
+                    if (g) g.SetActive(!(future || space));
         }
     }
 }

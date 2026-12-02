@@ -25,40 +25,42 @@ namespace WarTable.EditorTools
             {
                 var look = board.GetComponent<BoardLook>() ?? board.AddComponent<BoardLook>();
                 look.stylizedCartoon = 1f;
-                look.dryBrush = 0.14f;
-                look.rim = 0.38f;
-                look.ambient = 0.76f;
-                look.saturation = 1.06f;
-                look.brightness = 0.98f;
-                look.textureContrast = 1.12f;
+                look.dryBrush = 0.16f;
+                look.rim = 0.40f;
+                look.ambient = 0.62f;
+                look.saturation = 1.18f;
+                look.brightness = 1.01f;
+                look.textureContrast = 1.16f;
                 look.Apply();
                 EditorUtility.SetDirty(look);
             }
 
-            // 2. 更新主光 Sun 与三色环境光（暖阳高光 + 清透冷紫蓝阴面）
+            // 2. 更新主光 Sun 与三色环境光（约 30° 俯角黄金暖阳侧斜光 + 清晰冷蓝紫阴面长投影）
             var sunGo = GameObject.Find("Sun");
             var sun = sunGo ? sunGo.GetComponent<Light>() : null;
             if (sun)
             {
-                sun.intensity = 1.48f;
-                sun.color = new Color(1.0f, 0.91f, 0.75f);
+                sun.intensity = 1.42f;
+                sun.color = new Color(1.0f, 0.91f, 0.72f);
                 sun.shadows = LightShadows.Soft;
-                sun.shadowStrength = 0.62f;
-                sun.transform.rotation = Quaternion.LookRotation(new Vector3(-0.45f, -0.78f, -0.55f));
+                sun.shadowStrength = 0.88f;
+                sun.shadowBias = 0.005f;
+                sun.shadowNormalBias = 0.02f;
+                sun.transform.rotation = Quaternion.LookRotation(new Vector3(-0.76f, -0.50f, -0.42f));
                 EditorUtility.SetDirty(sun);
             }
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.62f, 0.75f, 0.96f);
-            RenderSettings.ambientEquatorColor = new Color(0.66f, 0.61f, 0.54f);
-            RenderSettings.ambientGroundColor = new Color(0.36f, 0.34f, 0.32f);
+            RenderSettings.ambientSkyColor = new Color(0.54f, 0.76f, 0.98f);
+            RenderSettings.ambientEquatorColor = new Color(0.68f, 0.64f, 0.56f);
+            RenderSettings.ambientGroundColor = new Color(0.32f, 0.34f, 0.44f);
 
-            // 3. 刷新沙盘框架与鎏金包角、地形与水体
-            var (frameMain, frameBand) = BoardBuilder.FrameMats();
+            // 3. 若仍使用旧木框才刷 FrameMats（浮岛悬崖底座使用专用 M_IslandRock，不可覆盖）
             var frameGo = board ? board.transform.Find("Frame") : null;
-            if (frameGo)
+            if (frameGo && frameGo.TryGetComponent<MeshRenderer>(out var fmr))
             {
-                var fmr = frameGo.GetComponent<MeshRenderer>();
-                if (fmr) { fmr.sharedMaterials = new[] { frameMain, frameBand }; EditorUtility.SetDirty(fmr); }
+                var (frameMain, frameBand) = BoardBuilder.FrameMats();
+                fmr.sharedMaterials = new[] { frameMain, frameBand };
+                EditorUtility.SetDirty(fmr);
             }
             BoardBuilder.Mat("M_Brass", "WarTable/MiniLit", mm =>
             {
@@ -76,17 +78,18 @@ namespace WarTable.EditorTools
                 mm.SetFloat("_RippleStrength", 0.28f);
             });
 
-            // 地形材质默认层与秋日手绘贴图保持一致
+            // 地形材质默认层与秋日手绘贴图保持一致（同步低环境光与冷暖立体对照度）
             var mTerrain = AssetDatabase.LoadAssetAtPath<Material>("Assets/_WarTable/Art/Materials/M_Terrain.mat");
             if (mTerrain)
             {
-                mTerrain.SetColor("_GrassColor", new Color(0.92f, 0.98f, 0.86f));
-                mTerrain.SetColor("_GrassColor2", new Color(1.04f, 1.02f, 0.88f));
-                mTerrain.SetColor("_DryColor", new Color(1.02f, 0.98f, 0.90f));
-                mTerrain.SetColor("_DirtColor", new Color(1.05f, 1.02f, 0.98f));
-                mTerrain.SetColor("_RockColor", new Color(0.96f, 0.98f, 1.04f));
-                mTerrain.SetColor("_SandColor", new Color(1.00f, 0.98f, 0.94f));
-                mTerrain.SetColor("_ShadowColor", new Color(0.42f, 0.48f, 0.68f));
+                mTerrain.SetColor("_GrassColor", new Color(0.64f, 0.78f, 0.56f));
+                mTerrain.SetColor("_GrassColor2", new Color(0.84f, 0.80f, 0.58f));
+                mTerrain.SetColor("_DryColor", new Color(0.88f, 0.74f, 0.50f));
+                mTerrain.SetColor("_DirtColor", new Color(0.92f, 0.88f, 0.82f));
+                mTerrain.SetColor("_RockColor", new Color(0.90f, 0.92f, 0.98f));
+                mTerrain.SetColor("_SandColor", new Color(0.94f, 0.90f, 0.82f));
+                mTerrain.SetColor("_ShadowColor", new Color(0.32f, 0.43f, 0.68f));
+                mTerrain.SetFloat("_Ambient", 0.46f);
                 EditorUtility.SetDirty(mTerrain);
             }
 
@@ -119,6 +122,7 @@ namespace WarTable.EditorTools
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 var m = AssetDatabase.LoadAssetAtPath<Material>(path);
                 if (!m || m.shader != miniLitSh) continue;
+                if (m.name is "M_IslandRock" or "M_IslandCrystal" or "M_CartoonCloud" or "M_ContactShadow") continue;
                 BoardBuilder.Look(m);
                 EditorUtility.SetDirty(m);
                 updatedCount++;
@@ -349,6 +353,11 @@ namespace WarTable.EditorTools
                 ("Chapel", "Chapel", 0.068f, 0f),
                 ("Rock_A", "Rock_A", 0.032f, 0f),
                 ("Rock_B", "Rock_A", 0.016f, 60f),
+                ("Kingdom_Gatehouse", "Kingdom_Gatehouse", 0.092f, 180f),
+                ("Clan_Stronghold", "Clan_Stronghold", 0.095f, 180f),
+                ("Ruined_Arch", "Ruined_Arch", 0.056f, 0f),
+                ("Windmill", "Windmill", 0.088f, 180f),
+                ("Cliff_Cluster", "Cliff_Cluster", 0.058f, 0f),
             };
             foreach (var sp in p2Specs)
                 RebuildP2PrefabFromFBX(sp.pf, sp.model, sp.h, sp.yaw);

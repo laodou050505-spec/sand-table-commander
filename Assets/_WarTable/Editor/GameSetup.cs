@@ -94,6 +94,39 @@ namespace WarTable.EditorTools
                 el.spcTex = ST("space_regolith"); el.spcDry = ST("space_ore"); el.spcRoad = ST("space_deck");   // 11-13 深空：小行星风化层 / 铁矿砂 / 钢甲板路（还没出图时为空，运行时退回月面贴图）
                 { var wt = board.Find("RiverWater"); el.water = wt ? wt.GetComponent<Renderer>() : null; }
                 el.props = props ? props.GetComponentsInChildren<Renderer>(true).Where(r => r.sharedMaterial && r.sharedMaterial.shader.name == "WarTable/MiniLit").ToArray() : new Renderer[0];
+                var previewObj = GameObject.Find(BoardBuilder.Preview);
+                var frameNode = board.Find("Frame");
+                var wfNode = board.Find("Waterfalls");
+                var skyNode = previewObj ? previewObj.transform.Find("SkyDome") : null;
+                var cloudsNode = previewObj ? previewObj.transform.Find("Clouds") : null;
+                var satNode = previewObj ? previewObj.transform.Find("SatelliteIslands") : null;
+
+                var rockList = new System.Collections.Generic.List<Renderer>();
+                if (frameNode)
+                {
+                    var ir = frameNode.Find("IslandCliffBody")?.GetComponent<Renderer>();
+                    if (ir) rockList.Add(ir);
+                    var cryR = frameNode.Find("IslandCrystals")?.GetComponent<Renderer>();
+                    el.islandCrystals = cryR ? new[] { cryR } : new Renderer[0];
+                }
+                else el.islandCrystals = new Renderer[0];
+
+                var satPropList = new System.Collections.Generic.List<GameObject>();
+                if (satNode)
+                {
+                    foreach (Transform si in satNode)
+                    {
+                        var br = si.Find("BaseRock")?.GetComponent<Renderer>();
+                        if (br) rockList.Add(br);
+                        foreach (Transform child in si)
+                            if (child.name != "BaseRock") satPropList.Add(child.gameObject);
+                    }
+                }
+                el.islandRocks = rockList.ToArray();
+                el.satProps = satPropList.ToArray();
+                el.waterfalls = wfNode ? wfNode.GetComponentsInChildren<MeshRenderer>(true).Cast<Renderer>().ToArray() : new Renderer[0];
+                el.skyDome = skyNode ? skyNode.GetComponent<Renderer>() : null;
+                el.clouds = cloudsNode ? cloudsNode.GetComponentsInChildren<Renderer>(true) : new Renderer[0];
             }
 
             // 座位上的预览相机（编辑器试玩；头显里由 XR 相机代替）
@@ -104,9 +137,14 @@ namespace WarTable.EditorTools
                 camT = new GameObject("SeatCamera").transform;
                 if (preview) camT.SetParent(preview.transform, false);
                 var cam = camT.gameObject.AddComponent<Camera>();
-                cam.nearClipPlane = 0.02f; cam.farClipPlane = 20f; cam.fieldOfView = 62f;
-                cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(0.78f, 0.76f, 0.73f);
+                cam.nearClipPlane = 0.02f; cam.farClipPlane = 80f; cam.fieldOfView = 62f;
+                cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(0.48f, 0.76f, 0.96f);
                 camT.gameObject.tag = "MainCamera";
+            }
+            else
+            {
+                var cam = camT.GetComponent<Camera>();
+                if (cam) { cam.farClipPlane = 80f; cam.backgroundColor = new Color(0.48f, 0.76f, 0.96f); }
             }
             camT.position = WTCapture.SeatEye;
             camT.LookAt(new Vector3(0f, -0.02f, -0.06f));
