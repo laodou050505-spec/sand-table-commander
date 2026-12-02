@@ -48,6 +48,16 @@ namespace WarTable.Game
             if (terrain)
             {
                 terrain.GetPropertyBlock(mpb); mpb.Clear();
+                if (era == 0)
+                {
+                    // 欧美卡通阳光奇幻主战场：暖亮草绿、明快暖石路、清亮冷紫蓝岩石对比，让手办棋子立体跳脱
+                    mpb.SetColor("_GrassColor", new Color(0.74f, 0.90f, 0.52f));
+                    mpb.SetColor("_GrassColor2", new Color(0.94f, 0.96f, 0.58f));
+                    mpb.SetColor("_DryColor", new Color(0.98f, 0.90f, 0.64f));
+                    mpb.SetColor("_DirtColor", new Color(1.04f, 0.96f, 0.84f));
+                    mpb.SetColor("_RockColor", new Color(0.76f, 0.80f, 0.88f));
+                    mpb.SetColor("_SandColor", new Color(0.98f, 0.92f, 0.76f));
+                }
                 if (gothic)
                 {
                     if (ashTex) mpb.SetTexture("_GrassTex", ashTex);
@@ -112,7 +122,14 @@ namespace WarTable.Game
                 water.GetPropertyBlock(mpb); mpb.Clear();
                 if (future) { mpb.SetColor("_ShallowColor", new Color(0.4f, 0.9f, 0.98f, 0.45f)); mpb.SetColor("_DeepColor", new Color(0.05f, 0.42f, 0.6f, 0.9f)); }
                 // 深空：河道 = 一道缓缓流动的熔渣（余烬矿帮的名字由来），暗橙红、不过曝
-                if (space) { mpb.SetColor("_ShallowColor", new Color(1f, 0.4f, 0.04f, 0.85f)); mpb.SetColor("_DeepColor", new Color(0.42f, 0.07f, 0.01f, 0.97f)); }
+                else if (space) { mpb.SetColor("_ShallowColor", new Color(1f, 0.4f, 0.04f, 0.85f)); mpb.SetColor("_DeepColor", new Color(0.42f, 0.07f, 0.01f, 0.97f)); }
+                else if (era == 0)
+                {
+                    // 欧美卡通主战场：宝石青蓝透亮魔力河 + 暖白泡沫线
+                    mpb.SetColor("_ShallowColor", new Color(0.28f, 0.82f, 0.90f, 0.48f));
+                    mpb.SetColor("_DeepColor", new Color(0.07f, 0.36f, 0.60f, 0.88f));
+                    mpb.SetColor("_SkyColor", new Color(0.84f, 0.94f, 1.0f, 1f));
+                }
                 water.SetPropertyBlock(mpb);
             }
             // 只属于某个时代的布景（哥特版教堂 / 排屋 / 钟楼 / 枯树和它们的中古原件）

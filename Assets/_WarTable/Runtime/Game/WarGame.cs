@@ -63,6 +63,8 @@ namespace WarTable.Game
         public QrSummonController qrSummon;
         /// <summary>MR 实景拍照相册与大招特效定格工作室。</summary>
         public PhotoStudioController photoStudio;
+        /// <summary>4A 桌顶高空破界大招视觉切片。</summary>
+        public SkyUltimateSpectacle skyUltimate;
         public bool CampaignMode { get; private set; }
         SquadRadial squad;
         double lastSquadT = -1;
@@ -171,6 +173,11 @@ namespace WarTable.Game
                 photoStudio.transform.SetParent(transform, false);
             }
             photoStudio.game = this;
+            if (!skyUltimate)
+            {
+                skyUltimate = new GameObject("SkyUltimateSpectacle").AddComponent<SkyUltimateSpectacle>();
+                skyUltimate.transform.SetParent(transform, false);
+            }
             // 11-20 小队令：三枚小令的画面（图标用指挥台军令按钮的同一套）
             if (!squad)
             {
@@ -334,13 +341,25 @@ namespace WarTable.Game
             view.Sync(Paused ? 0 : dt * TimeScale, events);
             if (sound) sound.Battle(events, Battle, SimToWorld);
             if (hitFx) hitFx.Play(events, Battle, SimToWorld, board.lossyScale.x / BoardMap.BoardScale);
-            // 11-20 爆破兵自爆：一团尘 + 一声闷鼓
+            // 11-20 爆破兵自爆 + 4A 高空破界大招触发（主将击退或爆破高潮时）
             foreach (var ev in events)
+            {
                 if (ev is BlastEvent be)
                 {
                     if (hitFx) hitFx.Dust(SimToWorld(be.X, Battle.Terrain!.Height(be.X, be.Z) + 1, be.Z), board.lossyScale.x / BoardMap.BoardScale * 0.6f);
                     if (sound) sound.Cue("boom");
                 }
+                else if (ev is CommanderEvent ce && skyUltimate && board)
+                {
+                    Vector3 localP = Vector3.zero;
+                    if (Battle.Commander[ce.Team].HasValue)
+                    {
+                        var cm = Battle.Get(Battle.Commander[ce.Team].Value);
+                        if (cm != null) localP = new Vector3(-(float)cm.X, (float)cm.Y, (float)cm.Z) * BoardMap.Yard;
+                    }
+                    skyUltimate.Trigger(board, localP, ce.Team != 0);
+                }
+            }
             if (field) field.Tick(Now == Phase.Over ? null : Command, Now == Phase.Deploy, standard);
             if (Battle.Winner.HasValue && Now == Phase.Fight)   // 11-10：没有练习局了，第一局就分胜负
             {
@@ -1009,6 +1028,7 @@ namespace WarTable.Game
             for (int i = 0; i < arr.Length; i++) if (Pressed(Key.F1 + i)) Command.Exec("arr:" + arr[i]);
             if (Pressed(Key.P) && !pause) Paused = !Paused;
             if (Pressed(Key.T)) Slow = !Slow;
+            if (Pressed(Key.U) && skyUltimate && board) skyUltimate.Trigger(board, Vector3.zero, true);
             if (Pressed(Key.L)) Loc.Current = Loc.Current == Loc.Lang.Zh ? Loc.Lang.En : Loc.Lang.Zh;
             if (Now == Phase.Over && !result && Pressed(Key.Enter)) { view.Clear(); Begin(); }
         }

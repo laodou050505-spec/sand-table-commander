@@ -31,8 +31,8 @@ namespace WarTable.EditorTools
         //   所以拼贴封面：不要头顶的光柱和顶灯（Shaft），主光压低到正前偏侧，主角用自己的一份没有顶光的反射环境（BakeHeroStudio），
         //   面罩 / 熔岩自发光和小光晕、身后的暖色尘光在 CoverHeroBuilder 里搭。
         static readonly Vector3 HeroAim = new(0f, 0.09f, 0f), KeyAt = new(0.30f, 0.30f, 0.62f), RimAt = new(-0.40f, 0.26f, -0.34f);
-        const float KeyI = 1.7f, RimI = 0.75f;
-        static readonly Color KeyC = new(1f, 0.78f, 0.55f), RimC = new(0.72f, 0.82f, 1f);
+        const float KeyI = 2.05f, RimI = 1.15f;
+        static readonly Color KeyC = new(1f, 0.88f, 0.68f), RimC = new(0.45f, 0.84f, 1f);
 
         const string Lit = "Universal Render Pipeline/Lit";
 

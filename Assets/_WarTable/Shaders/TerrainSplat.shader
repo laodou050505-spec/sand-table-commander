@@ -36,6 +36,7 @@ Shader "WarTable/TerrainSplat"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
         TEXTURE2D(_GrassTex); SAMPLER(sampler_GrassTex);
         TEXTURE2D(_DryTex); TEXTURE2D(_DirtTex); TEXTURE2D(_RockTex); TEXTURE2D(_SandTex);
+        half _StylizedCartoon; // 全局欧美卡通风格化手绘地形开关
         CBUFFER_START(UnityPerMaterial)
             half4 _GrassColor, _GrassColor2, _DryColor, _DirtColor, _RockColor, _SandColor, _ShadowColor;
             float _Tile, _RockTile, _NoiseScale, _NoiseAmount, _ShadeSoft, _Ambient, _BlendSharp;
@@ -92,13 +93,16 @@ Shader "WarTable/TerrainSplat"
             half4 frag(V i) : SV_Target
             {
                 float2 uv = i.positionOS.xz * _Tile;
+                half sc = saturate(_StylizedCartoon);
                 float n1 = fbm(i.positionOS.xz * _NoiseScale), n2 = fbm(i.positionOS.xz * _NoiseScale * 3.7 + 11);
-                half3 grass = lerp(_GrassColor.rgb, _GrassColor2.rgb, saturate((n1 - 0.35) * 2.2) * _NoiseAmount) * (0.85 + 0.3 * n2);
-                grass *= SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, uv).rgb;
-                half3 dry = _DryColor.rgb * (0.85 + 0.3 * n2) * SAMPLE_TEXTURE2D(_DryTex, sampler_GrassTex, uv * 1.13).rgb;
-                half3 dirt = _DirtColor.rgb * (0.88 + 0.25 * n2) * SAMPLE_TEXTURE2D(_DirtTex, sampler_GrassTex, uv * 0.9).rgb;
+                // 欧美卡通模式：适当减弱高频碎噪，强化大块面温暖手绘笔触感
+                half detailN = lerp(0.85 + 0.3 * n2, 0.94 + 0.14 * n1, sc);
+                half3 grass = lerp(_GrassColor.rgb, _GrassColor2.rgb, saturate((n1 - 0.35) * 2.2) * _NoiseAmount) * detailN;
+                grass *= lerp(SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, uv).rgb, pow(max(0.01, SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, uv * 0.72).rgb), 0.78), sc * 0.65);
+                half3 dry = _DryColor.rgb * detailN * lerp(SAMPLE_TEXTURE2D(_DryTex, sampler_GrassTex, uv * 1.13).rgb, pow(max(0.01, SAMPLE_TEXTURE2D(_DryTex, sampler_GrassTex, uv * 0.85).rgb), 0.82), sc * 0.6);
+                half3 dirt = _DirtColor.rgb * lerp(0.88 + 0.25 * n2, 0.94 + 0.12 * n1, sc) * SAMPLE_TEXTURE2D(_DirtTex, sampler_GrassTex, uv * 0.9).rgb;
                 half3 rock = _RockColor.rgb * (0.8 + 0.4 * n1) * tri(TEXTURE2D_ARGS(_RockTex, sampler_GrassTex), i.positionOS, normalize(i.normalOS), _RockTile);
-                half3 sand = _SandColor.rgb * (0.85 + 0.3 * n2) * SAMPLE_TEXTURE2D(_SandTex, sampler_GrassTex, uv * 1.4).rgb;
+                half3 sand = _SandColor.rgb * detailN * SAMPLE_TEXTURE2D(_SandTex, sampler_GrassTex, uv * 1.4).rgb;
 
                 // 权重按噪声抖一抖再锐化：过渡处像真的撒了草粉，不是一条软渐变
                 half4 w = i.w;
@@ -112,9 +116,13 @@ Shader "WarTable/TerrainSplat"
                 float3 nrm = normalize(i.normalWS);
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 half wrap = saturate(dot(nrm, main.direction) * 0.5 + 0.5);
-                half lit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap) * lerp(0.25, 1.0, main.shadowAttenuation);
-                half3 col = alb * lerp(_ShadowColor.rgb, 1.0.xxx, lit) * main.color;
-                col += alb * SampleSH(nrm) * _Ambient;
+                half lit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap) * lerp(lerp(0.25, 0.40, sc), 1.0, main.shadowAttenuation);
+                half3 shCol = lerp(_ShadowColor.rgb, max(_ShadowColor.rgb, half3(0.42, 0.48, 0.66)), sc * 0.72);
+                half3 warmHi = lerp(1.0.xxx, half3(1.05, 1.01, 0.92), sc);
+                half3 col = alb * lerp(shCol, warmHi, lit) * main.color;
+                // 岩脊与坡顶淡雅干扫高光，让立体地形更有手涂感
+                col += alb * pow(saturate(nrm.y), 3.0) * (w.b * 0.24 + 0.05) * sc * lit;
+                col += alb * SampleSH(nrm) * lerp(_Ambient, _Ambient * 1.18, sc);
                 col = MixFog(col, i.fog);
                 return half4(col, 1);
             }

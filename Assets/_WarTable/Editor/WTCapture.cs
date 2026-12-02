@@ -28,6 +28,7 @@ namespace WarTable.EditorTools
                 cam.backgroundColor = bg ?? new Color(0.78f, 0.76f, 0.72f);
                 var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { antiAliasing = 8 };
                 cam.targetTexture = rt;
+                cam.Render(); // 先预热一帧确保新激活物体 Shader 变体与纹理完成 GPU 上传
                 cam.Render();
                 RenderTexture.active = rt;
                 var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
@@ -59,7 +60,7 @@ namespace WarTable.EditorTools
             var board = GameObject.Find(BoardBuilder.Root);
             var preview = GameObject.Find(BoardBuilder.Preview);
 
-            // 1. 封面主界面（重甲英雄 + 背后机甲 + 立体标题 + 拼贴菜单）
+            // 1. 封面主界面（重甲英雄 + 远景压阵机甲 + 立体标题 + 拼贴菜单）
             if (cover)
             {
                 if (board) board.SetActive(false);
@@ -68,22 +69,39 @@ namespace WarTable.EditorTools
                 if (mc) mc.PoseIntro(10f);
                 var cPos = cover.transform.position;
                 var cFwd = cover.transform.forward;
+                var eyePos = cPos + cFwd * 0.88f + Vector3.up * 0.04f;
+                // EditMode 模拟运行时：将背后巨型机甲退移至远景侧后方并点亮专用灯光，绝不遮挡前面菜单
+                var tb = cover.GetComponentInChildren<TitanBackdrop>(true);
+                Vector3? oldTPos = null; Quaternion? oldTRot = null; Vector3? oldTScale = null;
+                if (tb && tb.model)
+                {
+                    oldTPos = tb.model.localPosition; oldTRot = tb.model.localRotation; oldTScale = tb.model.localScale;
+                    tb.PreviewAt(eyePos, -cFwd);
+                }
                 // 封面本地 +Z 朝玩家
                 Shot(Path.Combine(outDir, "01_cover.png"),
-                    cPos + cFwd * 0.88f + Vector3.up * 0.04f,
+                    eyePos,
                     cPos + Vector3.up * 0.02f,
-                    54f, 1600, 1000, new Color(0.08f, 0.09f, 0.12f));
+                    54f, 1600, 1000, new Color(0.10f, 0.13f, 0.19f));
+                if (tb && tb.model && oldTPos.HasValue)
+                {
+                    tb.model.localPosition = oldTPos.Value;
+                    tb.model.localRotation = oldTRot.Value;
+                    tb.model.localScale = oldTScale.Value;
+                }
                 cover.SetActive(false);
             }
 
             if (board)
             {
                 board.SetActive(true);
+                var blook = board.GetComponent<BoardLook>();
+                if (blook) blook.Apply();
                 if (preview) preview.SetActive(true);
                 var eraLook = board.GetComponentInChildren<EraLook>(true);
                 var applyEra = typeof(EraLook).GetMethod("Apply", BindingFlags.Instance | BindingFlags.NonPublic);
 
-                // 2. 中古（剑盾）沙盘全景
+                // 2. 中古（剑盾）欧美卡通主战场全景 & 近景特写
                 Settings.EraOverride = -1;
                 Settings.Era = 0;
                 if (eraLook && applyEra != null) applyEra.Invoke(eraLook, new object[] { 0 });
@@ -91,6 +109,21 @@ namespace WarTable.EditorTools
                 if (!armPrev) { ArmyPreview.Build(); armPrev = board.transform.Find(ArmyPreview.Root); }
                 if (armPrev) armPrev.gameObject.SetActive(true);
                 Seat(Path.Combine(outDir, "02_board_medieval.png"), 54f);
+
+                // 中古卡通主战场近景（清晰展示手办质感、烤漆底座、清澈河水与胡桃木边框）
+                var medClosePos = board.transform.TransformPoint(new Vector3(-0.22f, 0.13f, 0.40f));
+                var medCloseLook = board.transform.TransformPoint(new Vector3(-0.02f, 0.03f, 0.12f));
+                Shot(Path.Combine(outDir, "02b_medieval_closeup.png"), medClosePos, medCloseLook, 42f, 1600, 1000, new Color(0.14f, 0.18f, 0.25f));
+
+                // 2c. 4A 桌顶高空破界大招实机定格展示（魔法阵 + 天剑光柱 + 冲击波 + 碎晶）
+                var skyTmp = new GameObject("__TempSkyUlt").AddComponent<SkyUltimateSpectacle>();
+                skyTmp.PreviewStaticAt(board.transform, 0.42f, true, new Vector3(-0.04f, 0f, 0.04f));
+                Shot(Path.Combine(outDir, "06_sky_ultimate_4a.png"),
+                    SeatEye + new Vector3(0f, -0.02f, 0.16f),
+                    board.transform.TransformPoint(new Vector3(-0.02f, 0.14f, 0.02f)),
+                    58f, 1600, 1000, new Color(0.12f, 0.16f, 0.24f));
+                skyTmp.HideAndReset();
+                Object.DestroyImmediate(skyTmp.gameObject);
 
                 // 3. 深空（战役主打）沙盘全景 + 4. 深空兵种近景特写
                 Settings.Era = 4;

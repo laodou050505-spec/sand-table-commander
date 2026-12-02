@@ -20,9 +20,9 @@ RenderSettings:
   m_FogDensity: 0.01
   m_LinearFogStart: 0
   m_LinearFogEnd: 300
-  m_AmbientSkyColor: {r: 0.62, g: 0.66, b: 0.72, a: 1}
-  m_AmbientEquatorColor: {r: 0.55, g: 0.52, b: 0.48, a: 1}
-  m_AmbientGroundColor: {r: 0.32, g: 0.27, b: 0.22, a: 1}
+  m_AmbientSkyColor: {r: 0.68, g: 0.78, b: 0.92, a: 1}
+  m_AmbientEquatorColor: {r: 0.64, g: 0.61, b: 0.56, a: 1}
+  m_AmbientGroundColor: {r: 0.38, g: 0.34, b: 0.3, a: 1}
   m_AmbientIntensity: 1
   m_AmbientMode: 1
   m_SubtractiveShadowColor: {r: 0.42, g: 0.478, b: 0.627, a: 1}
@@ -44306,11 +44306,13 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 49b6d5febc8e843758b18a27c24c3996, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WarTable.BoardLook
-  rim: 0
-  ambient: 0.75
-  saturation: 1.04
-  brightness: 1
-  textureContrast: 1.1
+  stylizedCartoon: 1
+  dryBrush: 0.15
+  rim: 0.42
+  ambient: 0.78
+  saturation: 1.15
+  brightness: 1.01
+  textureContrast: 1.14
 --- !u!4 &665657313
 Transform:
   m_ObjectHideFlags: 0
@@ -69367,6 +69369,7 @@ MonoBehaviour:
   socketVfx: {fileID: 220881414}
   qrSummon: {fileID: 505632099}
   photoStudio: {fileID: 1850746213}
+  skyUltimate: {fileID: 1220101648}
   debugText: 0
   Paused: 0
   Slow: 0
@@ -69602,6 +69605,7 @@ Transform:
   - {fileID: 1643987312}
   - {fileID: 1801014297}
   - {fileID: 1701937385}
+  - {fileID: 1220101649}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1124546616
@@ -74140,6 +74144,50 @@ MonoBehaviour:
   era: -1
   replacedIn: 01000000020000000300000004000000
   alsoIn: 
+--- !u!1 &1220101647
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1220101649}
+  - component: {fileID: 1220101648}
+  m_Layer: 0
+  m_Name: SkyUltimateSpectacle
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1220101648
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1220101647}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7425dc9b6508d48e895fd82ba4eb9c4d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::WarTable.Game.SkyUltimateSpectacle
+--- !u!4 &1220101649
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1220101647}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1123524261}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1222415648
 GameObject:
   m_ObjectHideFlags: 0
@@ -77632,7 +77680,7 @@ MonoBehaviour:
   sound: {fileID: 0}
   distance: 0.8
   below: 0.04
-  dim: 0.82
+  dim: 0.68
 --- !u!4 &1286406925
 Transform:
   m_ObjectHideFlags: 0
@@ -88324,8 +88372,8 @@ Light:
   m_Enabled: 1
   serializedVersion: 13
   m_Type: 1
-  m_Color: {r: 1, g: 0.96, b: 0.9, a: 1}
-  m_Intensity: 1.25
+  m_Color: {r: 1, g: 0.95, b: 0.84, a: 1}
+  m_Intensity: 1.38
   m_Range: 10
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.802082
@@ -88334,7 +88382,7 @@ Light:
     m_Type: 2
     m_Resolution: -1
     m_CustomResolution: -1
-    m_Strength: 0.8
+    m_Strength: 0.62
     m_Bias: 0.02
     m_NormalBias: 0.2
     m_NearPlane: 0.2
@@ -122709,10 +122757,10 @@ MonoBehaviour:
   mr: {fileID: 0}
   editorEye: {fileID: 576445839}
   sound: {fileID: 0}
-  distance: 8.5
-  height: 9.5
-  sideOffset: 0.6
-  yaw: 15
+  distance: 13.5
+  height: 8.6
+  sideOffset: 2
+  yaw: 18
   powerMin: 12
   powerMax: 16
   model: {fileID: 1867105489}
@@ -122722,10 +122770,10 @@ MonoBehaviour:
   fillLight: {fileID: 871820128}
   glowRenderers:
   - {fileID: 1867105490}
-  keyIntensity: 160
-  rimIntensity: 110
-  fillIntensity: 45
-  glowColor: {r: 0.35, g: 1.3, b: 1.6, a: 1}
+  keyIntensity: 185
+  rimIntensity: 140
+  fillIntensity: 62
+  glowColor: {r: 0.45, g: 1.55, b: 1.95, a: 1}
 --- !u!1 &1730786111
 GameObject:
   m_ObjectHideFlags: 0

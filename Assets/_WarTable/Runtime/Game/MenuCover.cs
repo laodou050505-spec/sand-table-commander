@@ -81,7 +81,7 @@ namespace WarTable.Game
         int lastHover = -1, stableHover = -1, hoverCand = -1; float hoverCandT;
         const float HoverSettle = 0.06f;
         [Tooltip("离头的水平距离 / 低于眼睛多少（米）")] public float distance = 0.8f, below = -0.04f;   // 11-13：整体上移 8 cm（原来 0.04）
-        [Tooltip("罩子把房间压暗到多少（0 不压，1 全黑）")] public float dim = 0.82f;
+        [Tooltip("罩子把房间压暗到多少（0 不压，1 全黑）")] public float dim = 0.68f;
 
         public event System.Action OnBegin;
         /// <summary>这一局是从哪一项进来的：Begin = 出征（战役）、Demo = 演示、Tutorial = 教学（也是演示那一局）。</summary>

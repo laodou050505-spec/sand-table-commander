@@ -44,8 +44,10 @@ Shader "WarTable/MiniLit"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
         TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
         TEXTURE2D(_EmissionMap); SAMPLER(sampler_EmissionMap);
-        half4 _ToyGrade;   // 全局，不进材质 CBUFFER
-        half _ToyContrast; // 全局贴图对比度（BoardLook）
+        half4 _ToyGrade;       // 全局，不进材质 CBUFFER（x 边缘光 y 环境光 z 饱和度 w 亮度）
+        half _ToyContrast;     // 全局贴图对比度（BoardLook）
+        half _StylizedCartoon; // 全局欧美卡通微缩手办渲染开关（0=原版写实，1=欧美手涂卡通手办）
+        half _DryBrushGlobal;  // 全局朝上棱角干扫高光强度
             CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
             half4 _BaseColor, _ShadowColor, _SheenColor, _RimColor, _EmissionColor, _HazeColor, _WorldTint;
@@ -73,7 +75,7 @@ Shader "WarTable/MiniLit"
             struct Varyings
             {
                 float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float3 positionWS : TEXCOORD1; float3 normalWS : TEXCOORD2;
-                half4 color : TEXCOORD3; half fog : TEXCOORD4;
+                half4 color : TEXCOORD3; half fog : TEXCOORD4; half localY : TEXCOORD5;
                 UNITY_VERTEX_INPUT_INSTANCE_ID UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -85,6 +87,7 @@ Shader "WarTable/MiniLit"
                 o.positionCS = p.positionCS; o.positionWS = p.positionWS;
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.uv = TRANSFORM_TEX(v.uv, _BaseMap);
+                o.localY = v.positionOS.y;
                 half4 vc = v.color;
                 #if !defined(UNITY_COLORSPACE_GAMMA)
                 vc.rgb = SRGBToLinear(vc.rgb);      // 顶点色按 sRGB 写入，线性空间里要先转换，否则粉彩发白
@@ -106,14 +109,26 @@ Shader "WarTable/MiniLit"
                 float3 v = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 half wrap = saturate(dot(n, main.direction) * 0.5 + 0.5);
-                half lit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap) * lerp(0.2, 1.0, main.shadowAttenuation);
-                half3 tint = lerp(_ShadowColor.rgb, 1.0.xxx, lit);
+                half sc = saturate(_StylizedCartoon);
+                // 欧美卡通手办模式：更利落明快的双色 Ramp，亮部偏暖阳，暗部偏清透冷紫蓝，消灭脏灰死黑
+                half softLit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap);
+                half toonLit = smoothstep(0.36, 0.62, wrap);
+                half lit = lerp(softLit, toonLit, sc) * lerp(lerp(0.2, 0.34, sc), 1.0, main.shadowAttenuation);
+                half3 shCol = lerp(_ShadowColor.rgb, max(_ShadowColor.rgb, half3(0.36, 0.41, 0.60)), sc * 0.72);
+                half3 warmHi = lerp(half3(1.0, 1.0, 1.0), half3(1.06, 1.01, 0.92), sc);
+                half3 tint = lerp(shCol, warmHi, lit);
                 half3 col = tex.rgb * tint * main.color;
 
-                // 塑料高光：柔和的 Blinn-Phong
+                // 欧美手办立体明暗渐变（头肩略提亮、脚底稳重）
+                half miniGrad = lerp(0.90, 1.12, saturate(i.localY * 0.5 + 0.5));
+                col *= lerp(1.0, miniGrad, sc * 0.75);
+
+                // 清漆高光 + 朝上棱角手绘干扫高光（Dry-Brush）
                 float3 h = normalize(main.direction + v);
                 half spec = pow(saturate(dot(n, h)), _GlossSize) * _Gloss * (0.4 + 0.6 * main.shadowAttenuation);
-                col += main.color * spec;
+                half dryK = _DryBrushGlobal > 0 ? _DryBrushGlobal : 0.20;
+                half upDry = pow(saturate(n.y), 2.4) * dryK * sc * (0.45 + 0.55 * lit);
+                col += main.color * spec + half3(1.0, 0.96, 0.88) * upDry * tex.rgb;
 
                 #if defined(_ADDITIONAL_LIGHTS)
                 uint count = GetAdditionalLightsCount();
@@ -131,14 +146,15 @@ Shader "WarTable/MiniLit"
                 half fres = 1.0 - saturate(dot(n, v));
                 // 绒布：掠射角泛起柔光
                 col += _SheenColor.rgb * pow(fres, 3.0) * _Sheen * 0.25;
-                // 边缘光
-                col += _RimColor.rgb * pow(fres, _RimPower) * _RimStrength * g.x;
+                // 边缘光（欧美卡通模式下偏好上半球轮廓光，亮客厅沙盘上剪影锐利不发雾）
+                half rimDir = lerp(1.0, 0.35 + 0.65 * saturate(n.y * 0.5 + 0.5), sc);
+                col += _RimColor.rgb * pow(fres, _RimPower) * _RimStrength * g.x * rimDir;
                 half luma = dot(col, half3(0.3, 0.59, 0.11));
                 col = max(0, lerp(luma.xxx, col, g.z)) * g.w;
-                // 自发光
+                // 自发光与受击暖金闪白
                 col *= _WorldTint.rgb;                // 世界染色只压受光部分，自发光（窗灯、彩灯）不受影响
                 col += SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, i.uv).rgb * _EmissionColor.rgb;
-                col = lerp(col, 1.0.xxx, _Flash);
+                col = lerp(col, lerp(1.0.xxx, half3(1.0, 0.95, 0.82), sc), _Flash);
                 // 景深雾：门后世界越远越朦胧（雪景球般的空气感）
                 float dist = distance(GetCameraPositionWS(), i.positionWS);
                 col = lerp(col, _HazeColor.rgb, saturate((dist - _HazeStart) / max(_HazeEnd - _HazeStart, 0.01)) * _HazeAmount);

@@ -71,10 +71,10 @@ Shader "WarTable/FlagWave"
                 o.uv = TRANSFORM_TEX(v.uv, _BaseMap);
                 return o;
             }
-            half4 frag(V i, bool front : SV_IsFrontFace) : SV_Target
+            half4 frag(V i, half facing : VFACE) : SV_Target
             {
                 half3 alb = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb * _BaseColor.rgb;
-                float3 n = normalize(i.normalWS) * (front ? 1 : -1);
+                float3 n = normalize(i.normalWS) * (facing > 0 ? 1.0 : -1.0);
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 // 布料：两面都透一点光
                 half wrap = saturate(dot(n, main.direction) * 0.5 + 0.5);

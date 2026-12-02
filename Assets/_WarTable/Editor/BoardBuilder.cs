@@ -79,16 +79,17 @@ namespace WarTable.EditorTools
         }
 
         /// <summary>
-        /// 统一的材质规矩（用户：模型不要像蒙了一层雾、反光不要太强）：关边缘光；普通材质高光上限 0.05，
-        /// 金属（铜、金、铁）保留一点但收窄；暗部压深一点（不泛灰）。在每个材质创建 / 更新的最后执行，重建时不会被覆盖回去。
+        /// 欧美风格化微缩手办材质标准：保留明快向上的轮廓边缘光、柔顺清漆光泽与清透冷紫蓝暗面，消灭泥灰死黑。
         /// </summary>
         public static void Look(Material m)
         {
-            bool metal = m.name.Contains("Brass") || m.name.Contains("Gold") || m.name.Contains("Iron");
-            m.SetFloat("_RimStrength", 0f);
-            m.SetFloat("_Gloss", Mathf.Min(m.GetFloat("_Gloss"), metal ? 0.4f : 0.05f));
-            m.SetFloat("_GlossSize", metal ? 56f : 40f);
-            m.SetColor("_ShadowColor", new Color(0.34f, 0.35f, 0.42f));
+            bool metal = m.name.Contains("Brass") || m.name.Contains("Gold") || m.name.Contains("Iron") || m.name.Contains("Rim");
+            m.SetFloat("_RimStrength", metal ? 0.48f : 0.28f);
+            m.SetFloat("_RimPower", metal ? 2.4f : 2.8f);
+            m.SetColor("_RimColor", metal ? new Color(1.0f, 0.90f, 0.56f) : new Color(0.95f, 0.97f, 1.0f));
+            m.SetFloat("_Gloss", Mathf.Max(m.GetFloat("_Gloss"), metal ? 0.45f : 0.16f));
+            m.SetFloat("_GlossSize", metal ? 56f : 32f);
+            m.SetColor("_ShadowColor", new Color(0.36f, 0.40f, 0.58f));
         }
 
         static Mesh SaveMesh(Mesh m, string name)
@@ -262,11 +263,11 @@ namespace WarTable.EditorTools
             var fr = Obj("Frame", root, SaveMesh(m, "Frame"), wood, true);
             fr.GetComponent<MeshRenderer>().sharedMaterials = new[] { wood, carve };
 
-            // 铜包角：外角两块竖板 + 顶面一块角片
+            // 鎏金包角：明快暖亮金烤漆，凸显欧美奇幻桌面品质
             var brass = Mat("M_Brass", "WarTable/MiniLit", mm =>
             {
-                mm.SetColor("_BaseColor", new Color(0.78f, 0.6f, 0.3f));
-                mm.SetFloat("_Gloss", 0.8f); mm.SetFloat("_GlossSize", 64f); mm.SetFloat("_RimStrength", 0.35f);
+                mm.SetColor("_BaseColor", new Color(0.96f, 0.76f, 0.34f));
+                mm.SetFloat("_Gloss", 0.72f); mm.SetFloat("_GlossSize", 64f); mm.SetFloat("_RimStrength", 0.48f);
             });
             var corners = new GameObject("BrassCorners").transform;
             corners.SetParent(root, false);
@@ -282,26 +283,24 @@ namespace WarTable.EditorTools
         }
 
         /// <summary>
-        /// 边框的两个材质。11-16 用户：所有场景、视觉都往深空那种西方科幻奇幻风格靠，不要之前的风格 →
-        /// 原来的胡桃木 + 雕花带换成“铁甲框”：发黑的炮铜装甲板（拼缝 + 铆钉）+ 黄铜压条夹着的菱形钉饰带（Tools/make_iron_frame.py）。
-        /// 材质资源的名字没改（M_FrameWalnut / M_FrameCarving，场景里引用着），内容换了。新贴图缺了就退回旧的木纹 / 雕花。
+        /// 欧美卡通奇幻沙盘木框：优先使用温润古雕胡桃木 + 金雕饰带（walnut_wood / carved_trim），彻底告别冰冷发黑铁框。
         /// </summary>
         public static (Material main, Material band) FrameMats()
         {
-            var plate = Tex("iron_plate"); var trim = Tex("rivet_trim", false);
+            var walnut = Tex("walnut_wood"); var trim = Tex("carved_trim", false);
             var wood = Mat("M_FrameWalnut", "WarTable/MiniLit", mm =>
             {
-                var t = plate ? plate : Tex("walnut_wood");
+                var t = walnut ? walnut : Tex("iron_plate");
                 mm.SetTexture("_BaseMap", t);
-                mm.SetColor("_BaseColor", plate ? new Color(1.25f, 1.25f, 1.3f) : t ? new Color(1.12f, 1.14f, 1.2f) : new Color(0.36f, 0.22f, 0.14f));
-                mm.SetFloat("_Gloss", plate ? 0.6f : 0.35f); mm.SetFloat("_GlossSize", plate ? 72f : 48f); mm.SetFloat("_RimStrength", plate ? 0.3f : 0.15f);
+                mm.SetColor("_BaseColor", walnut ? new Color(1.22f, 1.06f, 0.88f) : new Color(0.52f, 0.34f, 0.22f));
+                mm.SetFloat("_Gloss", 0.32f); mm.SetFloat("_GlossSize", 44f); mm.SetFloat("_RimStrength", 0.24f);
             });
             var carve = Mat("M_FrameCarving", "WarTable/MiniLit", mm =>
             {
-                var t = trim ? trim : Tex("carved_trim", false);
+                var t = trim ? trim : Tex("rivet_trim", false);
                 mm.SetTexture("_BaseMap", t);
-                mm.SetColor("_BaseColor", trim ? new Color(1.2f, 1.18f, 1.15f) : t ? new Color(1.15f, 1.12f, 1.12f) : new Color(0.32f, 0.2f, 0.13f));
-                mm.SetFloat("_Gloss", trim ? 0.55f : 0.3f); mm.SetFloat("_GlossSize", trim ? 64f : 40f);
+                mm.SetColor("_BaseColor", trim ? new Color(1.25f, 1.12f, 0.90f) : new Color(0.56f, 0.38f, 0.24f));
+                mm.SetFloat("_Gloss", 0.36f); mm.SetFloat("_GlossSize", 52f);
             });
             return (wood, carve);
         }
@@ -387,17 +386,17 @@ namespace WarTable.EditorTools
             // 放在场景顶层，不挂沙盘（封面阶段沙盘藏起来时兵符也要有光），TrayRig 摆沙盘时跟着沙盘转
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.25f;
-            sun.color = new Color(1f, 0.96f, 0.9f);
+            sun.intensity = 1.38f;
+            sun.color = new Color(1f, 0.95f, 0.84f);
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.8f;
+            sun.shadowStrength = 0.62f;
             sun.shadowBias = 0.02f; sun.shadowNormalBias = 0.2f;
-            // 光从玩家身后左上方照过来：朝向玩家的棋子正面是亮的
+            // 光从玩家身后左上方照过来：朝向玩家的棋子正面亮堂，阴影通透
             sun.transform.rotation = Quaternion.LookRotation(new Vector3(-0.45f, -0.78f, -0.55f));
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.62f, 0.66f, 0.72f);
-            RenderSettings.ambientEquatorColor = new Color(0.55f, 0.52f, 0.48f);
-            RenderSettings.ambientGroundColor = new Color(0.32f, 0.27f, 0.22f);
+            RenderSettings.ambientSkyColor = new Color(0.68f, 0.78f, 0.92f);
+            RenderSettings.ambientEquatorColor = new Color(0.64f, 0.61f, 0.56f);
+            RenderSettings.ambientGroundColor = new Color(0.38f, 0.34f, 0.30f);
         }
     }
 }

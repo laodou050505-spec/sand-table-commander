@@ -24,8 +24,11 @@ namespace WarTable.Game
         HoverMount hover;
         Quaternion spineLean = Quaternion.identity;
 
-        // 骨骼插槽特效驱动状态：受击闪白 + 自定义 HeroVfxConfig 归一化帧追踪
+        // 骨骼插槽特效驱动状态：受击闪白 + 局部 HitStop 顿帧 + Q 弹挤压拉伸 + HeroVfxConfig 归一化帧追踪
         float hitFlash;
+        float hitStopTimer;
+        float squashTimer, squashAmp;
+        readonly Vector3 restFigureScale;
         string prevVfxClip;
         float prevVfxT;
         static readonly int FlashId = Shader.PropertyToID("_Flash");
@@ -43,6 +46,19 @@ namespace WarTable.Game
 
         /// <summary>触发受击瞬间闪白（配合 Socket_Chest 受击爆发增强打击感）。</summary>
         public void TriggerHitFlash(float intensity = 0.85f) => hitFlash = Mathf.Max(hitFlash, intensity);
+
+        /// <summary>触发完整欧美卡通五感打击反馈：暖金闪白 + 局部 HitStop 顿帧 + Squash&amp;Stretch 弹性压扁。</summary>
+        public void TriggerHitImpact(bool heavy, bool killed)
+        {
+            hitFlash = Mathf.Max(hitFlash, killed ? 1f : heavy ? 0.92f : 0.75f);
+            float freeze = killed ? 0.065f : heavy ? 0.045f : 0.022f;
+            hitStopTimer = Mathf.Max(hitStopTimer, freeze);
+            squashTimer = 0.22f;
+            squashAmp = Mathf.Max(squashAmp, killed ? 0.30f : heavy ? 0.22f : 0.14f);
+        }
+
+        /// <summary>命中高光瞬间让攻方棋子也局部顿帧 2~4 帧，制造“砍到实处”的阻力停顿感。</summary>
+        public void TriggerAttackFreeze(float sec) => hitStopTimer = Mathf.Max(hitStopTimer, sec);
 
         void ShowRout(bool on)
         {
@@ -125,6 +141,7 @@ namespace WarTable.Game
             Root.name = $"{a.Troop.Id}_{a.Id}";
             rig = Root.GetComponent<FigureRig>();
             figure = rig.figure;
+            restFigureScale = figure.localScale;
             rider = rig.rider.transform;
             riderRest = rider.localPosition;
             deathClip = a.Id % 2 == 0 ? "Death" : "DeathBack";
@@ -297,7 +314,29 @@ namespace WarTable.Game
             hip += (hipTarget - hip) * (1 - Mathf.Exp(-dt * 12));
             if (Mathf.Abs(hip) < 1e-3f && hipTarget == 0) hip = 0;
 
-            rig.rider.Tick(dt);
+            // 局部 HitStop 顿帧：仅冻住该棋子骨骼动画 2~4 帧，绝不影响全局 VR 帧率与视角流畅度
+            if (hitStopTimer > 0f) hitStopTimer = Mathf.Max(0f, hitStopTimer - dt);
+            else rig.rider.Tick(dt);
+
+            // 欧美卡通手办弹性变形（受击 Squash 压扁回弹 + 挥砍出手拉伸）
+            if (figure)
+            {
+                Vector3 sc = restFigureScale;
+                if (squashTimer > 0f)
+                {
+                    squashTimer = Mathf.Max(0f, squashTimer - dt);
+                    float u = 1f - squashTimer / 0.22f;
+                    float wave = Mathf.Sin(u * Mathf.PI * 1.35f) * Mathf.Exp(-u * 3.2f) * squashAmp;
+                    sc = Vector3.Scale(restFigureScale, new Vector3(1f + wave * 0.9f, 1f - wave * 1.15f, 1f + wave * 0.9f));
+                    if (squashTimer <= 0f) squashAmp = 0f;
+                }
+                else if (a.Alive && act.Kind == "attack" && act.Released && act.T < 0.26)
+                {
+                    float atkW = Mathf.Sin((float)act.T / 0.26f * Mathf.PI) * 0.08f;
+                    sc = Vector3.Scale(restFigureScale, new Vector3(1f - atkW * 0.5f, 1f + atkW, 1f - atkW * 0.5f));
+                }
+                figure.localScale = sc;
+            }
             if (act.Kind == "dead") deathShown += dt;
             if (act.Kind == "dead" && act.T > 3 && deathShown > 0.4f) frozen = true;
 

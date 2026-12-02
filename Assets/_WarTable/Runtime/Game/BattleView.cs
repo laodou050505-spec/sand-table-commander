@@ -164,11 +164,14 @@ namespace WarTable.Game
                         SocketVfxSystem.Instance.PlayMuzzleFlash(sfv.Rig, sfv.Agent.Team, boardK);
                     else if (e is HitEvent he && views.TryGetValue(he.Target, out var tfv))
                     {
-                        tfv.TriggerHitFlash(he.Killed ? 1f : 0.72f);
+                        bool heavy = he.Damage > 15;
+                        tfv.TriggerHitImpact(heavy, he.Killed);
+                        if ((heavy || he.Killed) && views.TryGetValue(he.Attacker, out var afv))
+                            afv.TriggerAttackFreeze(he.Killed ? 0.055f : 0.032f);
                         if (SocketVfxSystem.Instance)
                         {
                             var atk = battle.Get(he.Attacker);
-                            SocketVfxSystem.Instance.PlayChestHit(tfv.Rig, atk != null ? atk.Team : 1 - tfv.Agent.Team, boardK);
+                            SocketVfxSystem.Instance.PlayChestHit(tfv.Rig, atk != null ? atk.Team : 1 - tfv.Agent.Team, boardK * (he.Killed ? 1.35f : 1f));
                         }
                     }
                 }

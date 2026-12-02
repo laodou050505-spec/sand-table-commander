@@ -16,11 +16,25 @@ namespace WarTable.Game
         ParticleSystem ps;
         readonly Dictionary<int, Agent> byId = new();
         Battle idsFor;
-        static readonly Color Spark = new(1f, 0.93f, 0.75f), Clash = new(0.85f, 0.87f, 0.9f),
-            FoeDown = new(1f, 0.86f, 0.45f), OursDown = new(0.45f, 0.55f, 0.75f),   // 我军倒下用冷蓝灰烟尘（不用红色，不像血）
-            Rout = new(0.96f, 0.95f, 0.9f), Gold = new(1f, 0.8f, 0.36f);   // 11-08 用户：溃逃要有信号——骨白色（“白旗”的意思），敌我都一样
+        static readonly Color Spark = new(1f, 0.90f, 0.45f), Clash = new(0.88f, 0.94f, 1f),
+            FoeDown = new(1f, 0.56f, 0.18f), OursDown = new(0.28f, 0.68f, 1f),
+            Rout = new(0.96f, 0.95f, 0.9f), Gold = new(1f, 0.84f, 0.25f),
+            ScorchTint = new(0.14f, 0.10f, 0.08f, 0.62f);
         const float TrailEvery = 0.3f;
         float trailT;
+
+        // ── 限时地面焦痕 / 能量印记贴花池（最多 16 个，Zero-GC，3.2 秒渐隐回收）
+        const int DecalCount = 16;
+        const float DecalLife = 3.2f;
+        readonly MeshRenderer[] decals = new MeshRenderer[DecalCount];
+        readonly float[] decalT = new float[DecalCount];
+        readonly Color[] decalCol = new Color[DecalCount];
+        readonly float[] decalScale = new float[DecalCount];
+        int decalNext;
+        Mesh decalQuad;
+        Material decalMat;
+        MaterialPropertyBlock decalMpb;
+        Texture2D decalTex;
 
         void Build()
         {
@@ -77,6 +91,87 @@ namespace WarTable.Game
             rings[i].gameObject.SetActive(true);
         }
 
+        void BuildDecalResources()
+        {
+            if (decalQuad) return;
+            decalQuad = new Mesh { name = "HitFxDecalQuad" };
+            decalQuad.vertices = new[]
+            {
+                new Vector3(-0.5f, 0f, -0.5f), new Vector3(0.5f, 0f, -0.5f),
+                new Vector3(0.5f, 0f, 0.5f), new Vector3(-0.5f, 0f, 0.5f)
+            };
+            decalQuad.uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
+            decalQuad.colors = new[] { Color.white, Color.white, Color.white, Color.white };
+            decalQuad.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+            decalQuad.RecalculateNormals();
+
+            decalTex = new Texture2D(64, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            for (int y = 0; y < 64; y++)
+            {
+                for (int x = 0; x < 64; x++)
+                {
+                    float nx = (x - 31.5f) / 31.5f, ny = (y - 31.5f) / 31.5f;
+                    float r = Mathf.Sqrt(nx * nx + ny * ny);
+                    float ang = Mathf.Atan2(ny, nx);
+                    float rays = 0.84f + 0.16f * Mathf.Sin(ang * 9f);
+                    float core = Mathf.Clamp01(1f - r / rays);
+                    float ring = Mathf.Exp(-Mathf.Pow((r - 0.62f) * 6.5f, 2f)) * 0.45f;
+                    float a = Mathf.Clamp01(core * core * 0.85f + ring);
+                    decalTex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            }
+            decalTex.Apply();
+
+            var sh = Shader.Find("WarTable/SoftParticle");
+            decalMat = new Material(sh ? sh : mat.shader) { name = "M_HitFxDecal" };
+            if (decalMat.HasProperty("_MainTex")) decalMat.SetTexture("_MainTex", decalTex);
+            if (decalMat.HasProperty("_SrcBlend")) decalMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            if (decalMat.HasProperty("_DstBlend")) decalMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            decalMpb = new MaterialPropertyBlock();
+        }
+
+        /// <summary>生成限时地面焦痕/魔力光斑贴花（不占粒子上限、自动淡出回收）。</summary>
+        public void ScorchDecal(Vector3 groundPos, Color col, float radius, float k)
+        {
+            BuildDecalResources();
+            int i = decalNext; decalNext = (decalNext + 1) % DecalCount;
+            if (!decals[i])
+            {
+                var go = new GameObject("ScorchDecal" + i);
+                go.transform.SetParent(transform, false);
+                go.AddComponent<MeshFilter>().sharedMesh = decalQuad;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = decalMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                decals[i] = mr;
+            }
+            var mrObj = decals[i];
+            mrObj.transform.position = groundPos + Vector3.up * 0.0028f;
+            mrObj.transform.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+            float sz = radius * 2f * k;
+            mrObj.transform.localScale = new Vector3(sz, 1f, sz);
+            decalT[i] = Time.time;
+            decalCol[i] = col;
+            decalScale[i] = sz;
+            mrObj.gameObject.SetActive(true);
+            ApplyDecalFade(i, 0f);
+        }
+
+        void ApplyDecalFade(int i, float u)
+        {
+            var mr = decals[i]; if (!mr) return;
+            float fade = Mathf.Clamp01(1f - u * u);
+            var c = decalCol[i]; c.a *= fade;
+            // 用局部透明渐隐与轻微收缩兼顾顶点色 Shader 的渐隐效果
+            float pop = u < 0.1f ? Mathf.Lerp(0.45f, 1f, u / 0.1f) : Mathf.Lerp(1f, 0.85f, u);
+            mr.transform.localScale = new Vector3(decalScale[i] * pop, 1f, decalScale[i] * pop);
+            decalMpb.Clear();
+            decalMpb.SetColor("_Color", c);
+            decalMpb.SetColor("_BaseColor", c);
+            mr.SetPropertyBlock(decalMpb);
+        }
+
         void Update()
         {
             for (int i = 0; i < RingCount; i++)
@@ -85,6 +180,13 @@ namespace WarTable.Game
                 float u = (Time.time - ringT[i]) / RingLife;
                 if (u >= 1f) { l.gameObject.SetActive(false); continue; }
                 ApplyRing(i, u);
+            }
+            for (int i = 0; i < DecalCount; i++)
+            {
+                var d = decals[i]; if (!d || !d.gameObject.activeSelf) continue;
+                float u = (Time.time - decalT[i]) / DecalLife;
+                if (u >= 1f) { d.gameObject.SetActive(false); continue; }
+                ApplyDecalFade(i, u);
             }
         }
 
@@ -154,23 +256,32 @@ namespace WarTable.Game
                         {
                             bool foe = byId.TryGetValue(h.Target, out var t) && t.Team == 1;
                             var c = foe ? FoeDown : OursDown;
-                            // 11-08 用户：头显里看不到特效 → 放大到 1 米外也看得清：地上扩一圈光环 + 大亮斑 + 一团粒子
-                            Ring(toWorld(h.X, h.Y - 1.3, h.Z), c, k);
-                            Flash(at, c, 0.1f, 0.3f, k);
-                            Burst(at, c, 30, 0.4f, 0.02f, 0.8f, k);
-                            Burst(at, Spark, 12, 0.5f, 0.012f, 0.45f, k);
+                            var gPos = toWorld(h.X, h.Y - 1.3, h.Z);
+                            // 欧美卡通明快打击波：双圈冲击波 + 限时焦痕贴花 + 高饱和火星粒子
+                            Ring(gPos, c, k * 1.15f);
+                            ScorchDecal(gPos, new Color(c.r * 0.45f, c.g * 0.45f, c.b * 0.45f, 0.52f), 0.038f, k);
+                            Flash(at, c, 0.11f, 0.3f, k);
+                            Burst(at, c, 32, 0.45f, 0.022f, 0.78f, k);
+                            Burst(at, Spark, 14, 0.55f, 0.014f, 0.45f, k);
                         }
-                        else { Flash(at, Spark, 0.032f, 0.14f, k); Burst(at, Spark, h.Damage > 15 ? 10 : 7, 0.34f, 0.013f, 0.4f, k); }
+                        else
+                        {
+                            bool heavy = h.Damage > 15;
+                            Flash(at, Spark, heavy ? 0.048f : 0.035f, 0.15f, k);
+                            Burst(at, Spark, heavy ? 14 : 8, heavy ? 0.42f : 0.34f, 0.015f, 0.4f, k);
+                            if (heavy) ScorchDecal(toWorld(h.X, h.Y - 1.3, h.Z), ScorchTint, 0.032f, k);
+                        }
                         break;
                     }
-                    case BlockEvent bl: Burst(toWorld(bl.X, bl.Y, bl.Z), Clash, 6, 0.26f, 0.01f, 0.3f, k); break;
+                    case BlockEvent bl: Burst(toWorld(bl.X, bl.Y, bl.Z), Clash, 8, 0.3f, 0.012f, 0.32f, k); break;
                     case CommanderEvent ce when b.Commander[ce.Team].HasValue && byId.TryGetValue(b.Commander[ce.Team].Value, out var cm):
                     {
-                        // 11-10：主将阵亡——头顶的“帅”字牌碎成一团金光，地上连扩三圈（全军都会动摇，要让玩家一眼看到）
+                        // 主将重创/阵亡：三重金色光环 + 地面焦痕裂纹贴花 + 冲击火星
                         var at = toWorld(cm.X, cm.Y + 2.5, cm.Z);
-                        Flash(at, Gold, 0.14f, 0.5f, k);
-                        Burst(at, Gold, 40, 0.55f, 0.02f, 1.0f, k);
-                        for (int r = 0; r < 3; r++) Ring(toWorld(cm.X, cm.Y - 1.3 + r * 0.01, cm.Z), Gold, k * (1f + r * 0.5f));
+                        Flash(at, Gold, 0.16f, 0.52f, k);
+                        Burst(at, Gold, 44, 0.6f, 0.022f, 1.0f, k);
+                        ScorchDecal(toWorld(cm.X, cm.Y - 1.3, cm.Z), ScorchTint, 0.068f, k);
+                        for (int r = 0; r < 3; r++) Ring(toWorld(cm.X, cm.Y - 1.3 + r * 0.01, cm.Z), Gold, k * (1.1f + r * 0.55f));
                         break;
                     }
                     case RoutEvent re when byId.TryGetValue(re.AgentId, out var ra):

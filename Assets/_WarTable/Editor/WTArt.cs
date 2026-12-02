@@ -237,11 +237,21 @@ namespace WarTable.EditorTools
             go.transform.SetParent(parent, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
-            var topMat = BoardBuilder.Mat("M_BaseTop", "WarTable/MiniLit", m => { m.SetTexture("_BaseMap", BoardBuilder.Tex("grass_turf") ?? BoardBuilder.Tex("grass_flock")); m.SetColor("_BaseColor", new Color(0.72f, 0.74f, 0.6f)); m.SetFloat("_Gloss", 0.02f); });
+            var topMat = BoardBuilder.Mat("M_BaseTop", "WarTable/MiniLit", m =>
+            {
+                m.SetTexture("_BaseMap", BoardBuilder.Tex("grass_turf") ?? BoardBuilder.Tex("grass_flock"));
+                m.SetColor("_BaseColor", new Color(0.68f, 0.78f, 0.50f));
+                m.SetFloat("_Gloss", 0.03f);
+                m.SetFloat("_RimStrength", 0.08f);
+            });
             var rim = BoardBuilder.Mat(team == 0 ? "M_BaseRimBlue" : "M_BaseRimRed", "WarTable/MiniLit", m =>
             {
-                m.SetColor("_BaseColor", team == 0 ? new Color(0.13f, 0.3f, 0.72f) : new Color(0.66f, 0.12f, 0.1f));
-                m.SetFloat("_Gloss", 0.35f); m.SetFloat("_GlossSize", 40f);
+                m.SetColor("_BaseColor", team == 0 ? new Color(0.11f, 0.25f, 0.56f) : new Color(0.58f, 0.14f, 0.12f));
+                m.SetColor("_RimColor", team == 0 ? new Color(0.98f, 0.85f, 0.42f) : new Color(1.0f, 0.66f, 0.30f));
+                m.SetFloat("_Gloss", 0.48f);
+                m.SetFloat("_GlossSize", 58f);
+                m.SetFloat("_RimPower", 2.6f);
+                m.SetFloat("_RimStrength", 0.44f);
             });
             mr.sharedMaterials = new[] { topMat, rim };
             return mr;
