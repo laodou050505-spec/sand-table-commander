@@ -285,6 +285,23 @@ namespace WarTable.Sim
         public double SinceHit;
         public double Radius;
 
+        // ── MOBA 策略沙盘运行时状态 ──────────────────────────────────
+        /// <summary>当前是否身处伏击草丛。</summary>
+        public bool InBush;
+        /// <summary>是否处于草丛隐身状态（敌方非近距真视区不可索敌）。</summary>
+        public bool Stealthed;
+        /// <summary>最近一次主动攻击/受击时间（用于草丛脱战后重隐）。</summary>
+        public double LastCombatTime = -10.0;
+        /// <summary>铁壁神符临时吸收护盾值及过期时间。</summary>
+        public double ShieldBonusHp;
+        public double ShieldBonusUntil = -1.0;
+        /// <summary>疾风神符加速过期时间。</summary>
+        public double HasteUntil = -1.0;
+        /// <summary>MOBA 分路归属：-1=西路，0=中央野区/游走，+1=东路。</summary>
+        public int MobaLane;
+        /// <summary>草丛潜行后的破隐伏击一击窗口截止时间（离草/蓄力瞬间仍在 1.8s 内则第一击触发 1.6x 暴击）。</summary>
+        public double AmbushReadyUntil = -1.0;
+
         // ── AI.cs 使用的静态转发方法（委托给 AgentOps）────────────────
         // AI.cs 后台代理写成了 Agent.Mounted(f) 形式；在此提供转发以避免修改 AI.cs。
         public static bool Mounted(Agent a)        => AgentOps.Mounted(a);

@@ -31,6 +31,8 @@ namespace WarTable.Game
         public MeshCollider terrainCollider;
         /// <summary>攻城大城门视图控制组件（为空时 Build 自动在沙盘下查找）。</summary>
         public SiegeGateView gateView;
+        /// <summary>MOBA 策略沙盘视图（为空时 Build 自动在沙盘下查找）。</summary>
+        public MobaArenaView mobaView;
 
         Battle battle;
         Transform armies, missiles;
@@ -103,6 +105,8 @@ namespace WarTable.Game
             board = boardRoot;
             if (!gateView && boardRoot) gateView = boardRoot.GetComponentInChildren<SiegeGateView>(true);
             if (gateView) gateView.ResetGate();
+            if (!mobaView && boardRoot) mobaView = boardRoot.GetComponentInChildren<MobaArenaView>(true);
+            if (mobaView) mobaView.ResetArena();
             byTroop.Clear();
             foreach (var p in prefabs) byTroop[p.troop] = p.prefab;
             var eraSet = Settings.Era == 1 ? prefabsGothic : Settings.Era == 2 ? prefabsModern : Settings.Era == 3 ? prefabsFuture : Settings.Era == 4 ? prefabsSpace : null;
@@ -171,6 +175,12 @@ namespace WarTable.Game
                         if (gateView) gateView.OnGateHit(ghe.Hp, ghe.MaxHp, ghe.Broken, new Vector3(-(float)ghe.X, (float)ghe.Y, (float)ghe.Z) * BoardMap.Yard);
                         if (views.TryGetValue(ghe.Attacker, out var gafv)) gafv.TriggerAttackFreeze(ghe.Broken ? 0.075f : 0.036f);
                     }
+                    else if (e is AmbushEvent abe && views.TryGetValue(abe.TargetId, out var abTgt))
+                    {
+                        abTgt.TriggerHitImpact(true, false);
+                        if (SocketVfxSystem.Instance)
+                            SocketVfxSystem.Instance.PlayChestHit(abTgt.Rig, 1 - abTgt.Agent.Team, boardK * 1.45f);
+                    }
                     else if (e is HitEvent he && views.TryGetValue(he.Target, out var tfv))
                     {
                         bool heavy = he.Damage > 15;
@@ -185,6 +195,7 @@ namespace WarTable.Game
                     }
                 }
             if (battle.Winner.HasValue) FigureView.Victor = battle.Winner;
+            if (mobaView && battle.Moba != null) mobaView.SyncFromSim(battle.Moba, events, dt);
             foreach (var v in views.Values) v.Update(dt);
             SyncMissiles();
         }

@@ -33,6 +33,8 @@ namespace WarTable.Sim
         public string Kind = "";
         public string Weapon = "";
         public bool Taken;
+        /// <summary>是否在草丛破隐伏击状态下射出（命中时触发 AmbushEvent）。</summary>
+        public bool Ambushed;
     }
 
     // ── BattleEvent 判别联合 ────────────────────────────────────────
@@ -67,5 +69,41 @@ namespace WarTable.Sim
         public double Damage, Hp, MaxHp;
         public bool Broken;
         public double X, Y, Z;
+    }
+    /// <summary>MOBA 防御塔/水晶发射能量炮事件。</summary>
+    public sealed class TowerShotEvent : BattleEvent
+    {
+        public string StructureId = "";
+        public int Team, TargetId;
+        public double Damage;
+        public double FromX, FromY, FromZ, ToX, ToY, ToZ;
+    }
+    /// <summary>MOBA 防御塔/水晶受击与摧毁事件。</summary>
+    public sealed class StructureHitEvent : BattleEvent
+    {
+        public string StructureId = "";
+        public int Team, AttackerId;
+        public double Damage, Hp, MaxHp;
+        public bool Destroyed, IsCrystal;
+        public double X, Y, Z;
+    }
+    /// <summary>中央战魂圣泉祭坛占领易主事件。</summary>
+    public sealed class AltarCaptureEvent : BattleEvent
+    {
+        public int Team; // 0=蓝占, 1=红占
+        public double X, Z;
+    }
+    /// <summary>河道神符拾取事件。</summary>
+    public sealed class RunePickupEvent : BattleEvent
+    {
+        public string RuneId = "";
+        public int Team, PickerId;
+        public double X, Z;
+    }
+    /// <summary>草丛破隐伏击暴击事件。</summary>
+    public sealed class AmbushEvent : BattleEvent
+    {
+        public int AttackerId, TargetId;
+        public double Damage, X, Y, Z;
     }
 }

@@ -37,27 +37,29 @@ namespace WarTable
             public Block(string troop, int count, float x, float z) { this.troop = troop; this.count = count; this.x = x; this.z = z; }
         }
 
-        /// <summary>开局布阵（码，原型坐标）：与攻城沙盘地形、城门、云梯、两翼缺口及城头单排守军同步。</summary>
+        /// <summary>MOBA 双路推塔 + 中央大野区对称开局布阵（码，模拟原型坐标：西路 +X、东路 −X、中央野区 0）。</summary>
         public static readonly Block[] Opening =
         {
-            new("kd_hammer",     3,   0.0f,  1.5f),
-            new("kd_guard",      5,   0.0f,  6.5f),
-            new("kd_footman",    5,  -9.5f,  3.5f),
-            new("kd_swordsman",  3,   9.5f,  3.5f),
-            new("kd_spearman",   6, -18.5f,  5.5f),
-            new("kd_halberdier", 5,  18.5f,  5.5f),
-            new("kd_archer",     4,  -6.5f, 14.0f),
-            new("kd_crossbow",   3,   6.5f, 14.0f),
-            new("kd_knight",     7, -31.5f,  8.5f),
-            new("cl_hunter",     6, -15.8f,-10.5f),
-            new("cl_skirmisher", 6,  15.8f,-10.5f),
-            new("cl_guardian",   5,   0.0f,-17.5f),
-            new("cl_warrior",    5, -20.5f,-17.8f),
-            new("cl_pikeman",    5,  20.5f,-17.8f),
-            new("cl_berserker",  3,  -6.5f,-24.0f),
-            new("cl_crusher",    3,   6.5f,-24.0f),
-            new("cl_wolfrider",  5, -32.0f,-20.0f),
-            new("cl_wolfarcher", 4,  32.0f,-20.0f),
+            // 蓝方（Team 0, 南侧 +Z）
+            new("kd_guard",      5,  28.5f, 22.0f),
+            new("kd_hammer",     3,  31.5f, 25.5f),
+            new("kd_archer",     4,  26.5f, 26.8f),
+            new("kd_swordsman",  3,  12.0f, 21.5f),
+            new("kd_halberdier", 5,   0.0f, 22.0f),
+            new("kd_knight",     7, -10.5f, 21.0f),
+            new("kd_spearman",   6, -29.5f, 22.2f),
+            new("kd_footman",    5, -27.0f, 25.2f),
+            new("kd_crossbow",   3, -32.0f, 26.8f),
+            // 红方（Team 1, 北侧 −Z，180° 中心对称）
+            new("cl_guardian",   5, -29.5f,-22.2f),
+            new("cl_crusher",    3, -32.0f,-25.5f),
+            new("cl_hunter",     6, -26.5f,-26.8f),
+            new("cl_berserker",  3, -12.0f,-21.5f),
+            new("cl_warrior",    5,   0.0f,-22.0f),
+            new("cl_wolfrider",  5,  10.5f,-21.0f),
+            new("cl_wolfarcher", 4,  -7.5f,-25.0f),
+            new("cl_pikeman",    5,  29.5f,-22.2f),
+            new("cl_skirmisher", 6,  27.5f,-25.8f),
         };
 
         /// <summary>
@@ -71,8 +73,7 @@ namespace WarTable
         {
             var d = Get(b.troop);
             float gap = d.mounted ? 3.6f : Spacing, rowGap = d.mounted ? 4.5f : 2.1f;
-            bool onWall = BoardMap.SiegeEnabled && d.team == 1 && !d.mounted && Mathf.Abs(b.z - BoardMap.WallZ) < 1.0f;
-            int perRow = onWall ? b.count : Mathf.Max(4, Mathf.Min(b.count, Mathf.CeilToInt(Mathf.Sqrt(b.count * 4))));
+            int perRow = Mathf.Max(4, Mathf.Min(b.count, Mathf.CeilToInt(Mathf.Sqrt(b.count * 4))));
             perRow = Mathf.Min(perRow, b.count);
             float back = d.team == 0 ? 1f : -1f;    // 我军面朝 −z，后排在 +z
             var o = new Vector2[b.count];

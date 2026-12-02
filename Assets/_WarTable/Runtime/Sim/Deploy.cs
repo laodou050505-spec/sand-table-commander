@@ -169,6 +169,12 @@ namespace WarTable.Sim
             Terrain t, int team)
         {
             double h = t.Half - 4;
+            if (t is BoardTerrain bt && bt.Moba != null)
+            {
+                return team == 0
+                    ? (-h, h, 6.0, h)
+                    : (-h, h, -h, -6.0);
+            }
             if (t.Wall != null)
             {
                 var w = t.Wall;
@@ -288,6 +294,50 @@ namespace WarTable.Sim
                 double DepthOf(List<BlockPlan> list)
                     => list.Count == 0 ? 0.0
                         : Math.Max(0.0, list.Max(b => { var e = BlockExtent(b); return e.F1 - e.F0; }));
+
+                // ── MOBA 双路推塔 + 中央大野区对称布阵 ──────────────────────
+                if (t is BoardTerrain btMoba && btMoba.Moba != null)
+                {
+                    void PlaceMoba(string id, double sx, double sz, int lane, string? arr = null, int files = 0)
+                    {
+                        if (!counts.TryGetValue(id, out var n) || n <= 0) return;
+                        var b0 = Mk(id, n);
+                        b0.X = sx; b0.Z = sz; b0.Arrangement = arr;
+                        if (files > 0) b0.Files = files;
+                        blocks.Add(b0);
+                    }
+                    if (team == 0)
+                    {
+                        PlaceMoba("kd_guard",      29.5, 22.2, -1, "shieldwall");
+                        PlaceMoba("kd_hammer",     32.0, 25.5, -1, "line");
+                        PlaceMoba("kd_archer",     26.5, 26.8, -1, "loose");
+                        PlaceMoba("kd_swordsman",  12.0, 21.5,  0, "line");
+                        PlaceMoba("kd_halberdier",  0.0, 22.0,  0, "line");
+                        PlaceMoba("kd_knight",    -10.5, 21.0,  0, "line", files: 3);
+                        PlaceMoba("kd_spearman",  -29.5, 22.2,  1, "line");
+                        PlaceMoba("kd_footman",   -27.0, 25.2,  1, "line");
+                        PlaceMoba("kd_crossbow",  -32.0, 26.8,  1, "loose");
+                        var placed0 = new HashSet<string> { "kd_guard","kd_hammer","kd_archer","kd_swordsman","kd_halberdier","kd_knight","kd_spearman","kd_footman","kd_crossbow" };
+                        var extra0 = seen.Where(id => !placed0.Contains(id)).Select(id => Mk(id, counts[id])).ToList();
+                        if (extra0.Count > 0) { Row(extra0, 30.0, 3.5); blocks.AddRange(extra0); }
+                    }
+                    else
+                    {
+                        PlaceMoba("cl_guardian",  -29.5,-22.2,  1, "shieldwall");
+                        PlaceMoba("cl_crusher",   -32.0,-25.5,  1, "line");
+                        PlaceMoba("cl_hunter",    -26.5,-26.8,  1, "loose");
+                        PlaceMoba("cl_berserker", -12.0,-21.5,  0, "line");
+                        PlaceMoba("cl_warrior",     0.0,-22.0,  0, "line");
+                        PlaceMoba("cl_wolfrider",  10.5,-21.0,  0, "line", files: 3);
+                        PlaceMoba("cl_wolfarcher", -7.5,-25.0,  0, "loose");
+                        PlaceMoba("cl_pikeman",    29.5,-22.2, -1, "line");
+                        PlaceMoba("cl_skirmisher", 27.5,-25.8, -1, "loose");
+                        var placed1 = new HashSet<string> { "cl_guardian","cl_crusher","cl_hunter","cl_berserker","cl_warrior","cl_wolfrider","cl_wolfarcher","cl_pikeman","cl_skirmisher" };
+                        var extra1 = seen.Where(id => !placed1.Contains(id)).Select(id => Mk(id, counts[id])).ToList();
+                        if (extra1.Count > 0) { Row(extra1, -30.0, 3.5); blocks.AddRange(extra1); }
+                    }
+                    continue;
+                }
 
                 // ── 攻城 vs 野战阵型 ─────────────────────────────────────────
                 if (t.Wall != null)
@@ -518,13 +568,33 @@ namespace WarTable.Sim
         private static void Teleport(Battle b, Agent a, double x, double z, double yaw)
         {
             double h = b.Terrain.Half;
-            a.X = Math.Max(-h, Math.Min(h, x));
-            a.Z = Math.Max(-h, Math.Min(h, z));
+            bool m = AgentOps.Mounted(a);
+            x = Math.Max(-h, Math.Min(h, x));
+            z = Math.Max(-h, Math.Min(h, z));
+            if (!b.Terrain.Passable(x, z, 0, m, false))
+            {
+                for (double rad = 1.0; rad <= 7.0; rad += 1.0)
+                {
+                    bool fixedPos = false;
+                    for (int k = 0; k < 12; k++)
+                    {
+                        double ang = k * (Math.PI * 2.0 / 12.0);
+                        double tx = Math.Max(-h, Math.Min(h, x + Math.Cos(ang) * rad));
+                        double tz = Math.Max(-h, Math.Min(h, z + Math.Sin(ang) * rad));
+                        if (b.Terrain.Passable(tx, tz, 0, m, false))
+                        { x = tx; z = tz; fixedPos = true; break; }
+                    }
+                    if (fixedPos) break;
+                }
+            }
+            a.X = x;
+            a.Z = z;
+            a.MobaLane = a.X > 16.0 ? -1 : a.X < -16.0 ? 1 : 0;
             var sw = b.Terrain.Wall;
             double hl = sw != null && sw.HalfLength > 0 ? sw.HalfLength : h;
-            bool onWall = sw != null && b.Siege && a.Team == 1 && !AgentOps.Mounted(a)
+            bool onWall = sw != null && b.Siege && a.Team == 1 && !m
                 && Math.Abs(a.X) <= hl && Math.Abs(a.Z - sw.Z) <= sw.Thick * 0.5 + 0.8;
-            a.Y = onWall ? sw!.TopY : b.Terrain.HeightAt(a.X, a.Z, b.Terrain.HillHeight(a.X, a.Z), AgentOps.Mounted(a));
+            a.Y = onWall ? sw!.TopY : b.Terrain.HeightAt(a.X, a.Z, b.Terrain.HillHeight(a.X, a.Z), m);
             a.Yaw = yaw;
             a.Vx = a.Vz = 0.0;
             a.Input.Face = yaw;

@@ -79,6 +79,7 @@ namespace WarTable.EditorTools
             col.sharedMesh = terrain.GetComponent<MeshFilter>().sharedMesh;
             view.terrainCollider = col;
             view.gateView = board.GetComponentInChildren<SiegeGateView>(true);
+            view.mobaView = board.GetComponentInChildren<MobaArenaView>(true);
             // 11-11：时代的场景差异（哥特 = 焦灰荒原、布景压暗偏冷）
             {
                 var el = terrain.GetComponent<EraLook>() ?? terrain.AddComponent<EraLook>();
@@ -128,12 +129,16 @@ namespace WarTable.EditorTools
                 el.waterfalls = wfNode ? wfNode.GetComponentsInChildren<MeshRenderer>(true).Cast<Renderer>().ToArray() : new Renderer[0];
                 el.skyDome = skyNode ? skyNode.GetComponent<Renderer>() : null;
                 el.clouds = cloudsNode ? cloudsNode.GetComponentsInChildren<Renderer>(true) : new Renderer[0];
+                var mobaNode = board.Find(MobaArenaBuilder.Root);
                 var siegeNode = board.Find(SiegeWallBuilder.Root);
-                el.siegeWalls = siegeNode
-                    ? siegeNode.GetComponentsInChildren<MeshRenderer>(true)
-                        .Where(r => r.sharedMaterial && r.sharedMaterial.shader.name == "WarTable/MiniLit")
-                        .Cast<Renderer>().ToArray()
-                    : new Renderer[0];
+                var wallRenderers = new System.Collections.Generic.List<Renderer>();
+                if (mobaNode)
+                    wallRenderers.AddRange(mobaNode.GetComponentsInChildren<MeshRenderer>(true)
+                        .Where(r => r.sharedMaterial && r.sharedMaterial.shader.name == "WarTable/MiniLit"));
+                if (siegeNode)
+                    wallRenderers.AddRange(siegeNode.GetComponentsInChildren<MeshRenderer>(true)
+                        .Where(r => r.sharedMaterial && r.sharedMaterial.shader.name == "WarTable/MiniLit"));
+                el.siegeWalls = wallRenderers.ToArray();
             }
 
             // 座位上的预览相机（编辑器试玩；头显里由 XR 相机代替）

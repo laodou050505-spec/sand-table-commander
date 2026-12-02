@@ -66,7 +66,19 @@ namespace WarTable.EditorTools
                     }
                 }
 
-            // 点亮攻城大门两侧石雕烽火盆（SiegeFortress/GateBrazier_L & R）
+            // 点亮 MOBA 水晶高台或城防两侧石雕烽火盆
+            var moba = board.Find(MobaArenaBuilder.Root);
+            if (moba)
+            {
+                foreach (var t in moba.GetComponentsInChildren<Transform>(true))
+                {
+                    if (!t.name.StartsWith("MobaBrazier")) continue;
+                    var p = board.InverseTransformPoint(t.TransformPoint(new Vector3(0f, 1.40f * BoardMap.Yard, 0f)));
+                    Smoke(root, p, smokeMat, 0.75f);
+                    Flame(root, p, fireMat, 1.45f);
+                    fires++;
+                }
+            }
             var siege = board.Find(SiegeWallBuilder.Root);
             if (siege)
             {

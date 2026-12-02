@@ -209,20 +209,20 @@ namespace WarTable.EditorTools
 
         public static readonly Place[] Layout =
         {
-            // ── 中场圆形石板广场外沿守望火盆 + 矮石地标（完全避开城门广场与云梯冲锋区）
-            new("Campfire",  10.2f,  8.8f, 0f, 1.15f), new("Rock_B",  11.8f,  9.6f, 25f, 0.72f),
-            new("Campfire", -10.2f,  8.8f, 0f, 1.15f), new("Rock_B", -11.8f,  9.6f, 110f, 0.72f),
-            new("Campfire",  11.5f, -1.8f, 0f, 1.15f), new("Rock_B",  13.0f, -2.5f, 210f, 0.72f),
-            new("Campfire", -11.5f, -1.8f, 0f, 1.15f), new("Rock_B", -13.0f, -2.5f, 300f, 0.72f),
+            // ── 中场与双基地外侧火盆装饰（彻底让出 MOBA 双路、圣泉祭坛、双神符与 8 块草丛视野）
+            new("Campfire",  11.0f,  34.5f, 0f, 1.15f), new("Rock_B",  12.6f,  35.2f, 25f, 0.72f),
+            new("Campfire", -11.0f,  34.5f, 0f, 1.15f), new("Rock_B", -12.6f,  35.2f, 110f, 0.72f),
+            new("Campfire",  11.0f, -34.5f, 0f, 1.15f), new("Rock_B",  12.6f, -35.2f, 210f, 0.72f),
+            new("Campfire", -11.0f, -34.5f, 0f, 1.15f), new("Rock_B", -12.6f, -35.2f, 300f, 0.72f),
 
-            // ── 中场两翼外悬崖断拱遗迹群 & 丰满植被石群（彻底让开 x=±27..±36.5 的骑兵高速绕翼通道）
-            new("Ruined_Arch",  38.0f, -5.5f, -55f, 1.0f), new("Cliff_Cluster",  38.8f, -9.2f,  30f, 0.90f),
-            new("Tree_Oak_A",   37.6f, -12.5f, 0f, 0.85f), new("Bush_A",        37.2f, -3.5f,   0f, 0.75f),
-            new("Ruined_Arch", -38.0f, -4.8f, 125f, 1.0f), new("Cliff_Cluster", -38.8f, -9.6f, -45f, 0.90f),
-            new("Tree_Oak_B",  -37.4f, 13.8f,  40f, 0.85f), new("Bush_A",       -37.2f, -1.8f,  80f, 0.75f),
-            // 两翼前后衔接小树丛（保持内侧包抄赛道畅通）
-            new("Tree_Oak_B",   37.5f, 19.5f,  25f, 0.88f), new("Rock_B",  38.2f, 14.5f,  40f, 0.85f), new("Bush_A",  37.2f, 22.5f, 0f, 0.75f),
-            new("Tree_Pine_A", -37.5f,-15.5f,  15f, 0.85f), new("Rock_B", -38.2f,-12.8f,  90f, 0.85f), new("Bush_A", -37.2f,-19.5f, 50f, 0.75f),
+            // ── 外环两翼崖边断拱遗迹群 & 丰满植被（位于 |x|>=38.5，为 MOBA 东西主路让出宽阔信道）
+            new("Ruined_Arch",  39.2f, -8.5f, -55f, 1.0f), new("Cliff_Cluster",  40.2f, -12.2f,  30f, 0.90f),
+            new("Tree_Oak_A",   39.0f, -15.5f, 0f, 0.85f), new("Bush_A",        38.5f, -5.5f,   0f, 0.75f),
+            new("Ruined_Arch", -39.2f, -8.5f, 125f, 1.0f), new("Cliff_Cluster", -40.2f, -12.2f, -45f, 0.90f),
+            new("Tree_Oak_B",  -38.4f, 15.8f,  40f, 0.85f), new("Bush_A",       -38.5f, -3.8f,  80f, 0.75f),
+            // 两翼前后外缘点缀小树丛
+            new("Tree_Oak_B",   38.5f, 20.5f,  25f, 0.88f), new("Rock_B",  39.2f, 15.5f,  40f, 0.85f), new("Bush_A",  38.2f, 23.5f, 0f, 0.75f),
+            new("Tree_Pine_A", -38.5f,-18.5f,  15f, 0.85f), new("Rock_B", -39.2f,-15.8f,  90f, 0.85f), new("Bush_A", -38.2f,-22.5f, 50f, 0.75f),
             new("Tree_Oak_A",   31.0f, 33.0f,  40f, 0.85f), new("Rock_A",  34.5f, 30.5f,  15f, 0.75f), new("Bush_A",  28.0f, 36.5f, 20f, 0.7f),
             new("Tree_Oak_B",  -24.5f, 34.5f,  95f, 0.82f), new("Rock_B", -28.0f, 32.0f,  60f, 0.75f), new("Bush_A", -32.5f, 35.5f, 120f, 0.7f),
             new("Tree_Pine_B",  29.5f,-32.5f,  10f, 0.88f), new("Rock_B",  25.5f,-34.5f, 140f, 0.75f), new("Tree_Oak_A", 34.0f,-30.0f, 65f, 0.85f),

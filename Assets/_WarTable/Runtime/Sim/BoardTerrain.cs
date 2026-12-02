@@ -14,6 +14,7 @@ namespace WarTable.Sim
     public sealed class BoardTerrain : Terrain
     {
         private readonly Wall? _siegeWall;
+        public MobaState? Moba { get; set; }
 
         public BoardTerrain(double half = 40.0) : base(half)
         {
@@ -22,6 +23,8 @@ namespace WarTable.Sim
                     Hills.Add(new Hill { X = -h.x, Z = h.y, R = h.z, H = h.w });
             if (BoardMap.SiegeEnabled)
                 _siegeWall = BoardMap.CreateSimWall();
+            if (BoardMap.MobaEnabled)
+                Moba = MobaState.CreateFromBoardMap();
         }
 
         public override Wall? Wall => _siegeWall;
@@ -29,10 +32,36 @@ namespace WarTable.Sim
         public override double HillHeight(double x, double z)
         {
             double h = base.HillHeight(x, z);
+            if (BoardMap.MobaEnabled)
+            {
+                double mb = BoardMap.MobaFlatBlend(-(float)x, (float)z, out float targetY);
+                if (mb > 0.0) h += (targetY - h) * mb;
+                return h;
+            }
             if (!BoardMap.SiegeEnabled) return h;
             double wb = BoardMap.WallBaseBlend(-(float)x, (float)z);
             if (wb > 0.0) h += (BoardMap.WallBaseY - h) * wb;
             return h;
+        }
+
+        public override bool Passable(double x, double z, double y, bool mounted, bool climbing)
+        {
+            if (Moba != null)
+            {
+                double wPad = mounted ? 0.55 : 0.25;
+                foreach (var w in Moba.Walls)
+                    if (w.Contains(x, z, wPad)) return false;
+                double sPad = mounted ? 0.35 : 0.15;
+                foreach (var s in Moba.Structures)
+                {
+                    if (s.Destroyed) continue;
+                    double r = s.Radius + sPad;
+                    if ((x - s.Cx) * (x - s.Cx) + (z - s.Cz) * (z - s.Cz) <= r * r)
+                        return false;
+                }
+                return true;
+            }
+            return base.Passable(x, z, y, mounted, climbing);
         }
 
         /// <summary>河在战场外（Unity x≈47）；溃兵跑进河道时照样涉水减速。</summary>

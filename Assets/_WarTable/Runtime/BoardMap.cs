@@ -31,9 +31,9 @@ namespace WarTable
         /// <summary>两翼对称高地 + 后排台地 + 四角奇观山峰（主战场仍绕中心 180° 对称保证攻防公平）。x, z, 半径, 高。</summary>
         public static Vector4[] Hills =
         {
-            // 主战区对称阶梯双高地 + 中路后排俯瞰台地（模拟层会自动取这几座，同步物理行军与视野高低差）
-            new Vector4(-17.5f, 4.5f, 21.5f, 7.2f), new Vector4(17.5f, -4.5f, 21.5f, 7.2f),
-            new Vector4(-2.0f, 19.5f, 18.0f, 3.8f), new Vector4(2.0f, -19.5f, 18.0f, 3.8f),
+            // 对称 MOBA 野区狙击高台 + 水晶圣坛台地（主战区开放双路与河道，保持 180° 对称公平）
+            new Vector4(-12.5f, 17.5f, 9.5f, 3.2f), new Vector4(12.5f, -17.5f, 9.5f, 3.2f),
+            new Vector4(0f, 35.0f, 13.0f, 2.2f), new Vector4(0f, -35.0f, 13.0f, 2.2f),
             // 浮岛环抱奇观高地（落在 |x|>45 或 |z|>42 布景带内，打造叠瀑山峰、崖壁城堡与南北基地高台）
             new Vector4(54f, 36f, 11.0f, 6.2f),
             new Vector4(-53f, 32f, 11.5f, 5.8f),
@@ -59,8 +59,11 @@ namespace WarTable
         /// <summary>石桥所在的 z。</summary>
         public const float BridgeZ = 6f;
 
-        // ---------------------------------------------------------------- 完整攻城战城防单点真值（物理与 3D 城防共享）
-        public const bool SiegeEnabled = true;
+        // ---------------------------------------------------------------- MOBA 双路推塔 + 中央大野区单点真值
+        public const bool SiegeEnabled = false;
+        public const bool MobaEnabled = true;
+
+        // 保留旧城防字段供兼容性编译引用（SiegeEnabled=false 时不启用）
         public const float WallZ = -10.5f;
         public const float WallHalfLength = 25.0f;
         public const float WallThick = 5.0f;
@@ -74,25 +77,83 @@ namespace WarTable
         public static readonly float[] RampXs = { -14.0f, 14.0f };
         public static readonly float[] LadderXs = { -18.5f, -9.5f, 9.5f, 18.5f };
 
-        /// <summary>生成与地面与 3D 城防 100% 同步的模拟层 Wall 实例。</summary>
+        public readonly struct MobaWallDef
+        {
+            public readonly string Name;
+            public readonly float Cx, Cz, HalfW, HalfD, Height;
+            public MobaWallDef(string name, float cx, float cz, float halfW, float halfD, float height)
+            { Name = name; Cx = cx; Cz = cz; HalfW = halfW; HalfD = halfD; Height = height; }
+        }
+
+        public readonly struct MobaTowerDef
+        {
+            public readonly string Id, Name;
+            public readonly int Team, Lane;
+            public readonly float Cx, Cz, Radius, Range, Cooldown;
+            public readonly double MaxHp, Damage;
+            public readonly bool IsCrystal;
+            public MobaTowerDef(string id, string name, int team, int lane, bool isCrystal, float cx, float cz,
+                float radius, double maxHp, float range, float cooldown, double damage)
+            {
+                Id = id; Name = name; Team = team; Lane = lane; IsCrystal = isCrystal;
+                Cx = cx; Cz = cz; Radius = radius; MaxHp = maxHp; Range = range; Cooldown = cooldown; Damage = damage;
+            }
+        }
+
+        /// <summary>10 段实体石墙（彻底阻断中路对撞、隔离西/野/东三区并保护高地，Unity 码坐标）。</summary>
+        public static readonly MobaWallDef[] MobaWalls =
+        {
+            new("PitWall_S",   0.0f,   8.8f, 7.2f, 1.6f, 4.2f),
+            new("PitWall_N",   0.0f,  -8.8f, 7.2f, 1.6f, 4.2f),
+            new("LaneWall_SW",-19.5f, 13.5f, 2.0f, 6.2f, 4.4f),
+            new("LaneWall_NW",-19.5f,-13.5f, 2.0f, 6.2f, 4.4f),
+            new("LaneWall_SE", 19.5f, 13.5f, 2.0f, 6.2f, 4.4f),
+            new("LaneWall_NE", 19.5f,-13.5f, 2.0f, 6.2f, 4.4f),
+            new("BaseWall_SL",-14.5f, 28.0f, 4.8f, 1.5f, 4.0f),
+            new("BaseWall_SR", 14.5f, 28.0f, 4.8f, 1.5f, 4.0f),
+            new("BaseWall_NL",-14.5f,-28.0f, 4.8f, 1.5f, 4.0f),
+            new("BaseWall_NR", 14.5f,-28.0f, 4.8f, 1.5f, 4.0f),
+        };
+
+        /// <summary>6 座策略建筑：蓝红主城水晶各 1 + 西东双路外塔各 2（Unity 码坐标）。</summary>
+        public static readonly MobaTowerDef[] MobaTowers =
+        {
+            new("crystal_0", "蓝方主城水晶", 0,  0, true,   0.0f,  35.0f, 2.6f, 1200.0, 12.5f, 1.20f, 48.0),
+            new("tower_0_w", "蓝方西路外塔", 0, -1, false, -30.0f,  15.0f, 2.1f,  520.0, 14.5f, 1.35f, 40.0),
+            new("tower_0_e", "蓝方东路外塔", 0,  1, false,  30.0f,  15.0f, 2.1f,  520.0, 14.5f, 1.35f, 40.0),
+            new("crystal_1", "红方主城水晶", 1,  0, true,   0.0f, -35.0f, 2.6f, 1200.0, 12.5f, 1.20f, 48.0),
+            new("tower_1_w", "红方西路外塔", 1, -1, false, -30.0f, -15.0f, 2.1f,  520.0, 14.5f, 1.35f, 40.0),
+            new("tower_1_e", "红方东路外塔", 1,  1, false,  30.0f, -15.0f, 2.1f,  520.0, 14.5f, 1.35f, 40.0),
+        };
+
+        /// <summary>8 处对称伏击草丛（半径 MobaBushRadius = 3.8 码）。</summary>
+        public static readonly Vector2[] MobaBushes =
+        {
+            new(-35.5f,  0.0f), new( 35.5f,  0.0f),
+            new(-23.5f,  5.5f), new(-23.5f, -5.5f),
+            new( 23.5f,  5.5f), new( 23.5f, -5.5f),
+            new(-11.0f,  7.2f), new( 11.0f, -7.2f),
+        };
+        public const float MobaBushRadius = 3.8f;
+
+        /// <summary>中央战魂圣泉祭坛与东西河道双神符位置。</summary>
+        public static readonly Vector2 MobaAltarPos = Vector2.zero;
+        public const float MobaAltarRadius = 5.2f;
+        public static readonly Vector2 MobaHasteRunePos = new(-12.5f, 0.0f);
+        public static readonly Vector2 MobaShieldRunePos = new(12.5f, 0.0f);
+        public const float MobaRuneRadius = 2.6f;
+
+        /// <summary>生成与地面与 3D 城防 100% 同步的模拟层 Wall 实例（MOBA 模式下停用）。</summary>
         public static WarTable.Sim.Wall CreateSimWall() => new()
         {
-            Z = WallZ,
-            Thick = WallThick,
-            BaseY = WallBaseY,
-            Height = WallHeight,
-            Gate = GateHalfWidth,
-            GateClosed = true,
-            GateHp = GateMaxHp,
-            GateMaxHp = GateMaxHp,
-            Inside = -1.0,
-            HalfLength = WallHalfLength,
+            Z = WallZ, Thick = WallThick, BaseY = WallBaseY, Height = WallHeight, Gate = GateHalfWidth,
+            GateClosed = true, GateHp = GateMaxHp, GateMaxHp = GateMaxHp, Inside = -1.0, HalfLength = WallHalfLength,
             Ramps = System.Array.ConvertAll(RampXs, v => (double)v),
             Ladders = System.Array.ConvertAll(LadderXs, v => (double)(-v)),
             RampLen = RampLen,
         };
 
-        /// <summary>城墙、城门、云梯踏坪与坡道基带的平滑压平权重（0=原地形，1=平稳过渡到 WallBaseY）。</summary>
+        /// <summary>旧城墙台基混合（MobaEnabled 时返回 0）。</summary>
         public static float WallBaseBlend(float x, float z)
         {
             if (!SiegeEnabled) return 0f;
@@ -102,7 +163,63 @@ namespace WarTable
             return kx * kz;
         }
 
-        /// <summary>攻城建筑走道/地面高度查询（供编辑器摆兵与预览定位用，单位：码）。</summary>
+        /// <summary>MOBA 策略建筑、隔墙基脚、草丛带与双路底座的平滑基准压平权重。</summary>
+        public static float MobaFlatBlend(float x, float z, out float targetY)
+        {
+            targetY = 1.35f;
+            if (!MobaEnabled) return 0f;
+            float bestW = 0f;
+            float bestY = 1.35f;
+
+            void Accum(float w, float ty)
+            {
+                if (w > bestW) { bestW = w; bestY = ty; }
+            }
+
+            // 1) 南北基地水晶高台 [|z|>29.5, |x|<17] 压稳至 2.0 码
+            float baseKx = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(12.0f, 19.0f, Mathf.Abs(x)));
+            float baseKz = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(26.0f, 31.0f, Mathf.Abs(z)))
+                         * Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(39.0f, 43.0f, Mathf.Abs(z)));
+            Accum(baseKx * baseKz, 2.0f);
+
+            // 2) 4 座防御外塔基地与道路环岛 (±30, ±15) -> 1.4 码
+            foreach (var tw in MobaTowers)
+            {
+                if (tw.IsCrystal) continue;
+                float td = Mathf.Sqrt((x - tw.Cx) * (x - tw.Cx) + (z - tw.Cz) * (z - tw.Cz));
+                float tk = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(3.8f, 7.2f, td));
+                Accum(tk, 1.4f);
+            }
+
+            // 3) 10 段实体隔墙基座 -> 1.4 码（高地 BaseWall 用 1.85 码衔接水晶台地）
+            foreach (var w in MobaWalls)
+            {
+                float dx = Mathf.Max(0f, Mathf.Abs(x - w.Cx) - w.HalfW);
+                float dz = Mathf.Max(0f, Mathf.Abs(z - w.Cz) - w.HalfD);
+                float dist = Mathf.Sqrt(dx * dx + dz * dz);
+                float wk = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(0.8f, 3.2f, dist));
+                float ty = w.Name.StartsWith("BaseWall") ? 1.85f : 1.4f;
+                Accum(wk, ty);
+            }
+
+            // 4) 中央圣泉祭坛 + 双神符河道中带 -> 1.35 码（保证中央野区河道战平阔整洁）
+            float midKx = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(14.5f, 20.0f, Mathf.Abs(x)));
+            float midKz = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(5.5f, 10.5f, Mathf.Abs(z)));
+            Accum(midKx * midKz, 1.35f);
+
+            // 5) 8 块草丛圆盘地面压平，防灌木浮空
+            foreach (var b in MobaBushes)
+            {
+                float bd = Mathf.Sqrt((x - b.x) * (x - b.x) + (z - b.y) * (z - b.y));
+                float bk = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(MobaBushRadius * 0.7f, MobaBushRadius + 2.2f, bd));
+                Accum(bk * 0.92f, 1.35f);
+            }
+
+            targetY = bestY;
+            return bestW;
+        }
+
+        /// <summary>表面高度查询（兼容编辑器摆兵）。</summary>
         public static float SiegeSurfaceY(float ux, float uz, bool preferWall)
         {
             if (SiegeEnabled && preferWall && Mathf.Abs(ux) <= WallHalfLength && Mathf.Abs(uz - WallZ) <= WallThick * 0.55f)
@@ -110,21 +227,27 @@ namespace WarTable
             return Height(ux, uz);
         }
 
-        /// <summary>石板大道折线（码）：纵横贯通南北两军宏大城门、中央圆形石板竞技场、石桥与村庄。</summary>
+        /// <summary>MOBA 对称双路石板大道 + 中央河道野区通道 + 外环村桥连线（码）。</summary>
         public static readonly Vector2[][] Roads =
         {
-            // 横穿战场的大道：东树林 → 双拱石桥 → 中央石板广场 → 村庄
-            new[] { new Vector2(60, 7), new Vector2(54, 6.4f), new Vector2(45, 6), new Vector2(36, 5), new Vector2(20, 2.5f), new Vector2(0, 0), new Vector2(-20, 2.0f), new Vector2(-38, 4.8f), new Vector2(-46, 5) },
-            // 村庄里的小路 → 村外
-            new[] { new Vector2(-46, 5), new Vector2(-53, 4), new Vector2(-60, 2) },
-            // 村庄 → 崖顶瞭望塔
+            // 西路主大道：蓝水晶 → 西高地口 → 蓝西塔 → 西河口草 → 红西塔 → 红水晶
+            new[] { new Vector2(0, 35), new Vector2(-18, 34), new Vector2(-29.5f, 26), new Vector2(-30, 15), new Vector2(-30, 0), new Vector2(-30, -15), new Vector2(-29.5f, -26), new Vector2(-18, -34), new Vector2(0, -35) },
+            // 东路主大道：蓝水晶 → 东高地口 → 蓝东塔 → 东河口草 → 红东塔 → 红水晶
+            new[] { new Vector2(0, 35), new Vector2(18, 34), new Vector2(29.5f, 26), new Vector2(30, 15), new Vector2(30, 0), new Vector2(30, -15), new Vector2(29.5f, -26), new Vector2(18, -34), new Vector2(0, -35) },
+            // 中央横穿河道：贯穿西路 ↔ 疾风神符 ↔ 圣泉祭坛 ↔ 铁壁神符 ↔ 东路
+            new[] { new Vector2(-34, 0), new Vector2(-24, 0), new Vector2(-12.5f, 0), new Vector2(0, 0), new Vector2(12.5f, 0), new Vector2(24, 0), new Vector2(34, 0) },
+            // 野区四象限交叉小径（绕过 PitWall 经双高地出入基地中门）
+            new[] { new Vector2(-12.5f, 0), new Vector2(-12.5f, 17.5f), new Vector2(0, 26), new Vector2(0, 35) },
+            new[] { new Vector2( 12.5f, 0), new Vector2( 12.5f, 17.5f), new Vector2(0, 26) },
+            new[] { new Vector2(-12.5f, 0), new Vector2(-12.5f,-17.5f), new Vector2(0,-26), new Vector2(0,-35) },
+            new[] { new Vector2( 12.5f, 0), new Vector2( 12.5f,-17.5f), new Vector2(0,-26) },
+            // 东西外环接通石桥、村庄与主战区
+            new[] { new Vector2(60, 7), new Vector2(54, 6.4f), new Vector2(45, 6), new Vector2(35, 3) },
+            new[] { new Vector2(-35, 3), new Vector2(-46, 5), new Vector2(-53, 4), new Vector2(-60, 2) },
             new[] { new Vector2(-48, 4), new Vector2(-50, -8), new Vector2(-48, -20), new Vector2(-48, -28) },
-            // 村庄 → 风车高台
             new[] { new Vector2(-50, 7), new Vector2(-52, 18), new Vector2(-53.5f, 25.5f) },
-            // 我军王国主门楼 → 中央竞技场广场
-            new[] { new Vector2(-1.5f, 44), new Vector2(-1.8f, 34), new Vector2(-2.0f, 24), new Vector2(-1.2f, 12), new Vector2(0, 0) },
-            // 敌军部落要塞 → 中央竞技场广场
-            new[] { new Vector2(3.5f, -44), new Vector2(3.2f, -34), new Vector2(2.8f, -24), new Vector2(1.5f, -12), new Vector2(0, 0) },
+            new[] { new Vector2(0, 35), new Vector2(-1.5f, 44) },
+            new[] { new Vector2(0, -35), new Vector2(3.5f, -44) },
         };
         public const float RoadHalfWidth = 1.65f;
 
@@ -218,9 +341,12 @@ namespace WarTable
                 float cliffTop = Mathf.Clamp(h * 0.45f + 0.65f + 0.50f * Fbm(x * 0.14f + 2f, z * 0.14f), 0.45f, 3.2f);
                 h = Mathf.Lerp(cliffTop, h, Mathf.SmoothStep(0f, 1f, ek));
             }
-            // 城墙与坡道底座平滑台基（使整条 50 码城墙与城内石阶稳定坐落于 WallBaseY = 2.0 码，避免半截埋入或悬空）
+            // 城墙与坡道底座平滑台基（SiegeEnabled=true 时生效）
             float wb = WallBaseBlend(x, z);
             if (wb > 0f) h = Mathf.Lerp(h, WallBaseY, wb);
+            // MOBA 建筑/隔墙/草丛/中央野区带平滑台基（确保防御塔、水晶、隔墙、草丛圆盘 100% 坐实地面）
+            float mb = MobaFlatBlend(x, z, out float mobaY);
+            if (mb > 0f) h = Mathf.Lerp(h, mobaY, mb);
             // 布景件脚下的平台：压平到平台高度
             if (Pads != null)
                 foreach (var p in Pads)
@@ -252,11 +378,14 @@ namespace WarTable
             float clanZone = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-24f, -40f, z));
             dry = Mathf.Max(dry, clanZone * (0.45f + 0.32f * Fbm(x * 0.08f, z * 0.08f)));
 
-            // 暖米大方石板大道 + 城门前集结区圆形古石板竞技场广场（略南移至 z = +4.5 铺满门前广场）
+            // 暖米大方石板大道 + 双基地高台圆阵广场 + 中央圣泉祭坛石台广场
             float rd = RoadDistance(x, z);
             float dirt = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(RoadHalfWidth * 0.85f, RoadHalfWidth * 1.75f + 0.30f * Noise(x * 0.6f, z * 0.6f), rd));
-            float pdPlaza = Mathf.Sqrt(x * x + (z - 4.5f) * (z - 4.5f));
-            dirt = Mathf.Max(dirt, Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(6.5f, 10.5f + 1.0f * Noise(x * 0.45f, z * 0.45f), pdPlaza)) * 0.98f);
+            float altarD = Mathf.Sqrt(x * x + z * z);
+            dirt = Mathf.Max(dirt, Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(4.8f, 7.6f + 0.7f * Noise(x * 0.45f, z * 0.45f), altarD)) * 0.98f);
+            float base0D = Mathf.Sqrt(x * x + (z - 35f) * (z - 35f));
+            float base1D = Mathf.Sqrt(x * x + (z + 35f) * (z + 35f));
+            dirt = Mathf.Max(dirt, Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(4.5f, 8.2f, Mathf.Min(base0D, base1D))) * 0.96f);
             // 村庄空地石板与土径
             float vd = Mathf.Sqrt((x - Village.x) * (x - Village.x) + (z - Village.y) * (z - Village.y));
             dirt = Mathf.Max(dirt, Mathf.SmoothStep(0.6f, 0f, vd / Village.z) * (0.45f + 0.45f * Noise(x * 0.5f, z * 0.5f)));

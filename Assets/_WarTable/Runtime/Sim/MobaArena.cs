@@ -1,0 +1,312 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace WarTable.Sim
+{
+    /// <summary>MOBA 实体隔墙矩形阻挡体（模拟空间坐标：x = -UnityX, z = UnityZ）。</summary>
+    public sealed class MobaWallBox
+    {
+        public string Name = "";
+        public double Cx, Cz;
+        public double HalfW, HalfD;
+        public double Height;
+
+        public bool Contains(double x, double z, double pad = 0.0)
+            => Math.Abs(x - Cx) <= HalfW + pad && Math.Abs(z - Cz) <= HalfD + pad;
+    }
+
+    /// <summary>MOBA 防御外塔与主城水晶（含护盾减伤、自动锁敌与被拆毁废墟）。</summary>
+    public sealed class MobaStructure
+    {
+        public string Id = "";
+        public string Name = "";
+        public int Team;
+        /// <summary>-1=西路，0=中核水晶，+1=东路。</summary>
+        public int Lane;
+        public bool IsCrystal;
+        public double Cx, Cz;
+        public double Radius;
+        public double Hp, MaxHp;
+        public double Range;
+        public double Cooldown;
+        public double Damage;
+        public double CooldownLeft;
+        public int LastTargetId;
+        public bool Destroyed => Hp <= 0.0;
+
+        /// <summary>己方尚有外塔健在时，主城水晶享受 60% 护盾减伤。</summary>
+        public bool Shielded(MobaState arena)
+        {
+            if (!IsCrystal || Destroyed) return false;
+            foreach (var s in arena.Structures)
+                if (!s.IsCrystal && s.Team == Team && !s.Destroyed)
+                    return true;
+            return false;
+        }
+    }
+
+    /// <summary>MOBA 伏击草丛区域（Sim 空间圆形半径）。</summary>
+    public sealed class MobaBushZone
+    {
+        public string Name = "";
+        public double Cx, Cz, Radius;
+        public bool Contains(double x, double z)
+            => (x - Cx) * (x - Cx) + (z - Cz) * (z - Cz) <= Radius * Radius;
+    }
+
+    /// <summary>中央战魂圣泉祭坛（占领增益 + 定时增援）。</summary>
+    public sealed class MobaAltar
+    {
+        public double Cx, Cz, Radius;
+        /// <summary>占领进度：[-1, +1]，<= -1 蓝方占领，>= +1 红方占领，0 中立。</summary>
+        public double Progress;
+        /// <summary>当前拥有方：-1=中立，0=蓝，1=红。</summary>
+        public int Owner = -1;
+        public double SpawnTimer;
+    }
+
+    /// <summary>河道中立神符点（"haste" 疾风 / "shield" 铁壁）。</summary>
+    public sealed class MobaRune
+    {
+        public string Id = "";
+        public double Cx, Cz, Radius;
+        public bool Active;
+        public double RespawnTimer;
+    }
+
+    /// <summary>
+    /// 19 节点图寻路器：覆盖东西两路推塔通道、中央河道与野区高低口，预计算 19×19 Floyd-Warshall 最短路，
+    /// 结合射线视线检测保证近战步兵与高速骑兵零穿墙、丝滑绕墙包抄。
+    /// </summary>
+    public sealed class MobaNav
+    {
+        public readonly (double X, double Z)[] Nodes;
+        private readonly int[,] _next;
+        private readonly double[,] _dist;
+        private readonly MobaState _arena;
+
+        public MobaNav(MobaState arena)
+        {
+            _arena = arena;
+            // 19 节点全部置于 Sim 坐标系中严格无障碍宽阔通道心
+            Nodes = new (double X, double Z)[]
+            {
+                (  0.0,  25.0), // 0: 蓝水晶前方高地广场
+                (  0.0, -25.0), // 1: 红水晶前方高地广场
+                (  0.0,   0.0), // 2: 中央战魂圣泉祭坛
+                (-12.5,   0.0), // 3: Sim 西偏(-12.5)神符口 (Unity +12.5)
+                ( 12.5,   0.0), // 4: Sim 东偏(+12.5)神符口 (Unity -12.5)
+                (-12.5,  17.5), // 5: 东南野区高台
+                ( 12.5,  17.5), // 6: 西南野区高台
+                (-12.5, -17.5), // 7: 东北野区高台
+                ( 12.5, -17.5), // 8: 西北野区高台
+                (-24.8,  23.5), // 9: 蓝侧-X边路内通道口
+                ( 24.8,  23.5), // 10: 蓝侧+X边路内通道口
+                (-24.8, -23.5), // 11: 红侧-X边路内通道口
+                ( 24.8, -23.5), // 12: 红侧+X边路内通道口
+                (-25.5,   5.2), // 13: -X河口南草丛角
+                ( 25.5,   5.2), // 14: +X河口南草丛角
+                (-25.5,  -5.2), // 15: -X河口北草丛角
+                ( 25.5,  -5.2), // 16: +X河口北草丛角
+                (-35.2,   0.0), // 17: -X外缘草丛通道
+                ( 35.2,   0.0), // 18: +X外缘草丛通道
+            };
+
+            int n = Nodes.Length;
+            _next = new int[n, n];
+            _dist = new double[n, n];
+            for (int i = 0; i < n; i++)
+                for (int j = 0; j < n; j++)
+                {
+                    _next[i, j] = -1;
+                    _dist[i, j] = (i == j) ? 0.0 : 1e9;
+                }
+
+            for (int i = 0; i < n; i++)
+            {
+                for (int j = i + 1; j < n; j++)
+                {
+                    if (!HasLineOfSight(Nodes[i].X, Nodes[i].Z, Nodes[j].X, Nodes[j].Z, 1.15)) continue;
+                    double d = Math.Sqrt((Nodes[j].X - Nodes[i].X) * (Nodes[j].X - Nodes[i].X)
+                                       + (Nodes[j].Z - Nodes[i].Z) * (Nodes[j].Z - Nodes[i].Z));
+                    _dist[i, j] = _dist[j, i] = d;
+                    _next[i, j] = j;
+                    _next[j, i] = i;
+                }
+            }
+
+            // Floyd-Warshall 全对最短路预计算
+            for (int k = 0; k < n; k++)
+                for (int i = 0; i < n; i++)
+                {
+                    if (_dist[i, k] >= 1e8) continue;
+                    for (int j = 0; j < n; j++)
+                    {
+                        double alt = _dist[i, k] + _dist[k, j];
+                        if (alt < _dist[i, j])
+                        {
+                            _dist[i, j] = alt;
+                            _next[i, j] = _next[i, k];
+                        }
+                    }
+                }
+        }
+
+        /// <summary>线段视线与通行检测：判断是否无隔墙或未摧毁塔柱阻挡。</summary>
+        public bool HasLineOfSight(double x0, double z0, double x1, double z1, double pad = 0.85, MobaStructure? ignoreStruct = null)
+        {
+            double dx = x1 - x0, dz = z1 - z0;
+            double len = Math.Sqrt(dx * dx + dz * dz);
+            if (len < 1e-4) return true;
+            int steps = Math.Max(4, (int)Math.Ceiling(len / 0.75));
+            for (int i = 1; i < steps; i++)
+            {
+                double t = i / (double)steps;
+                double px = x0 + dx * t, pz = z0 + dz * t;
+                foreach (var w in _arena.Walls)
+                    if (w.Contains(px, pz, pad)) return false;
+                foreach (var s in _arena.Structures)
+                {
+                    if (s.Destroyed || s == ignoreStruct) continue;
+                    double sd2 = (px - s.Cx) * (px - s.Cx) + (pz - s.Cz) * (pz - s.Cz);
+                    double minR = s.Radius + pad * 0.75;
+                    if (sd2 <= minR * minR) return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>给定起点与终点（可选忽略目标防御塔本身），返回下一帧应当直接朝向移动的无障路点。</summary>
+        public (double X, double Z) SteerTarget(double x, double z, double tx, double tz, double pad = 0.9, MobaStructure? ignoreTarget = null)
+        {
+            if (HasLineOfSight(x, z, tx, tz, pad, ignoreTarget))
+                return (tx, tz);
+
+            int bestStart = -1, bestGoal = -1;
+            double bestCost = 1e9;
+            int n = Nodes.Length;
+
+            // 先选出起/终各自视线直连或最近且可通的节点候选，寻找总距离最短的路径起点
+            for (int s = 0; s < n; s++)
+            {
+                double ds = Math.Sqrt((Nodes[s].X - x) * (Nodes[s].X - x) + (Nodes[s].Z - z) * (Nodes[s].Z - z));
+                if (!HasLineOfSight(x, z, Nodes[s].X, Nodes[s].Z, 0.75) && ds > 3.5) continue;
+                for (int g = 0; g < n; g++)
+                {
+                    if (_next[s, g] < 0 && s != g) continue;
+                    double dg = Math.Sqrt((Nodes[g].X - tx) * (Nodes[g].X - tx) + (Nodes[g].Z - tz) * (Nodes[g].Z - tz));
+                    if (!HasLineOfSight(Nodes[g].X, Nodes[g].Z, tx, tz, 0.75, ignoreTarget) && dg > 5.0) continue;
+                    double total = ds + _dist[s, g] + dg;
+                    if (total < bestCost) { bestCost = total; bestStart = s; bestGoal = g; }
+                }
+            }
+
+            if (bestStart >= 0)
+            {
+                // 如果已非常靠近 bestStart，前跳到 _next[bestStart, bestGoal] 避免原地拐弯停顿
+                double ds0 = Math.Sqrt((Nodes[bestStart].X - x) * (Nodes[bestStart].X - x) + (Nodes[bestStart].Z - z) * (Nodes[bestStart].Z - z));
+                if (ds0 < 2.5 && _next[bestStart, bestGoal] >= 0)
+                    bestStart = _next[bestStart, bestGoal];
+                return Nodes[bestStart];
+            }
+
+            // 兜底：若陷入紧贴角落，向最近可视节点脱困
+            int fallback = 0;
+            double fBest = 1e9;
+            for (int i = 0; i < n; i++)
+            {
+                double d = (Nodes[i].X - x) * (Nodes[i].X - x) + (Nodes[i].Z - z) * (Nodes[i].Z - z);
+                if (HasLineOfSight(x, z, Nodes[i].X, Nodes[i].Z, 0.4) && d < fBest) { fBest = d; fallback = i; }
+            }
+            return Nodes[fallback];
+        }
+    }
+
+    /// <summary>MOBA 策略战场完整运行时状态容器（由 BoardMap 单点真值构建）。</summary>
+    public sealed class MobaState
+    {
+        public List<MobaWallBox> Walls { get; } = new();
+        public List<MobaStructure> Structures { get; } = new();
+        public List<MobaBushZone> Bushes { get; } = new();
+        public MobaAltar Altar { get; } = new();
+        public List<MobaRune> Runes { get; } = new();
+        public MobaNav Nav { get; private set; } = null!;
+
+        public static MobaState CreateFromBoardMap()
+        {
+            var st = new MobaState();
+            foreach (var w in BoardMap.MobaWalls)
+            {
+                st.Walls.Add(new MobaWallBox
+                {
+                    Name = w.Name,
+                    Cx = -w.Cx,
+                    Cz = w.Cz,
+                    HalfW = w.HalfW,
+                    HalfD = w.HalfD,
+                    Height = w.Height,
+                });
+            }
+            foreach (var t in BoardMap.MobaTowers)
+            {
+                st.Structures.Add(new MobaStructure
+                {
+                    Id = t.Id,
+                    Name = t.Name,
+                    Team = t.Team,
+                    Lane = t.IsCrystal ? 0 : t.Lane, // -1=西路, 0=核心, +1=东路
+                    IsCrystal = t.IsCrystal,
+                    Cx = -t.Cx,
+                    Cz = t.Cz,
+                    Radius = t.Radius,
+                    Hp = t.MaxHp,
+                    MaxHp = t.MaxHp,
+                    Range = t.Range,
+                    Cooldown = t.Cooldown,
+                    Damage = t.Damage,
+                    CooldownLeft = 0.0,
+                });
+            }
+            for (int i = 0; i < BoardMap.MobaBushes.Length; i++)
+            {
+                var b = BoardMap.MobaBushes[i];
+                st.Bushes.Add(new MobaBushZone
+                {
+                    Name = $"Bush_{i}",
+                    Cx = -b.x,
+                    Cz = b.y,
+                    Radius = BoardMap.MobaBushRadius,
+                });
+            }
+            st.Altar.Cx = -BoardMap.MobaAltarPos.x;
+            st.Altar.Cz = BoardMap.MobaAltarPos.y;
+            st.Altar.Radius = BoardMap.MobaAltarRadius;
+            st.Altar.Owner = -1;
+            st.Altar.Progress = 0.0;
+            st.Altar.SpawnTimer = 6.0;
+
+            st.Runes.Add(new MobaRune
+            {
+                Id = "haste",
+                Cx = -BoardMap.MobaHasteRunePos.x,
+                Cz = BoardMap.MobaHasteRunePos.y,
+                Radius = BoardMap.MobaRuneRadius,
+                Active = false,
+                RespawnTimer = 3.0,
+            });
+            st.Runes.Add(new MobaRune
+            {
+                Id = "shield",
+                Cx = -BoardMap.MobaShieldRunePos.x,
+                Cz = BoardMap.MobaShieldRunePos.y,
+                Radius = BoardMap.MobaRuneRadius,
+                Active = false,
+                RespawnTimer = 3.0,
+            });
+
+            st.Nav = new MobaNav(st);
+            return st;
+        }
+    }
+}

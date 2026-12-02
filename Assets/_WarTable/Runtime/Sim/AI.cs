@@ -481,6 +481,14 @@ namespace WarTable.Sim
                 }
                 if (members.Count == 0) continue;
 
+                if (_battle.Moba != null)
+                {
+                    eff.Order = Orders.Auto;
+                    CurrentMap[team][g] = chosen ?? DefaultArrangement(g);
+                    TacticMap[team][g] = (g == Groups.Cav || g == Groups.Ha) ? "野区神符绕后" : "双路推塔抢圣泉";
+                    continue;
+                }
+
                 // 攻城分支（siege 始终 false，以下代码不执行）
                 if (_battle.Siege)
                 {
@@ -867,6 +875,8 @@ namespace WarTable.Sim
 
             var target = PickTarget(a, b, order);
 
+            if (_battle.Moba != null && MobaTick(a, b, order, target, dt)) return;
+
             if (Agent.Mounted(a) && a.Troop.Role == Role.HorseArcher
                 && a.Arrows > 0 && !HoldFireMap[a.Team][Groups.Ha] && target != null)
             {
@@ -934,14 +944,20 @@ namespace WarTable.Sim
         Agent? PickTarget(Agent a, Brain b, GroupOrder order)
         {
             var cur = _battle.Get(b.Target);
-            if (cur != null && cur.Alive && !cur.Gone && b.Retarget > 0) return cur;
+            if (cur != null && cur.Alive && !cur.Gone && b.Retarget > 0)
+            {
+                if (_battle.Moba == null || !cur.Stealthed ||
+                    Math.Sqrt((cur.X - a.X) * (cur.X - a.X) + (cur.Z - a.Z) * (cur.Z - a.Z)) < 4.5)
+                    return cur;
+                b.Target = 0;
+            }
             b.Retarget = 0.6 + _battle.Random() * 0.6;
             double anchorX = order.Order == Orders.Hold ? order.X : a.X;
             double anchorZ = order.Order == Orders.Hold ? order.Z : a.Z;
             var wCls = Agent.WeaponOf(a).Cls;
             bool bow = wCls == WeaponClass.Bow || wCls == WeaponClass.Crossbow;
             IEnumerable<Agent> pool = _battle.Agents;
-            if (!bow && a.Troop.Role != Role.Cavalry && a.Troop.Role != Role.Archer && a.Troop.Role != Role.HorseArcher)
+            if (_battle.Moba == null && !bow && a.Troop.Role != Role.Cavalry && a.Troop.Role != Role.Archer && a.Troop.Role != Role.HorseArcher)
             {
                 var near = _battle.Grid.Near(a.X, a.Z, MeleeSearch);
                 if (near.Any(e => e.Team != a.Team && e.Alive && !e.Gone)) pool = near;
@@ -955,10 +971,14 @@ namespace WarTable.Sim
             {
                 if (!e.Alive || e.Gone || e.Team == a.Team) continue;
                 double d     = Math.Sqrt((e.X - a.X) * (e.X - a.X) + (e.Z - a.Z) * (e.Z - a.Z));
+                if (_battle.Moba != null && e.Stealthed && d >= 4.5) continue;
                 int crowd    = (_targeted.TryGetValue(e.Id, out var tc) ? tc : 0) - (b.Target == e.Id ? 1 : 0);
                 double score = d + crowd * 2.2 + (e.Routed ? 6 : 0)
                                + (e.Action.Kind == "down" ? -3 : 0)
                                + Math.Sqrt((e.X - anchorX) * (e.X - anchorX) + (e.Z - anchorZ) * (e.Z - anchorZ)) * 0.2;
+
+                if (_battle.Moba != null && !bow && !_battle.Moba.Nav.HasLineOfSight(a.X, a.Z, e.X, e.Z, 0.5))
+                    score += 22.0;
 
                 var wl = _battle.Terrain.Wall;
                 if (wl != null && _battle.Siege && wl.GateClosed
@@ -1025,17 +1045,25 @@ namespace WarTable.Sim
         void KeepSlot(Agent a, Brain b, GroupOrder order)
         {
             var    s  = b.Slot!.Value;
-            double dx = s.X - a.X, dz = s.Z - a.Z;
+            double goalX = s.X, goalZ = s.Z;
+            double rawDx = goalX - a.X, rawDz = goalZ - a.Z;
+            double rawD  = Math.Sqrt(rawDx * rawDx + rawDz * rawDz);
+            if (_battle.Moba != null && rawD > 1.8)
+            {
+                var wp = _battle.Moba.Nav.SteerTarget(a.X, a.Z, s.X, s.Z, 0.85);
+                goalX = wp.X; goalZ = wp.Z;
+            }
+            double dx = goalX - a.X, dz = goalZ - a.Z;
             double d  = Math.Sqrt(dx * dx + dz * dz);
             var kind  = CurrentMap[a.Team][Groups.GroupOf(a.Troop.Role)];
-            if (d > 0.4)
+            if (rawD > 0.4 && d > 1e-4)
             {
-                double pace = d < 6 ? FormationData.ArrangementPace[kind] : 1.0;
-                double k    = (Math.Min(1, d / 1.5) / d) * pace;
+                double pace = rawD < 6 ? FormationData.ArrangementPace[kind] : 1.0;
+                double k    = (Math.Min(1, rawD / 1.5) / d) * pace;
                 a.Input.MoveX = dx * k;
                 a.Input.MoveZ = dz * k;
-                a.Input.Walk  = d < 6 && order.Order != Orders.Follow;
-                a.Input.Face  = d > 2 ? Agent.YawTo(dx, dz) : s.Yaw;
+                a.Input.Walk  = rawD < 6 && order.Order != Orders.Follow;
+                a.Input.Face  = rawD > 2 ? Agent.YawTo(dx, dz) : s.Yaw;
             }
             else a.Input.Face = s.Yaw;
             if (Agent.HasShield(a) && (kind == Arrangement.Shieldwall || ArrowsIncoming(a)))
@@ -1192,7 +1220,15 @@ namespace WarTable.Sim
             double reach = Reach(a);
             double want  = reach * 0.78 + (Agent.Mounted(t) ? 0.6 : 0);
             a.Input.Face = Agent.YawTo(dx, dz);
-            double ux = dx / (d == 0 ? 1 : d), uz = dz / (d == 0 ? 1 : d);
+            double moveDx = dx, moveDz = dz, moveD = d;
+            if (_battle.Moba != null && d > want + 0.35 && !_battle.Moba.Nav.HasLineOfSight(a.X, a.Z, t.X, t.Z, 0.7))
+            {
+                var wp = _battle.Moba.Nav.SteerTarget(a.X, a.Z, t.X, t.Z, 0.85);
+                moveDx = wp.X - a.X; moveDz = wp.Z - a.Z;
+                moveD = Math.Sqrt(moveDx * moveDx + moveDz * moveDz);
+                a.Input.Face = Agent.YawTo(moveDx, moveDz);
+            }
+            double ux = moveDx / (moveD == 0 ? 1 : moveD), uz = moveDz / (moveD == 0 ? 1 : moveD);
             double mx = 0, mz = 0;
             if (d > want + 0.35)       { mx = ux; mz = uz; }
             else if (d < want - 0.5)   { mx = -ux * 0.8; mz = -uz * 0.8; }
@@ -1591,6 +1627,11 @@ namespace WarTable.Sim
 
             void SteerTo(double x, double z, double throttle)
             {
+                if (_battle.Moba != null)
+                {
+                    var wp = _battle.Moba.Nav.SteerTarget(a.X, a.Z, x, z, 0.95);
+                    x = wp.X; z = wp.Z;
+                }
                 double want = Agent.YawTo(x - a.X, z - a.Z);
                 double diff = Agent.AngleDiff(want, a.Yaw);
                 a.Input.Steer    = Math.Max(-1, Math.Min(1, diff * 2.2));
@@ -1722,9 +1763,267 @@ namespace WarTable.Sim
                 ShotTarget     = 0,
                 ShotLow        = false,
                 ShotHigh       = false,
+                AmbushDone     = false,
+                AmbushUntil    = -1,
             };
             _brains[a.Id] = b;
             return b;
+        }
+
+        // ══════════════════════════════════════════════════════════════
+        // MOBA 双路推塔 + 野区神符/圣泉/草丛协同决策
+        // ══════════════════════════════════════════════════════════════
+
+        static double Dist2D(double x0, double z0, double x1, double z1)
+            => Math.Sqrt((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0));
+
+        void SteerMobaFoot(Agent a, MobaState moba, double tx, double tz, MobaStructure? ignoreStruct = null)
+        {
+            var wp = moba.Nav.SteerTarget(a.X, a.Z, tx, tz, 0.85, ignoreStruct);
+            double dx = wp.X - a.X, dz = wp.Z - a.Z;
+            double d = Math.Sqrt(dx * dx + dz * dz);
+            if (d < 1e-4) { a.Input.MoveX = a.Input.MoveZ = 0; return; }
+            a.Input.MoveX = dx / d;
+            a.Input.MoveZ = dz / d;
+            a.Input.Face = Agent.YawTo(dx, dz);
+            a.Input.Walk = false;
+            if (Agent.HasShield(a) && ArrowsIncoming(a)) a.Input.Block = Dir.Up;
+        }
+
+        void SteerMobaRide(Agent a, MobaState moba, double tx, double tz, double throttle, MobaStructure? ignoreStruct = null)
+        {
+            var wp = moba.Nav.SteerTarget(a.X, a.Z, tx, tz, 0.95, ignoreStruct);
+            double want = Agent.YawTo(wp.X - a.X, wp.Z - a.Z);
+            double diff = Agent.AngleDiff(want, a.Yaw);
+            a.Input.Steer = Math.Max(-1, Math.Min(1, diff * 2.2));
+            a.Input.Throttle = throttle * (Math.Abs(diff) > 1.4 ? 0.45 : 1.0);
+            a.Input.Face = want;
+        }
+
+        MobaStructure? NearestEnemyStruct(MobaState moba, int myTeam, double x, double z, double maxRange)
+        {
+            MobaStructure? best = null;
+            double bd = maxRange;
+            foreach (var st in moba.Structures)
+            {
+                if (st.Destroyed || st.Team == myTeam) continue;
+                double d = Dist2D(x, z, st.Cx, st.Cz) - st.Radius;
+                if (d < bd) { bd = d; best = st; }
+            }
+            return best;
+        }
+
+        MobaStructure? FindMobaGoalStruct(MobaState moba, Agent a)
+        {
+            int enemyTeam = 1 - a.Team;
+            if (a.MobaLane != 0)
+            {
+                foreach (var st in moba.Structures)
+                    if (!st.Destroyed && st.Team == enemyTeam && !st.IsCrystal && st.Lane == a.MobaLane)
+                        return st;
+            }
+            else
+            {
+                // 中野游走兵团：若敌方双塔犹存先就近帮破一路以剥除水晶 60% 护盾
+                MobaStructure? nearestOuter = null;
+                double od = double.PositiveInfinity;
+                foreach (var st in moba.Structures)
+                {
+                    if (st.Destroyed || st.Team == a.Team || st.IsCrystal) continue;
+                    double d = Dist2D(a.X, a.Z, st.Cx, st.Cz);
+                    if (d < od) { od = d; nearestOuter = st; }
+                }
+                if (nearestOuter != null) return nearestOuter;
+            }
+            foreach (var st in moba.Structures)
+                if (!st.Destroyed && st.Team == enemyTeam && st.IsCrystal)
+                    return st;
+            return NearestEnemyStruct(moba, a.Team, a.X, a.Z, 200.0);
+        }
+
+        bool AttackOrApproachStruct(Agent a, MobaState moba, MobaStructure st)
+        {
+            double dist = Dist2D(a.X, a.Z, st.Cx, st.Cz);
+            var w = Agent.WeaponOf(a);
+            if (Defs.IsRanged(w.Cls) && a.Arrows > 0)
+            {
+                if (dist <= 20.0)
+                {
+                    if (w.Cls == WeaponClass.Crossbow && !a.Loaded)
+                    { if (Agent.CanAct(a)) a.Input.Attack = Dir.Up; return true; }
+                    double sy = _battle.Terrain.HillHeight(st.Cx, st.Cz) + (st.IsCrystal ? 2.5 : 3.2);
+                    a.Input.Face = Agent.YawTo(st.Cx - a.X, st.Cz - a.Z);
+                    a.Input.Aim = (st.Cx, sy, st.Cz);
+                    a.Input.Lob = false;
+                    var br = GetBrain(a);
+                    if (a.Action.Kind == "draw") a.Input.AttackHeld = a.Action.T < 0.7;
+                    else if (Agent.CanAct(a) && Math.Abs(Agent.AngleDiff(a.Input.Face, a.Yaw)) < 0.25)
+                    { a.Input.Attack = Dir.Up; a.Input.AttackHeld = true; br.DrawFor = 0.7; }
+                    return true;
+                }
+                SteerMobaFoot(a, moba, st.Cx, st.Cz, st);
+                return true;
+            }
+
+            if (Defs.IsRanged(w.Cls))
+            {
+                int meleeIdx = Array.FindIndex(a.Troop.Weapons, id => !Defs.IsRanged(WeaponsData.Weapons[id].Cls));
+                if (meleeIdx >= 0 && Agent.CanAct(a)) a.Input.Swap = meleeIdx;
+            }
+
+            double reach = Reach(a);
+            if (dist <= st.Radius + reach + 1.0)
+            {
+                if (Agent.Mounted(a)) a.Input.Throttle = 0;
+                else { a.Input.MoveX = a.Input.MoveZ = 0; }
+                a.Input.Face = Agent.YawTo(st.Cx - a.X, st.Cz - a.Z);
+                if (a.Action.Kind == "attack" && !a.Action.Released)
+                    a.Input.AttackHeld = false;
+                else if (Agent.CanAct(a))
+                {
+                    a.Input.Attack = w.Swing > 0 ? Dir.Up : Dir.Down;
+                    a.Input.AttackHeld = false;
+                }
+                return true;
+            }
+
+            if (Agent.Mounted(a)) SteerMobaRide(a, moba, st.Cx, st.Cz, 1.0, st);
+            else SteerMobaFoot(a, moba, st.Cx, st.Cz, st);
+            return true;
+        }
+
+        bool MobaTick(Agent a, Brain b, GroupOrder order, Agent? target, double dt)
+        {
+            var moba = _battle.Moba!;
+            double targetDist = target != null ? Dist2D(a.X, a.Z, target.X, target.Z) : double.PositiveInfinity;
+            bool targetLos = target != null && moba.Nav.HasLineOfSight(a.X, a.Z, target.X, target.Z, 0.55);
+
+            // 1) 尊重玩家战场手动指令（移动与定点集结）
+            if (order.Order == Orders.Hold)
+            {
+                double dO = Dist2D(a.X, a.Z, order.X, order.Z);
+                if (dO > 4.5)
+                {
+                    if (Agent.Mounted(a)) SteerMobaRide(a, moba, order.X, order.Z, 1.0);
+                    else SteerMobaFoot(a, moba, order.X, order.Z);
+                    return true;
+                }
+                var nearSt = NearestEnemyStruct(moba, a.Team, a.X, a.Z, 11.5);
+                if (nearSt != null && (target == null || targetDist > 5.5))
+                    return AttackOrApproachStruct(a, moba, nearSt);
+                return false;
+            }
+
+            // 2) 草丛刺客（双手剑 / 狂战士）：前期潜入河口草丛隐身蓄势，敌人迫近再破隐伏击
+            bool isBushAssassin = a.Troop.Id is "kd_swordsman" or "cl_berserker";
+            if (isBushAssassin && !b.AmbushDone && _battle.Time < 15.0)
+            {
+                if (a.InBush && target != null && targetLos && targetDist <= 10.5)
+                {
+                    b.AmbushDone = true;
+                }
+                else
+                {
+                    MobaBushZone? bestBush = null;
+                    double bestBd = 24.0;
+                    foreach (var bz in moba.Bushes)
+                    {
+                        double bd = Dist2D(a.X, a.Z, bz.Cx, bz.Cz);
+                        if (bd < bestBd) { bestBd = bd; bestBush = bz; }
+                    }
+                    if (bestBush != null)
+                    {
+                        if (a.InBush)
+                        {
+                            if (b.AmbushUntil < 0) b.AmbushUntil = _battle.Time + 2.0;
+                            if (_battle.Time < b.AmbushUntil)
+                            {
+                                a.Input.MoveX = a.Input.MoveZ = 0;
+                                a.Input.Face = Agent.YawTo(0, a.Team == 0 ? -1 : 1);
+                                return true;
+                            }
+                            b.AmbushDone = true;
+                        }
+                        else
+                        {
+                            SteerMobaFoot(a, moba, bestBush.Cx, bestBush.Cz);
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            // 3) 骑兵野区神符抢夺与侧翼穿插包抄
+            if (Agent.Mounted(a))
+            {
+                if (target != null && targetLos && targetDist < 14.0)
+                    return false; // 交给骑战或骑射贴身战斗
+                MobaRune? activeRune = null;
+                double rdBest = 28.0;
+                foreach (var r in moba.Runes)
+                {
+                    if (!r.Active) continue;
+                    double rd = Dist2D(a.X, a.Z, r.Cx, r.Cz);
+                    if (rd < rdBest) { rdBest = rd; activeRune = r; }
+                }
+                if (activeRune != null)
+                {
+                    if (a.Troop.Role == Role.HorseArcher && target != null && targetDist < 12.0) return false;
+                    SteerMobaRide(a, moba, activeRune.Cx, activeRune.Cz, 1.0);
+                    return true;
+                }
+                if (moba.Altar.Owner != a.Team && _battle.Time < 20.0 && Dist2D(a.X, a.Z, moba.Altar.Cx, moba.Altar.Cz) < 25.0)
+                {
+                    if (a.Troop.Role == Role.HorseArcher && target != null && targetDist < 18.0) return false;
+                    SteerMobaRide(a, moba, moba.Altar.Cx, moba.Altar.Cz, 1.0);
+                    return true;
+                }
+                if (target != null && targetDist < 34.0) return false;
+                var goalCav = FindMobaGoalStruct(moba, a);
+                if (goalCav != null) return AttackOrApproachStruct(a, moba, goalCav);
+                return false;
+            }
+
+            // 4) 中路圣泉争夺组（长戟兵 / 赤牙战士 / 圣泉增援）：优先夺下中央祭坛
+            if (a.MobaLane == 0 && !isBushAssassin)
+            {
+                double altarDist = Dist2D(a.X, a.Z, moba.Altar.Cx, moba.Altar.Cz);
+                if (moba.Altar.Owner != a.Team && altarDist < 32.0)
+                {
+                    if (target != null && targetLos && targetDist < 7.0) return false;
+                    if (altarDist > 3.2) { SteerMobaFoot(a, moba, moba.Altar.Cx, moba.Altar.Cz); return true; }
+                    if (target == null || !targetLos || targetDist > 6.5)
+                    {
+                        a.Input.MoveX = a.Input.MoveZ = 0;
+                        if (Agent.HasShield(a) && ArrowsIncoming(a)) a.Input.Block = Dir.Up;
+                        return true;
+                    }
+                }
+            }
+
+            // 5) 边路推塔协同：重锤拆塔 > 盾卫抗塔 > 弓手远程消耗 > 清线压塔
+            var goalSt = FindMobaGoalStruct(moba, a);
+            if (goalSt != null)
+            {
+                double sd = Dist2D(a.X, a.Z, goalSt.Cx, goalSt.Cz);
+                bool isSiegeBreaker = a.Troop.Id is "kd_hammer" or "cl_crusher";
+                if (isSiegeBreaker && sd <= 12.0 && (target == null || !targetLos || targetDist > 2.6))
+                    return AttackOrApproachStruct(a, moba, goalSt);
+
+                bool isTankShield = a.Troop.Id is "kd_guard" or "cl_guardian";
+                if (isTankShield && sd <= 14.0 && (target == null || !targetLos || targetDist > 6.5))
+                    return AttackOrApproachStruct(a, moba, goalSt);
+
+                if (a.Troop.Role == Role.Archer)
+                {
+                    if (target != null && targetLos && targetDist <= 22.0) return false;
+                    return AttackOrApproachStruct(a, moba, goalSt);
+                }
+
+                if (target == null || !targetLos || targetDist > 8.5)
+                    return AttackOrApproachStruct(a, moba, goalSt);
+            }
+            return false;
         }
     }
 
@@ -1760,6 +2059,8 @@ namespace WarTable.Sim
         public int     ShotTarget;
         public bool    ShotLow;
         public bool    ShotHigh;
+        public bool    AmbushDone;
+        public double  AmbushUntil = -1.0;
     }
 
     // ══════════════════════════════════════════════════════════════════

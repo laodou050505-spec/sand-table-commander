@@ -42,15 +42,11 @@ namespace WarTable.EditorTools
                 var pf = AssetDatabase.LoadAssetAtPath<GameObject>($"{DemoFigures.PrefabDir}/{b.troop}.prefab");
                 var group = new GameObject(b.troop).transform;
                 group.SetParent(root.transform, false);
-                bool onWall = BoardMap.SiegeEnabled && d.team == 1 && !d.mounted && Mathf.Abs(b.z - BoardMap.WallZ) < 1.0f;
                 foreach (var s in Troops.LineSlots(b))
                 {
-                    float x = s.x + (onWall ? 0f : ((float)rnd.NextDouble() - 0.5f) * 0.25f);
-                    float z = s.y + (onWall ? 0f : ((float)rnd.NextDouble() - 0.5f) * 0.25f);
-                    // 落在实际地形网格上或攻城城墙顶部走道上
-                    var (pos, up) = onWall
-                        ? (new Vector3(x, BoardMap.WallTopY, z) * BoardMap.Yard, Vector3.up)
-                        : Ground(x, z);
+                    float x = s.x + ((float)rnd.NextDouble() - 0.5f) * 0.25f;
+                    float z = s.y + ((float)rnd.NextDouble() - 0.5f) * 0.25f;
+                    var (pos, up) = Ground(x, z);
                     // 我军面朝 −z（朝敌人），敌军面朝 +z；手摆的棋子略有歪斜
                     float yaw = (d.team == 0 ? 180f : 0f) + ModelYaw + ((float)rnd.NextDouble() - 0.5f) * 10f;
                     GameObject go;

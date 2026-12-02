@@ -43,7 +43,7 @@ namespace WarTable.EditorTools
             BuildWater(root.transform);
             FloatingIslandBuilder.BuildIslandBase(root.transform);
             FloatingIslandBuilder.BuildWaterfalls(root.transform);
-            SiegeWallBuilder.Build(root.transform);
+            MobaArenaBuilder.Build(root.transform);
             ScatterBuilder.Build(root.transform);
             BuildPreview();
             EditorSceneManager.MarkSceneDirty(root.scene);

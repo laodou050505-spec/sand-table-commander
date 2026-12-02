@@ -39,11 +39,12 @@ namespace WarTable.Game
 
         // 11-08 用户：撤退 / 溃逃时看不到溃逃的信号——溃兵整个人（连底座的队伍色圈）褪成灰白，一眼看出“这人崩了、不算兵力了”；
         // 重整（士气回升）就恢复原色。敌我一样。用 MaterialPropertyBlock，不改共享材质
-        bool routShown;
+        bool routShown, stealthShown, mobaShieldShown;
         Renderer[] tintRs;
         static MaterialPropertyBlock routMpb;
-        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), EmissionId = Shader.PropertyToID("_EmissionColor");
+        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), EmissionId = Shader.PropertyToID("_EmissionColor"), WorldTintId = Shader.PropertyToID("_WorldTint");
         static readonly Color RoutBase = new(0.62f, 0.62f, 0.6f, 1f), RoutGlow = new(0.24f, 0.24f, 0.22f, 1f);
+        static readonly Color StealthTint = new(0.42f, 0.68f, 0.78f, 1f), ShieldGlow = new(0.32f, 0.22f, 0.04f, 1f);
 
         /// <summary>触发受击瞬间闪白（配合 Socket_Chest 受击爆发增强打击感）。</summary>
         public void TriggerHitFlash(float intensity = 0.85f) => hitFlash = Mathf.Max(hitFlash, intensity);
@@ -79,9 +80,12 @@ namespace WarTable.Game
             foreach (var r in tintRs)
             {
                 if (!r) continue;
-                if (!routShown && hitFlash <= 0.001f) { r.SetPropertyBlock(null); continue; }
+                if (!routShown && !stealthShown && !mobaShieldShown && hitFlash <= 0.001f)
+                { r.SetPropertyBlock(null); continue; }
                 routMpb.Clear();
                 if (routShown) { routMpb.SetColor(BaseColorId, RoutBase); routMpb.SetColor(EmissionId, RoutGlow); }
+                else if (stealthShown) { routMpb.SetColor(WorldTintId, StealthTint); }
+                else if (mobaShieldShown) { routMpb.SetColor(EmissionId, ShieldGlow); }
                 if (hitFlash > 0.001f) routMpb.SetFloat(FlashId, hitFlash);
                 r.SetPropertyBlock(routMpb);
             }
@@ -199,7 +203,13 @@ namespace WarTable.Game
         {
             var a = Agent;
             bool rout = a.Routed && a.Alive && !a.Gone;
-            if (rout != routShown) ShowRout(rout);
+            bool stealth = a.Stealthed && a.Alive && !a.Gone;
+            bool shield = a.ShieldBonusHp > 0.5 && a.Alive && !a.Gone;
+            if (rout != routShown || stealth != stealthShown || shield != mobaShieldShown)
+            {
+                routShown = rout; stealthShown = stealth; mobaShieldShown = shield;
+                ApplyTintAndFlash();
+            }
             if (a.Gone)
             {
                 if (Root.activeSelf) Root.SetActive(false);

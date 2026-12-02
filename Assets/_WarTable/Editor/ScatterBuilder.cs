@@ -44,6 +44,14 @@ namespace WarTable.EditorTools
             {
                 if (Mathf.Abs(x) > BoardMap.HalfX - 0.8f || Mathf.Abs(z) > BoardMap.HalfZ - 0.8f) return;
                 if (BoardMap.WallBaseBlend(x, z) > 0.35f) return;
+                if (BoardMap.MobaEnabled)
+                {
+                    if (BoardMap.MobaFlatBlend(x, z, out _) > 0.25f) return;
+                    foreach (var mw in BoardMap.MobaWalls)
+                        if (Mathf.Abs(x - mw.Cx) <= mw.HalfW + 1.2f && Mathf.Abs(z - mw.Cz) <= mw.HalfD + 1.2f) return;
+                    foreach (var mt in BoardMap.MobaTowers)
+                        if ((x - mt.Cx) * (x - mt.Cx) + (z - mt.Cz) * (z - mt.Cz) <= (mt.Radius + 2.0f) * (mt.Radius + 2.0f)) return;
+                }
                 Vector3 n = Normal(x, z);
                 Color w = BoardMap.Weights(x, z, n);
                 if (w.g > 0.2f || w.a > 0.15f || w.b > 0.45f || InField(x, z) || UnderProp(x, z, 0.25f)) return;

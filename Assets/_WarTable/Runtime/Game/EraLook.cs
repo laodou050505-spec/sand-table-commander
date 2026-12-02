@@ -249,23 +249,40 @@ namespace WarTable.Game
                     string mname = r.sharedMaterial ? r.sharedMaterial.name : "";
                     if (space)
                     {
-                        if (mname.Contains("SiegeRoof") || mname.Contains("SiegeBanner"))
+                        if (mname.Contains("Bush"))
                         {
-                            mpb.SetColor("_BaseColor", new Color(0.18f, 0.30f, 0.48f));
-                            mpb.SetColor("_ShadowColor", new Color(0.08f, 0.14f, 0.24f));
-                            mpb.SetColor("_EmissionColor", new Color(0.12f, 0.42f, 0.62f));
+                            mpb.SetColor("_BaseColor", new Color(0.14f, 0.60f, 0.72f));
+                            mpb.SetColor("_ShadowColor", new Color(0.06f, 0.22f, 0.36f));
+                            mpb.SetColor("_EmissionColor", new Color(0.05f, 0.30f, 0.42f));
+                        }
+                        else if (mname.Contains("Rock"))
+                        {
+                            mpb.SetColor("_BaseColor", new Color(0.30f, 0.34f, 0.44f));
+                            mpb.SetColor("_ShadowColor", new Color(0.12f, 0.14f, 0.22f));
+                        }
+                        else if (mname.Contains("SiegeRoof") || mname.Contains("SiegeBanner") || mname.Contains("BlueRoof"))
+                        {
+                            mpb.SetColor("_BaseColor", new Color(0.18f, 0.34f, 0.58f));
+                            mpb.SetColor("_ShadowColor", new Color(0.08f, 0.14f, 0.28f));
+                            mpb.SetColor("_EmissionColor", new Color(0.10f, 0.40f, 0.64f));
+                        }
+                        else if (mname.Contains("RedRoof"))
+                        {
+                            mpb.SetColor("_BaseColor", new Color(0.56f, 0.18f, 0.26f));
+                            mpb.SetColor("_ShadowColor", new Color(0.22f, 0.08f, 0.14f));
+                            mpb.SetColor("_EmissionColor", new Color(0.36f, 0.08f, 0.14f));
                         }
                         else if (mname.Contains("SiegeWood"))
                         {
                             mpb.SetColor("_BaseColor", new Color(0.32f, 0.36f, 0.44f));
                             mpb.SetColor("_ShadowColor", new Color(0.14f, 0.16f, 0.24f));
                         }
-                        else if (mname.Contains("SiegeStone") || mname.Contains("SiegeDeck") || mname.Contains("SiegeTrim"))
+                        else if (mname.Contains("Stone") || mname.Contains("Deck") || mname.Contains("Trim"))
                         {
-                            var spaceWallTex = spcRoad ? spcRoad : moonRoad;
+                            var spaceWallTex = moonRoad ? moonRoad : spcRoad;
                             if (spaceWallTex) mpb.SetTexture("_BaseMap", spaceWallTex);
-                            mpb.SetColor("_BaseColor", new Color(0.54f, 0.60f, 0.72f));
-                            mpb.SetColor("_ShadowColor", new Color(0.22f, 0.26f, 0.38f));
+                            mpb.SetColor("_BaseColor", new Color(0.68f, 0.74f, 0.84f));
+                            mpb.SetColor("_ShadowColor", new Color(0.24f, 0.28f, 0.40f));
                         }
                         else
                         {
