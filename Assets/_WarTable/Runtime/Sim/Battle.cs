@@ -144,9 +144,15 @@ namespace WarTable.Sim
         /// <summary>布阵块列表（AI 用）。</summary>
         public List<BlockPlan>? Plan;
 
-        // 攻城/梯子：已删除实现；保留属性供 AI.cs 调用
-        public bool Siege => false;
+        // ── 攻城/梯子（挂载 Terrain.Wall 即自动激活）──────────────────────
+        public bool Siege => Terrain?.Wall != null;
         public List<double> Ladders { get; } = new();
+
+        public void SyncWallLadders()
+        {
+            if (Ladders.Count == 0 && Terrain?.Wall is { Ladders: { Length: > 0 } wl })
+                Ladders.AddRange(wl);
+        }
 
         // ── 私有字段 ────────────────────────────────────────────────────────
         private int nextProjectile = 1;
@@ -256,6 +262,7 @@ namespace WarTable.Sim
         /// <summary>推进一个物理帧（dt 秒）。</summary>
         public void Step(double dt)
         {
+            SyncWallLadders();
             Events.Clear();
             if (Deploying)
             {
@@ -550,18 +557,56 @@ namespace WarTable.Sim
             yawRate[a.Id] = (yaw0 == a.Yaw) ? 0 : AgentOps.AngleDiff(a.Yaw, yaw0) / dt;
 
             double nx = a.X + a.Vx * dt, nz = a.Z + a.Vz * dt;
-            a.Climbing = false; // 围攻梯子逻辑已删除
+            bool isMounted = AgentOps.Mounted(a);
+            var sw = Terrain?.Wall;
 
-            if (Terrain?.Passable(nx, nz) ?? true)
+            // 云梯攀爬与城头过渡逻辑
+            a.Climbing = false;
+            if (sw != null && !isMounted && Ladders.Count > 0)
+            {
+                double outer = sw.Z - sw.Inside * (sw.Thick * 0.5);
+                bool nearLadderX = false;
+                double bestLx = 0;
+                foreach (var lx in Ladders)
+                    if (Math.Abs(a.X - lx) <= 1.2) { nearLadderX = true; bestLx = lx; break; }
+
+                bool atLadderZone = nearLadderX
+                    && ((a.Z - outer) * sw.Inside >= -1.6)
+                    && (Math.Abs(a.Z - sw.Z) <= sw.Thick * 0.5 + 1.2)
+                    && (a.Y < sw.TopY - 0.35 || Math.Abs(nz - sw.Z) <= sw.Thick * 0.5);
+
+                if (atLadderZone && a.Y < sw.TopY - 0.15 && (a.Input.MoveZ * sw.Inside > 0.15 || a.Y > sw.BaseY + 0.6))
+                {
+                    a.Climbing = true;
+                    nx = a.X + Math.Clamp(bestLx - a.X, -1.5 * dt, 1.5 * dt);
+                    if ((a.Z - outer) * sw.Inside >= -0.7 && a.Y < sw.TopY - 0.35)
+                    {
+                        a.Y = Math.Min(sw.TopY, a.Y + 2.9 * dt);
+                        double targetZ = outer + sw.Inside * 0.35;
+                        nz = a.Z + Math.Clamp(targetZ - a.Z, -1.2 * dt, 1.2 * dt);
+                    }
+                    if (a.Y >= sw.TopY - 0.25)
+                    {
+                        a.Y = sw.TopY;
+                        double stepInZ = outer + sw.Inside * 1.15;
+                        if (Terrain?.Passable(bestLx, stepInZ, a.Y, false, false) ?? true)
+                        { nx = bestLx; nz = stepInZ; }
+                        a.Climbing = false;
+                    }
+                }
+            }
+
+            if (Terrain?.Passable(nx, nz, a.Y, isMounted, a.Climbing) ?? true)
             { a.X = nx; a.Z = nz; }
-            else if (Terrain?.Passable(nx, a.Z) ?? true)
+            else if (Terrain?.Passable(nx, a.Z, a.Y, isMounted, a.Climbing) ?? true)
             { a.X = nx; a.Vz = 0; }
-            else if (Terrain?.Passable(a.X, nz) ?? true)
+            else if (Terrain?.Passable(a.X, nz, a.Y, isMounted, a.Climbing) ?? true)
             { a.Z = nz; a.Vx = 0; }
             else
             { a.Vx = a.Vz = 0; if (a.Mount?.Alive == true) a.Mount.Speed = 0; }
 
-            a.Y = Terrain?.Height(a.X, a.Z) ?? 0;
+            if (!a.Climbing)
+                a.Y = Terrain?.HeightAt(a.X, a.Z, a.Y, isMounted) ?? 0;
 
             bool leaving = a.Routed || a.Retreating;
             double half = Terrain?.Half ?? 110;
@@ -583,7 +628,7 @@ namespace WarTable.Sim
             h.Yaw += (rng() - 0.5) * dt * 1.5;
             double hx = h.X + AgentOps.ForwardX(h.Yaw) * h.Speed * dt;
             double hz = h.Z + AgentOps.ForwardZ(h.Yaw) * h.Speed * dt;
-            if (!(Terrain?.Passable(hx, hz) ?? true)) { h.Speed = 0; return; }
+            if (!(Terrain?.Passable(hx, hz, 0, true, false) ?? true)) { h.Speed = 0; return; }
             h.X = hx; h.Z = hz;
             double half = Terrain?.Half ?? 110;
             h.X = Math.Max(-half, Math.Min(half, h.X));
@@ -630,7 +675,7 @@ namespace WarTable.Sim
             foreach (var a in Agents)
             {
                 if (!a.Alive || a.Gone || a.Climbing) continue;
-                a.Y = Terrain?.Height(a.X, a.Z) ?? 0;
+                a.Y = Terrain?.HeightAt(a.X, a.Z, a.Y, AgentOps.Mounted(a)) ?? 0;
             }
         }
 
@@ -638,7 +683,7 @@ namespace WarTable.Sim
         {
             double nx = a.X + dx, nz = a.Z + dz;
             if (a.Climbing) return;
-            if (!(Terrain?.Passable(nx, nz) ?? true)) return;
+            if (!(Terrain?.Passable(nx, nz, a.Y, AgentOps.Mounted(a), false) ?? true)) return;
             a.X = nx; a.Z = nz;
         }
 
@@ -884,6 +929,41 @@ namespace WarTable.Sim
             bool m = AgentOps.Mounted(a);
             var (ox, oy, oz) = BodyOrigin(a);
             double cos = Math.Cos(AgentOps.AimYaw(a)), sin = Math.Sin(AgentOps.AimYaw(a));
+
+            // 攻城破门结算（放在 near.Count == 0 检查前，避免门后守军在 4.5 码外时锤兵挥空）
+            var sw = Terrain?.Wall;
+            if (sw != null && sw.GateClosed && !m && a.Team == 0 && !act.Done
+                && Math.Abs(a.X) <= sw.Gate + 0.8 && a.Y < sw.BaseY + 1.5)
+            {
+                double outerZ = sw.Z - sw.Inside * (sw.Thick * 0.5);
+                if (Math.Abs(a.Z - outerZ) <= reach + 1.55)
+                {
+                    double tGate = Math.Min(t1, info.LiveTo);
+                    if (!act.Struck.Contains(-1) && tGate >= info.LiveFrom)
+                    {
+                        act.Struck.Add(-1);
+                        bool isBreaker = w.SwingType == DamageType.Blunt
+                            || (w.ShieldBonus ?? 1.0) > 1.0
+                            || a.Troop.Id is "kd_hammer" or "cl_crusher";
+                        double gateDmg = w.Swing * (isBreaker ? 2.8 : 0.75);
+                        sw.GateHp = Math.Max(0.0, sw.GateHp - gateDmg);
+                        bool broken = sw.GateHp <= 0.0;
+                        if (broken) sw.GateClosed = false;
+                        Events.Add(new GateHitEvent
+                        {
+                            Attacker = a.Id,
+                            Damage = gateDmg,
+                            Hp = sw.GateHp,
+                            MaxHp = sw.GateMaxHp,
+                            Broken = broken,
+                            X = Math.Clamp(a.X, -sw.Gate + 0.4, sw.Gate - 0.4),
+                            Y = sw.BaseY + 1.8,
+                            Z = outerZ
+                        });
+                        if (broken) Events.Add(new GateEvent());
+                    }
+                }
+            }
 
             var near = new List<(Agent b, List<Capsule> caps)>();
             foreach (var b in Agents)
@@ -1394,6 +1474,32 @@ namespace WarTable.Sim
                 p.Z += p.Vz * dt;
                 p.Vy -= GravityConst * dt;
                 double g1 = Terrain?.Height(p.X, p.Z) ?? 0;
+
+                // 攻城战：城墙实体砖体与关闭大城门阻截箭矢
+                var swProj = Terrain?.Wall;
+                if (swProj != null && Math.Abs(p.X) <= (swProj.HalfLength > 0 ? swProj.HalfLength : 40.0))
+                {
+                    bool inWallZ = Math.Abs(p.Z - swProj.Z) <= swProj.Thick * 0.5;
+                    bool isOpenGate = Math.Abs(p.X) < swProj.Gate && !swProj.GateClosed && p.Y < swProj.TopY - 0.4;
+                    if (inWallZ && !isOpenGate)
+                    {
+                        if (y0 >= swProj.TopY && p.Y <= swProj.TopY)
+                        {
+                            double kkTop = (y0 - swProj.TopY) / Math.Max(1e-6, y0 - p.Y);
+                            p.X = x0 + (p.X - x0) * kkTop;
+                            p.Z = z0 + (p.Z - z0) * kkTop;
+                            p.Y = swProj.TopY + 0.05;
+                            p.Stuck = true;
+                            continue;
+                        }
+                        if (p.Y < swProj.TopY - 0.15)
+                        {
+                            p.Stuck = true;
+                            continue;
+                        }
+                    }
+                }
+
                 if (p.Y <= g1)
                 {
                     double g0 = Terrain?.Height(x0, z0) ?? 0;
@@ -1450,6 +1556,15 @@ namespace WarTable.Sim
                     foreach (var c in caps2)
                     {
                         if (DistToSegment(px, py, pz, c) > c.R) continue;
+                        var swArrow = Terrain?.Wall;
+                        if (swArrow != null && b.Y >= swArrow.TopY - 1.5
+                            && (y0 < swArrow.TopY || (p.Vz * swArrow.Inside) > 0)
+                            && rng() < 0.45)
+                        {
+                            p.X = px; p.Y = py; p.Z = pz;
+                            p.Stuck = true;
+                            return null;
+                        }
                         double bearing3 = AgentOps.AngleDiff(AgentOps.YawTo(-p.Vx, -p.Vz), b.Yaw);
                         if (!c.IsMount && AgentOps.ShieldOnBack(b) && Math.Abs(bearing3) > Math.PI - 0.9)
                         {

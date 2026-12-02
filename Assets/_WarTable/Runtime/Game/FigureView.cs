@@ -173,13 +173,26 @@ namespace WarTable.Game
         static Vector3 ToLocal(double x, double y, double z) => new Vector3(-(float)x, (float)y, (float)z) * BoardMap.Yard;
         static Quaternion Yaw(double yaw) => Quaternion.Euler(0, 180f - (float)yaw * Mathf.Rad2Deg, 0);
 
-        /// <summary>摆在地形网格上（不是高度函数：网格和函数差几毫米，坡上会半埋），底座顺坡、人物直立。</summary>
+        /// <summary>摆在地形网格或立体城防走道/云梯上；高空状态（simY 显著高于地面）直接踩实 simY，爬梯时微幅前倾贴梯。</summary>
         void Place(Transform t, Transform upright, double x, double z, double yaw)
+            => Place(t, upright, x, 0.0, z, yaw, false, false);
+
+        void Place(Transform t, Transform upright, double x, double y, double z, double yaw, bool climbing, bool onSiegeHeight)
         {
             var (pos, up) = ground(-(float)x, (float)z);
+            float simY = (float)y * BoardMap.Yard;
+            if (onSiegeHeight && (climbing || simY > pos.y + 0.003f))
+            {
+                pos = new Vector3(-(float)x, (float)y, (float)z) * BoardMap.Yard;
+                up = Vector3.up;
+            }
             t.localPosition = pos;
             t.localRotation = Quaternion.FromToRotation(Vector3.up, up) * Yaw(yaw);
-            if (upright) upright.rotation = Quaternion.FromToRotation(upright.up, t.parent.up) * upright.rotation;
+            if (upright)
+            {
+                upright.rotation = Quaternion.FromToRotation(upright.up, t.parent.up) * upright.rotation;
+                if (climbing) upright.Rotate(Vector3.right, 16f, Space.Self);
+            }
         }
 
         public void Update(float dt)
@@ -207,8 +220,8 @@ namespace WarTable.Game
             double showYaw = reacting ? LookYaw(a.Yaw, rw) : a.Yaw;
             UpdateMount(a, onHorse, dt, showYaw);
 
-            // ── 位置（骑手坐在鞍点；原型 toWorld + SADDLE）
-            Place(Root.transform, figure, a.X, a.Z, showYaw - hip);
+            // ── 位置（骑手坐在鞍点；攻城状态下兼顾城头走道、石阶坡道与云梯高程）
+            Place(Root.transform, figure, a.X, a.Y, a.Z, showYaw - hip, a.Climbing, BoardMap.SiegeEnabled && !onHorse);
             if (onHorse)
             {
                 var s = a.Mount!.Kind == "wolf" ? SaddleWolf : SaddleHorse;

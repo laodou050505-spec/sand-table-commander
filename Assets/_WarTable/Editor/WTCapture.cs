@@ -5,6 +5,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using WarTable.Campaign;
 using WarTable.Game;
+using WarTable.Sim;
 
 namespace WarTable.EditorTools
 {
@@ -122,13 +123,16 @@ namespace WarTable.EditorTools
                 var panoLook = new Vector3(0f, -0.10f, -0.02f);
                 Shot(Path.Combine(outDir, "02c_island_panorama.png"), panoPos, panoLook, 50f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
 
-                // 中古卡通主战场近景（清晰展示阶梯高台、石板广场与无底座棋子踩地清晰暖阳长阴影）
-                var medClosePos = board.transform.TransformPoint(new Vector3(-0.22f, 0.14f, 0.40f));
-                var medCloseLook = board.transform.TransformPoint(new Vector3(-0.02f, 0.03f, 0.12f));
-                Shot(Path.Combine(outDir, "02b_medieval_closeup.png"), medClosePos, medCloseLook, 42f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
+                // 中古卡通主战场近景（3/4 电影视角聚焦宏伟城墙、中央铁钉大城门、门前锤盾攻城阵、右侧云梯与城头红军弓手）
+                var medClosePos = board.transform.TransformPoint(new Vector3(-0.18f, 0.145f, 0.17f));
+                var medCloseLook = board.transform.TransformPoint(new Vector3(-0.01f, 0.045f, -0.095f));
+                Shot(Path.Combine(outDir, "02b_medieval_closeup.png"), medClosePos, medCloseLook, 44f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
+
+                // 2f. 真实 45 秒模拟高潮战况实时大片（重锤破门瞬间 + 步兵爬梯登城肉搏 + 弓矢齐发 + 骑士绕翼/穿门冲锋）
+                if (armPrev) armPrev.gameObject.SetActive(false);
+                CaptureSiegeLiveBattle(board.transform, outDir);
 
                 // 2d. 欧美卡通标杆切片超清特写 + 2e. 活体奔跑与剑斧硬撼交锋动态实拍（临时隐藏大军阵列）
-                if (armPrev) armPrev.gameObject.SetActive(false);
                 CaptureHeroSliceShowcase(board.transform, outDir);
                 CaptureLiveCombatAction(board.transform, outDir);
                 if (armPrev) armPrev.gameObject.SetActive(true);
@@ -335,6 +339,68 @@ namespace WarTable.EditorTools
             }
         }
 
+        static void CaptureSiegeLiveBattle(Transform board, string outDir)
+        {
+            var view = Object.FindFirstObjectByType<BattleView>(FindObjectsInactive.Include);
+            if (!view)
+            {
+                Debug.LogWarning("[WTCapture] 未找到 BattleView，跳过 09_siege_battle_live.png 拍摄");
+                return;
+            }
+            var oldEra = Settings.Era;
+            try
+            {
+                Settings.Era = 0;
+                var terrain = new BoardTerrain(40.0);
+                var plan = Deploy.DefaultPlan(Scenario.DefaultArmies, terrain, 34.0);
+                var (battle, _) = Scenario.SetupBattle(Scenario.DefaultArmies, null, seed: 7, distance: 34.0, plan: plan, terrain: terrain);
+                var ai = new WarTable.Sim.AI(battle);
+                var allGroups = new System.Collections.Generic.List<string>(Groups.All);
+                ai.SetOrder(0, allGroups, Orders.Auto, 0, 0, 0);
+                ai.SetOrder(1, allGroups, Orders.Auto, 0, 0, 0);
+
+                view.Build(battle, board);
+                var wall = terrain.Wall;
+                const float dt = 1f / 30f;
+                float afterBreak = -1f;
+
+                for (int step = 0; step < 720; step++)
+                {
+                    ai.Update(dt);
+                    battle.Step(dt);
+                    view.Sync(dt, battle.Events);
+
+                    if (wall != null && !wall.GateClosed)
+                    {
+                        if (afterBreak < 0f) afterBreak = 0f;
+                        else afterBreak += dt;
+                        if (afterBreak >= 2.35f) break;
+                    }
+                    else if (battle.Time >= 18.0)
+                    {
+                        break;
+                    }
+                }
+
+                if (wall != null && view.gateView)
+                    view.gateView.SetInstantState(wall.GateHp, wall.GateMaxHp, !wall.GateClosed);
+
+                foreach (var ps in board.GetComponentsInChildren<ParticleSystem>(true))
+                    if (ps.gameObject.activeInHierarchy) ps.Simulate(0.35f, true, false);
+
+                var camPos = board.TransformPoint(new Vector3(0.22f, 0.24f, 0.27f));
+                var lookAt = board.TransformPoint(new Vector3(0.01f, 0.045f, -0.105f));
+                Shot(Path.Combine(outDir, "09_siege_battle_live.png"), camPos, lookAt, 54f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
+                Debug.Log($"[WTCapture] 攻城实时战况已拍 t={battle.Time:F2}s gateClosed={wall?.GateClosed}");
+            }
+            finally
+            {
+                view.Clear();
+                if (view.gateView) view.gateView.ResetGate();
+                Settings.Era = oldEra;
+            }
+        }
+
         static GameObject BuildEraPreview(Transform board, string eraFolder)
         {
             var root = new GameObject("__EraPreview_" + eraFolder);
@@ -347,10 +413,14 @@ namespace WarTable.EditorTools
                 var pf = AssetDatabase.LoadAssetAtPath<GameObject>(path)
                          ?? AssetDatabase.LoadAssetAtPath<GameObject>($"{DemoFigures.PrefabDir}/{b.troop}.prefab");
                 if (!pf) continue;
+                bool onWall = BoardMap.SiegeEnabled && d.team == 1 && !d.mounted && Mathf.Abs(b.z - BoardMap.WallZ) < 1.0f;
                 foreach (var s in Troops.LineSlots(b))
                 {
-                    float x = s.x + ((float)rnd.NextDouble() - 0.5f) * 0.25f, z = s.y + ((float)rnd.NextDouble() - 0.5f) * 0.25f;
-                    var (pos, up) = ArmyPreview.Ground(x, z);
+                    float x = s.x + (onWall ? 0f : ((float)rnd.NextDouble() - 0.5f) * 0.25f);
+                    float z = s.y + (onWall ? 0f : ((float)rnd.NextDouble() - 0.5f) * 0.25f);
+                    var (pos, up) = onWall
+                        ? (new Vector3(x, BoardMap.WallTopY, z) * BoardMap.Yard, Vector3.up)
+                        : ArmyPreview.Ground(x, z);
                     float yaw = (d.team == 0 ? 180f : 0f) + ((float)rnd.NextDouble() - 0.5f) * 10f;
                     var go = (GameObject)PrefabUtility.InstantiatePrefab(pf, root.transform);
                     DemoFigures.Pose(go, b.troop, (float)rnd.NextDouble() * 0.6f);

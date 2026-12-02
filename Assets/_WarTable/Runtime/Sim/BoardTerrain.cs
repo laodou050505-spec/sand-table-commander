@@ -13,11 +13,26 @@ namespace WarTable.Sim
     /// </summary>
     public sealed class BoardTerrain : Terrain
     {
+        private readonly Wall? _siegeWall;
+
         public BoardTerrain(double half = 40.0) : base(half)
         {
             foreach (var h in BoardMap.Hills)
                 if (Math.Abs(h.x) <= half + 5 && Math.Abs(h.y) <= half + 2)
                     Hills.Add(new Hill { X = -h.x, Z = h.y, R = h.z, H = h.w });
+            if (BoardMap.SiegeEnabled)
+                _siegeWall = BoardMap.CreateSimWall();
+        }
+
+        public override Wall? Wall => _siegeWall;
+
+        public override double HillHeight(double x, double z)
+        {
+            double h = base.HillHeight(x, z);
+            if (!BoardMap.SiegeEnabled) return h;
+            double wb = BoardMap.WallBaseBlend(-(float)x, (float)z);
+            if (wb > 0.0) h += (BoardMap.WallBaseY - h) * wb;
+            return h;
         }
 
         /// <summary>河在战场外（Unity x≈47）；溃兵跑进河道时照样涉水减速。</summary>

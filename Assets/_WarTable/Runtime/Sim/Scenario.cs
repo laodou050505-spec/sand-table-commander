@@ -145,6 +145,7 @@ namespace WarTable.Sim
             var battle = new Battle(seed);
             // 游戏里传 BoardTerrain（沙盘真实地形）；核验时为空，按原型生成
             battle.Terrain = terrain ?? MakeTerrain(map, seed, size);
+            battle.SyncWallLadders();
 
             // 若有预设布阵方案，交由 SetupPlanned 处理
             if (plan != null)
@@ -226,14 +227,21 @@ namespace WarTable.Sim
             Battle battle, DeployPlan plan, string? playerTroop,
             double distance, string map)
         {
+            battle.SyncWallLadders();
             var t = battle.Terrain;
-            // 非攻城：两军在中线两侧各自出发线上入场
+            // 攻城战时，双方入场后备线设置在城内堡后与城外前哨
             double d = Math.Min(distance, t.Half * 0.35);
-            battle.SpawnLine = new[]
-            {
-                (Z:  d + 22, Yaw: 0.0),
-                (Z: -(d + 22), Yaw: Math.PI)
-            };
+            battle.SpawnLine = t.Wall != null
+                ? new[]
+                {
+                    (Z: Math.Min(t.Half - 4, t.Wall.Z - t.Wall.Inside * 26.0), Yaw: 0.0),
+                    (Z: Math.Max(-t.Half + 4, t.Wall.Z + t.Wall.Inside * 16.0), Yaw: Math.PI)
+                }
+                : new[]
+                {
+                    (Z:  d + 22, Yaw: 0.0),
+                    (Z: -(d + 22), Yaw: Math.PI)
+                };
 
             Agent? player = null;
             if (playerTroop != null)

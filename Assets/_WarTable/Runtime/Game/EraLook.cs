@@ -32,7 +32,7 @@ namespace WarTable.Game
         /// <summary>按时代换网格（王国圆帐的条纹是顶点色：哥特版另存一份换了色的网格）。</summary>
         public MeshFilter[] meshF; public Mesh[] meshMed, meshGoth, meshFut, meshMod;
         /// <summary>浮岛岩体、底部晶簇、瀑布、天穹、云海渲染器（随时代风格同步变幻，如深空熔岩浮空陨石岛）。</summary>
-        public Renderer[] islandRocks, islandCrystals, waterfalls, clouds;
+        public Renderer[] islandRocks, islandCrystals, waterfalls, clouds, siegeWalls;
         public GameObject[] satProps;
         public Renderer skyDome;
         EraOnly[] eraOnly;
@@ -239,6 +239,41 @@ namespace WarTable.Game
                     r.GetPropertyBlock(mpb); mpb.Clear();
                     if (space) mpb.SetColor("_WorldTint", new Color(0.24f, 0.20f, 0.36f));
                     else if (gothic) mpb.SetColor("_WorldTint", new Color(0.58f, 0.60f, 0.68f));
+                    r.SetPropertyBlock(mpb);
+                }
+            if (siegeWalls != null)
+                foreach (var r in siegeWalls)
+                {
+                    if (!r) continue;
+                    r.GetPropertyBlock(mpb); mpb.Clear();
+                    string mname = r.sharedMaterial ? r.sharedMaterial.name : "";
+                    if (space)
+                    {
+                        if (mname.Contains("SiegeRoof") || mname.Contains("SiegeBanner"))
+                        {
+                            mpb.SetColor("_BaseColor", new Color(0.18f, 0.30f, 0.48f));
+                            mpb.SetColor("_ShadowColor", new Color(0.08f, 0.14f, 0.24f));
+                            mpb.SetColor("_EmissionColor", new Color(0.12f, 0.42f, 0.62f));
+                        }
+                        else if (mname.Contains("SiegeWood"))
+                        {
+                            mpb.SetColor("_BaseColor", new Color(0.32f, 0.36f, 0.44f));
+                            mpb.SetColor("_ShadowColor", new Color(0.14f, 0.16f, 0.24f));
+                        }
+                        else if (mname.Contains("SiegeStone") || mname.Contains("SiegeDeck") || mname.Contains("SiegeTrim"))
+                        {
+                            var spaceWallTex = spcRoad ? spcRoad : moonRoad;
+                            if (spaceWallTex) mpb.SetTexture("_BaseMap", spaceWallTex);
+                            mpb.SetColor("_BaseColor", new Color(0.54f, 0.60f, 0.72f));
+                            mpb.SetColor("_ShadowColor", new Color(0.22f, 0.26f, 0.38f));
+                        }
+                        else
+                        {
+                            mpb.SetColor("_WorldTint", new Color(0.46f, 0.54f, 0.66f));
+                        }
+                    }
+                    else if (gothic) mpb.SetColor("_WorldTint", new Color(0.62f, 0.64f, 0.72f));
+                    else if (future) mpb.SetColor("_WorldTint", new Color(0.86f, 0.90f, 1.0f));
                     r.SetPropertyBlock(mpb);
                 }
             if (satProps != null)

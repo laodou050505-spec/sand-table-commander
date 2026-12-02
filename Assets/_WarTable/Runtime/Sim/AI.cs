@@ -505,7 +505,7 @@ namespace WarTable.Sim
                     else
                     {
                         bool breached = _battle.Agents.Any(o => o.Alive && o.Team == 0
-                            && ((o.Z - sw.Z) * sw.Inside > -sw.Thick / 2 || o.Y > 1));
+                            && ((o.Z - sw.Z) * sw.Inside > -sw.Thick / 2 || o.Y > sw.BaseY + 1.8));
                         if (g == Groups.Arch || g == Groups.Ha || breached)
                         {
                             eff.Order = Orders.Charge;
@@ -849,9 +849,13 @@ namespace WarTable.Sim
             }
             a.Retreating = order.Order == Orders.Retreat;
 
-            // 正在爬梯
+            // 正在爬梯（或位于云梯半空爬升过程中），持续向上攀爬至顶防止半途转身掉落
             var lw = _battle.Terrain.Wall;
-            if (a.Climbing && lw != null)
+            bool onLadderMid = lw != null && !Agent.Mounted(a)
+                && a.Y > lw.BaseY + 0.5 && a.Y < lw.TopY - 0.5
+                && Math.Abs(a.Z - (lw.Z - lw.Inside * (lw.Thick * 0.5))) < 1.8
+                && Math.Abs(a.X) <= (lw.HalfLength > 0 ? lw.HalfLength : _battle.Terrain.Half);
+            if ((a.Climbing || onLadderMid) && lw != null)
             {
                 bool down = a.Routed || a.Retreating;
                 a.Input.MoveX = 0;
@@ -870,12 +874,12 @@ namespace WarTable.Sim
             }
             if (Agent.Mounted(a)) { Ride(a, b, target, order); return; }
 
-            // 守城弓手上城墙
+            // 守城弓手上城墙（从城内侧沿斜坡登上 TopY 走道）
             var wall = _battle.Terrain.Wall;
             if (wall != null && _battle.Siege && a.Team == 1 && a.Troop.Role == Role.Archer
-                && a.Arrows > 0 && a.Y < 1 && (a.Z - wall.Z) * wall.Inside > wall.Thick / 2)
+                && a.Arrows > 0 && a.Y < wall.BaseY + 1.5 && (a.Z - wall.Z) * wall.Inside > wall.Thick / 2)
             {
-                if (LevelRoute(a, new AgentPos { X = a.X, Y = wall.Height, Z = wall.Z })) return;
+                if (LevelRoute(a, new AgentPos { X = a.X, Y = wall.TopY, Z = wall.Z })) return;
             }
             if (a.Troop.Role == Role.Archer && !HoldFireMap[a.Team][Groups.Arch]
                 && Archer(a, b, target, order)) return;
@@ -957,12 +961,17 @@ namespace WarTable.Sim
                                + Math.Sqrt((e.X - anchorX) * (e.X - anchorX) + (e.Z - anchorZ) * (e.Z - anchorZ)) * 0.2;
 
                 var wl = _battle.Terrain.Wall;
-                if (wl != null && _battle.Siege && wl.GateClosed && a.Y < 1 && e.Y < 1
+                if (wl != null && _battle.Siege && wl.GateClosed
                     && wCls != WeaponClass.Bow && wCls != WeaponClass.Crossbow)
                 {
-                    double sideA = Math.Sign((a.Z - wl.Z) * wl.Inside);
-                    double sideE = Math.Sign((e.Z - wl.Z) * wl.Inside);
-                    if (sideA != sideE && a.Team == 1) score += 40;
+                    if (a.Y < wl.BaseY + 1.5 && e.Y < wl.BaseY + 1.5)
+                    {
+                        double sideA = Math.Sign((a.Z - wl.Z) * wl.Inside);
+                        double sideE = Math.Sign((e.Z - wl.Z) * wl.Inside);
+                        if (sideA != sideE && a.Team == 1) score += 40;
+                    }
+                    // 骑兵禁止登城：高度惩罚加倍，驱动其绕翼包抄地面敌军或冲向破门内援军
+                    if (Agent.Mounted(a) && e.Y >= wl.TopY - 1.5) score += 85;
                 }
                 if (_battle.Siege && wCls != WeaponClass.Bow && wCls != WeaponClass.Crossbow
                     && Math.Abs(e.Y - a.Y) > 1.5) score += 20;
@@ -1062,9 +1071,9 @@ namespace WarTable.Sim
             var w = _battle.Terrain.Wall;
             if (w == null || Agent.Mounted(a)) return false;
             double outer   = w.Z - w.Inside * (w.Thick / 2);
-            bool outside   = (a.Z - outer) * w.Inside < 0.5 && a.Y < 0.5;
+            bool outside   = (a.Z - outer) * w.Inside < 0.6 && a.Y < w.BaseY + 1.5;
             if (!outside) return false;
-            bool tBeyond   = (t.Z - outer) * w.Inside > -0.2 || t.Y > 1;
+            bool tBeyond   = (t.Z - outer) * w.Inside > -0.2 || t.Y > w.BaseY + 1.5;
             if (!tBeyond) return false;
             double gx, gz;
             if (!w.GateClosed)
@@ -1077,13 +1086,13 @@ namespace WarTable.Sim
             {
                 var wpn = Agent.WeaponOf(a);
                 bool gateMan = a.Team == 0
-                    && (wpn.SwingType == DamageType.Blunt || (wpn.ShieldBonus ?? 1.0) > 1)
-                    && (a.Id % 3 == 0);
+                    && (wpn.SwingType == DamageType.Blunt || (wpn.ShieldBonus ?? 1.0) > 1
+                        || a.Troop.Id is "kd_hammer" or "cl_crusher");
                 if (gateMan)
                 {
                     gx = Math.Max(-w.Gate + 0.6, Math.Min(w.Gate - 0.6, a.X));
                     gz = outer - w.Inside * 0.8;
-                    if (Math.Sqrt((gx - a.X) * (gx - a.X) + (gz - a.Z) * (gz - a.Z)) < 1.4)
+                    if (Math.Sqrt((gx - a.X) * (gx - a.X) + (gz - a.Z) * (gz - a.Z)) < 2.3)
                     {
                         a.Input.Face = Agent.YawTo(0, w.Inside);
                         if (Agent.CanAct(a) && a.Action.Kind != "attack")
@@ -1093,16 +1102,26 @@ namespace WarTable.Sim
                 }
                 else
                 {
-                    var br = GetBrain(a);
-                    double scoreL(double lx) =>
-                        Math.Abs(lx - a.X) + ((_ladderCrowd.TryGetValue(lx, out var lc) ? lc : 0)
-                        - (AtFoot(a, lx, outer) ? 1 : 0)) * 4;
-                    double initBest = br.Ladder ?? _battle.Ladders[0];
-                    double bs  = scoreL(initBest) - (br.Ladder != null ? 6 : 0);
-                    foreach (var lx in _battle.Ladders) { double sc = scoreL(lx); if (sc < bs) { bs = sc; initBest = lx; } }
-                    br.Ladder = initBest;
-                    gx = initBest;
-                    gz = Math.Abs(a.X - initBest) < 0.6 ? outer + w.Inside * 2 : outer - w.Inside * 1.2;
+                    if (_battle.Ladders.Count == 0)
+                    {
+                        // 无梯子时改走门洞侧向缺口绕行
+                        double hl = w.HalfLength > 0 ? w.HalfLength : _battle.Terrain.Half;
+                        gx = (a.X >= 0 ? 1 : -1) * (hl + 5.5);
+                        gz = w.Z;
+                    }
+                    else
+                    {
+                        var br = GetBrain(a);
+                        double scoreL(double lx) =>
+                            Math.Abs(lx - a.X) + ((_ladderCrowd.TryGetValue(lx, out var lc) ? lc : 0)
+                            - (AtFoot(a, lx, outer) ? 1 : 0)) * 4;
+                        double initBest = br.Ladder ?? _battle.Ladders[0];
+                        double bs  = scoreL(initBest) - (br.Ladder != null ? 6 : 0);
+                        foreach (var lx in _battle.Ladders) { double sc = scoreL(lx); if (sc < bs) { bs = sc; initBest = lx; } }
+                        br.Ladder = initBest;
+                        gx = initBest;
+                        gz = Math.Abs(a.X - initBest) < 0.75 ? outer + w.Inside * 2 : outer - w.Inside * 1.2;
+                    }
                 }
             }
             double ddx = gx - a.X, ddz = gz - a.Z;
@@ -1125,11 +1144,11 @@ namespace WarTable.Sim
             if (w == null || Agent.Mounted(a) || a.Climbing) return false;
             if (Math.Abs(a.Y - t.Y) < 1.5) return false;
             double inner(double z) => (z - w.Z) * w.Inside;
-            if (inner(a.Z) < -w.Thick / 2 && a.Y < 1) return false;
+            if (inner(a.Z) < -w.Thick / 2 && a.Y < w.BaseY + 1.5) return false;
             double ramp = w.Ramps.Aggregate((best, rx) => Math.Abs(rx - a.X) < Math.Abs(best - a.X) ? rx : best);
             var top  = (X: ramp, Z: w.Z + w.Inside * (w.Thick / 2 - 0.6));
             var foot = (X: ramp, Z: w.Z + w.Inside * (w.Thick / 2 + w.RampLen + 1.5));
-            bool onWalkway = inner(a.Z) <= w.Thick / 2 && a.Y > w.Height - 0.5;
+            bool onWalkway = inner(a.Z) <= w.Thick / 2 && a.Y >= w.TopY - 1.5;
             bool onRamp    = Math.Abs(a.X - ramp) < 1.6 && inner(a.Z) > w.Thick / 2 - 0.5
                           && inner(a.Z) < w.Thick / 2 + w.RampLen + 1;
             (double X, double Z) goal;
@@ -1379,7 +1398,8 @@ namespace WarTable.Sim
             int meleeIdx = Array.FindIndex(a.Troop.Weapons, id => !Defs.IsRanged(WeaponsData.Weapons[id].Cls));
             double dist  = t != null ? Math.Sqrt((t.X - a.X) * (t.X - a.X) + (t.Z - a.Z) * (t.Z - a.Z)) : double.PositiveInfinity;
 
-            if (_battle.Siege && a.Team == 1 && a.Y > 1 && t != null)
+            var wArch = _battle.Terrain.Wall;
+            if (_battle.Siege && a.Team == 1 && a.Y >= (wArch?.TopY ?? 5.0) - 1.5 && t != null)
             {
                 if (a.Arrows == 0 || (dist < 4 && Math.Abs(t.Y - a.Y) < 1))
                 { if (Defs.IsRanged(Agent.WeaponOf(a).Cls) && Agent.CanAct(a)) a.Input.Swap = meleeIdx; return false; }
@@ -1501,6 +1521,27 @@ namespace WarTable.Sim
             }
             double dx = t.X - a.X, dz = t.Z - a.Z;
             double d  = Math.Sqrt(dx * dx + dz * dz) == 0 ? 1 : Math.Sqrt(dx * dx + dz * dz);
+            var swSk = _battle.Terrain.Wall;
+            if (swSk != null && _battle.Siege && (a.Z - swSk.Z) * (t.Z - swSk.Z) < 0)
+            {
+                double hl = swSk.HalfLength > 0 ? swSk.HalfLength : _battle.Terrain.Half;
+                double frac = Math.Clamp((swSk.Z - a.Z) / (Math.Abs(t.Z - a.Z) > 1e-4 ? (t.Z - a.Z) : 1.0), 0.0, 1.0);
+                double crossX = a.X + (t.X - a.X) * frac;
+                if (Math.Abs(crossX) <= hl + 2.2)
+                {
+                    double sideT = Math.Sign(t.Z - swSk.Z);
+                    if (sideT == 0) sideT = -swSk.Inside;
+                    double flankSign = a.X != 0 ? Math.Sign(a.X) : 1.0;
+                    double flankX = Math.Clamp(flankSign * (hl + 6.5), -_battle.Terrain.Half + 3.0, _battle.Terrain.Half - 3.0);
+                    double gxS = (!swSk.GateClosed && Math.Abs(crossX) < swSk.Gate + 3.0) ? Math.Clamp(crossX, -swSk.Gate + 1.0, swSk.Gate - 1.0) : flankX;
+                    double gzS = swSk.Z + sideT * 3.5;
+                    double sWant = Agent.YawTo(gxS - a.X, gzS - a.Z);
+                    a.Input.Steer = Math.Max(-1, Math.Min(1, Agent.AngleDiff(sWant, a.Yaw) * 2.2));
+                    a.Input.Throttle = 0.95;
+                    a.Input.Face = sWant;
+                    return;
+                }
+            }
             double want = 26;
             double ttx = -dz / d * b.Circle, ttz = dx / d * b.Circle;
             double radial = (d - want) / 10;
@@ -1570,6 +1611,32 @@ namespace WarTable.Sim
                 return;
             }
             if (t == null) { a.Input.Throttle = 0; return; }
+
+            var swR = _battle.Terrain.Wall;
+            if (swR != null && _battle.Siege && (a.Z - swR.Z) * (t.Z - swR.Z) < 0)
+            {
+                double hl = swR.HalfLength > 0 ? swR.HalfLength : _battle.Terrain.Half;
+                double denom = t.Z - a.Z;
+                double frac = Math.Abs(denom) > 1e-4 ? Math.Clamp((swR.Z - a.Z) / denom, 0.0, 1.0) : 0.5;
+                double crossX = a.X + (t.X - a.X) * frac;
+                if (Math.Abs(crossX) <= hl + 2.2)
+                {
+                    double sideT = Math.Sign(t.Z - swR.Z);
+                    if (sideT == 0) sideT = swR.Inside;
+                    double flankSign = a.X != 0 ? Math.Sign(a.X) : (a.Team == 0 ? -1.0 : 1.0);
+                    double flankX = Math.Clamp(flankSign * (hl + 6.0), -_battle.Terrain.Half + 3.0, _battle.Terrain.Half - 3.0);
+                    double distGate = Math.Abs(a.X) + Math.Abs(a.Z - swR.Z);
+                    double distFlank = Math.Abs(a.X - flankX) + Math.Abs(a.Z - swR.Z);
+                    if (!swR.GateClosed && distGate < distFlank + 8.0)
+                    {
+                        double gateX = Math.Clamp(a.X, -swR.Gate + 1.2, swR.Gate - 1.2);
+                        SteerTo(gateX, swR.Z + sideT * 4.5, 1.0);
+                        return;
+                    }
+                    SteerTo(flankX, swR.Z + sideT * 2.5, 1.0);
+                    return;
+                }
+            }
 
             var w   = Agent.WeaponOf(a);
             double dx = t.X - a.X, dz = t.Z - a.Z;

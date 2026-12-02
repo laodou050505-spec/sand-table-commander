@@ -43,6 +43,7 @@ namespace WarTable.EditorTools
             void TryTuft(float x, float z, float scale)
             {
                 if (Mathf.Abs(x) > BoardMap.HalfX - 0.8f || Mathf.Abs(z) > BoardMap.HalfZ - 0.8f) return;
+                if (BoardMap.WallBaseBlend(x, z) > 0.35f) return;
                 Vector3 n = Normal(x, z);
                 Color w = BoardMap.Weights(x, z, n);
                 if (w.g > 0.2f || w.a > 0.15f || w.b > 0.45f || InField(x, z) || UnderProp(x, z, 0.25f)) return;

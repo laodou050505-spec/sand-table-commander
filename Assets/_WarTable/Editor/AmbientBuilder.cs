@@ -66,6 +66,20 @@ namespace WarTable.EditorTools
                     }
                 }
 
+            // 点亮攻城大门两侧石雕烽火盆（SiegeFortress/GateBrazier_L & R）
+            var siege = board.Find(SiegeWallBuilder.Root);
+            if (siege)
+            {
+                foreach (Transform child in siege)
+                {
+                    if (!child.name.StartsWith("GateBrazier")) continue;
+                    var p = board.InverseTransformPoint(child.TransformPoint(new Vector3(0f, 1.40f * BoardMap.Yard, 0f)));
+                    Smoke(root, p, smokeMat, 0.78f);
+                    Flame(root, p, fireMat, 1.55f);
+                    fires++;
+                }
+            }
+
             // 飘落金橙秋叶粒子（柔和缓缓掠过秋日沙盘）
             AutumnLeaves(root, smokeMat);
 

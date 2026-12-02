@@ -169,6 +169,13 @@ namespace WarTable.Sim
             Terrain t, int team)
         {
             double h = t.Half - 4;
+            if (t.Wall != null)
+            {
+                var w = t.Wall;
+                return team == 0
+                    ? (-h, h, w.Z + w.Thick * 0.5 + 3.0, h)
+                    : (-h, h, -h, w.Z + w.Thick * 0.5);
+            }
             double gap = Math.Min(12.0, t.Half * 0.15);
             return team == 0
                 ? (-h, h, gap, h)
@@ -281,6 +288,65 @@ namespace WarTable.Sim
                 double DepthOf(List<BlockPlan> list)
                     => list.Count == 0 ? 0.0
                         : Math.Max(0.0, list.Max(b => { var e = BlockExtent(b); return e.F1 - e.F0; }));
+
+                // ── 攻城 vs 野战阵型 ─────────────────────────────────────────
+                if (t.Wall != null)
+                {
+                    var sw = t.Wall;
+                    double hl = sw.HalfLength > 0 ? sw.HalfLength : 25.0;
+                    double outerZ = sw.Z - sw.Inside * (sw.Thick * 0.5);
+                    if (team == 0)
+                    {
+                        // 攻城蓝方：重锤正面对城门、护盾跟进，轻/长柄步兵正对四大云梯，远程掩护，重骑兵驻东翼大缺口包抄！
+                        void PlaceSiege0(string id, double sx, double sz, string? arr = null)
+                        {
+                            if (!counts.TryGetValue(id, out var n) || n <= 0) return;
+                            var b0 = Mk(id, n);
+                            b0.X = sx; b0.Z = sz; b0.Arrangement = arr;
+                            blocks.Add(b0);
+                        }
+                        PlaceSiege0("kd_hammer",    0.0,   outerZ + 9.5, "line");
+                        PlaceSiege0("kd_guard",     0.0,   outerZ + 14.5, "shieldwall");
+                        PlaceSiege0("kd_footman",  -9.5,   outerZ + 11.5, "line");
+                        PlaceSiege0("kd_swordsman", 9.5,   outerZ + 11.5, "line");
+                        PlaceSiege0("kd_spearman", -18.5,  outerZ + 13.5, "line");
+                        PlaceSiege0("kd_halberdier",18.5,  outerZ + 13.5, "line");
+                        PlaceSiege0("kd_archer",   -6.5,   outerZ + 22.0, "loose");
+                        PlaceSiege0("kd_crossbow",  6.5,   outerZ + 22.0, "loose");
+                        PlaceSiege0("kd_knight",  -(hl + 6.5), outerZ + 16.5, "line");
+
+                        // 任意自定义补充兵种自动落位到中场队列
+                        var placed = new HashSet<string> { "kd_hammer","kd_guard","kd_footman","kd_swordsman","kd_spearman","kd_halberdier","kd_archer","kd_crossbow","kd_knight" };
+                        var extra = seen.Where(id => !placed.Contains(id)).Select(id => Mk(id, counts[id])).ToList();
+                        if (extra.Count > 0) { Row(extra, outerZ + 18.0, 4.0); blocks.AddRange(extra); }
+                    }
+                    else
+                    {
+                        // 守城红方：弓猎/投矛高踞城头两侧单排射击、盾兵正守门后、战士/长矛扼两翼、碎骨/狂战为城内预备、狼骑/狼射驻外翼截击！
+                        void PlaceSiege1(string id, double sx, double sz, bool singleWallRow = false, string? arr = null)
+                        {
+                            if (!counts.TryGetValue(id, out var n) || n <= 0) return;
+                            var b1 = Mk(id, n);
+                            b1.X = sx; b1.Z = sz; b1.Arrangement = arr;
+                            if (singleWallRow) { b1.Files = n; b1.Arrangement = "line"; }
+                            blocks.Add(b1);
+                        }
+                        PlaceSiege1("cl_hunter",    -15.8, sw.Z, singleWallRow: true);
+                        PlaceSiege1("cl_skirmisher", 15.8, sw.Z, singleWallRow: true);
+                        PlaceSiege1("cl_guardian",    0.0, sw.Z + sw.Inside * (sw.Thick * 0.5 + 4.5), false, "shieldwall");
+                        PlaceSiege1("cl_warrior",   -20.5, sw.Z + sw.Inside * (sw.Thick * 0.5 + 4.8));
+                        PlaceSiege1("cl_pikeman",    20.5, sw.Z + sw.Inside * (sw.Thick * 0.5 + 4.8));
+                        PlaceSiege1("cl_berserker",  -6.5, sw.Z + sw.Inside * (sw.Thick * 0.5 + 11.0));
+                        PlaceSiege1("cl_crusher",     6.5, sw.Z + sw.Inside * (sw.Thick * 0.5 + 11.0));
+                        PlaceSiege1("cl_wolfrider",-(hl + 7.0), sw.Z + sw.Inside * 9.5);
+                        PlaceSiege1("cl_wolfarcher",(hl + 7.0), sw.Z + sw.Inside * 9.5);
+
+                        var placed1 = new HashSet<string> { "cl_hunter","cl_skirmisher","cl_guardian","cl_warrior","cl_pikeman","cl_berserker","cl_crusher","cl_wolfrider","cl_wolfarcher" };
+                        var extra1 = seen.Where(id => !placed1.Contains(id)).Select(id => Mk(id, counts[id])).ToList();
+                        if (extra1.Count > 0) { Row(extra1, sw.Z + sw.Inside * 15.0, 4.0); blocks.AddRange(extra1); }
+                    }
+                    continue;
+                }
 
                 // ── 非攻城阵型 ────────────────────────────────────────────────
                 // 步兵 / 矛兵（矛兵放两侧，盾牌步兵居中）
@@ -454,7 +520,11 @@ namespace WarTable.Sim
             double h = b.Terrain.Half;
             a.X = Math.Max(-h, Math.Min(h, x));
             a.Z = Math.Max(-h, Math.Min(h, z));
-            a.Y = b.Terrain.Height(a.X, a.Z);
+            var sw = b.Terrain.Wall;
+            double hl = sw != null && sw.HalfLength > 0 ? sw.HalfLength : h;
+            bool onWall = sw != null && b.Siege && a.Team == 1 && !AgentOps.Mounted(a)
+                && Math.Abs(a.X) <= hl && Math.Abs(a.Z - sw.Z) <= sw.Thick * 0.5 + 0.8;
+            a.Y = onWall ? sw!.TopY : b.Terrain.HeightAt(a.X, a.Z, b.Terrain.HillHeight(a.X, a.Z), AgentOps.Mounted(a));
             a.Yaw = yaw;
             a.Vx = a.Vz = 0.0;
             a.Input.Face = yaw;

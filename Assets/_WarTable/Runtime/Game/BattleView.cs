@@ -29,6 +29,8 @@ namespace WarTable.Game
         public Material boltMatTracer;
         readonly List<GameObject> boltPool = new(); readonly List<Renderer> boltR = new(); readonly List<int> boltTeam = new();
         public MeshCollider terrainCollider;
+        /// <summary>攻城大城门视图控制组件（为空时 Build 自动在沙盘下查找）。</summary>
+        public SiegeGateView gateView;
 
         Battle battle;
         Transform armies, missiles;
@@ -99,6 +101,8 @@ namespace WarTable.Game
             Clear();
             battle = b;
             board = boardRoot;
+            if (!gateView && boardRoot) gateView = boardRoot.GetComponentInChildren<SiegeGateView>(true);
+            if (gateView) gateView.ResetGate();
             byTroop.Clear();
             foreach (var p in prefabs) byTroop[p.troop] = p.prefab;
             var eraSet = Settings.Era == 1 ? prefabsGothic : Settings.Era == 2 ? prefabsModern : Settings.Era == 3 ? prefabsFuture : Settings.Era == 4 ? prefabsSpace : null;
@@ -162,6 +166,11 @@ namespace WarTable.Game
                     if (e is SpawnEvent s) { var a = battle.Get(s.AgentId); if (a != null) Spawn(a); }
                     else if (e is ShootEvent sh && views.TryGetValue(sh.AgentId, out var sfv) && SocketVfxSystem.Instance)
                         SocketVfxSystem.Instance.PlayMuzzleFlash(sfv.Rig, sfv.Agent.Team, boardK);
+                    else if (e is GateHitEvent ghe)
+                    {
+                        if (gateView) gateView.OnGateHit(ghe.Hp, ghe.MaxHp, ghe.Broken, new Vector3(-(float)ghe.X, (float)ghe.Y, (float)ghe.Z) * BoardMap.Yard);
+                        if (views.TryGetValue(ghe.Attacker, out var gafv)) gafv.TriggerAttackFreeze(ghe.Broken ? 0.075f : 0.036f);
+                    }
                     else if (e is HitEvent he && views.TryGetValue(he.Target, out var tfv))
                     {
                         bool heavy = he.Damage > 15;

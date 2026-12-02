@@ -59,6 +59,57 @@ namespace WarTable
         /// <summary>石桥所在的 z。</summary>
         public const float BridgeZ = 6f;
 
+        // ---------------------------------------------------------------- 完整攻城战城防单点真值（物理与 3D 城防共享）
+        public const bool SiegeEnabled = true;
+        public const float WallZ = -10.5f;
+        public const float WallHalfLength = 25.0f;
+        public const float WallThick = 5.0f;
+        public const float WallBaseY = 2.0f;
+        public const float WallHeight = 5.8f;
+        public const float WallTopY = WallBaseY + WallHeight;
+        public const float GateHalfWidth = 4.2f;
+        public const double GateMaxHp = 820.0;
+        public const float RampLen = 8.5f;
+        public const float RampHalfWidth = 1.8f;
+        public static readonly float[] RampXs = { -14.0f, 14.0f };
+        public static readonly float[] LadderXs = { -18.5f, -9.5f, 9.5f, 18.5f };
+
+        /// <summary>生成与地面与 3D 城防 100% 同步的模拟层 Wall 实例。</summary>
+        public static WarTable.Sim.Wall CreateSimWall() => new()
+        {
+            Z = WallZ,
+            Thick = WallThick,
+            BaseY = WallBaseY,
+            Height = WallHeight,
+            Gate = GateHalfWidth,
+            GateClosed = true,
+            GateHp = GateMaxHp,
+            GateMaxHp = GateMaxHp,
+            Inside = -1.0,
+            HalfLength = WallHalfLength,
+            Ramps = System.Array.ConvertAll(RampXs, v => (double)v),
+            Ladders = System.Array.ConvertAll(LadderXs, v => (double)(-v)),
+            RampLen = RampLen,
+        };
+
+        /// <summary>城墙、城门、云梯踏坪与坡道基带的平滑压平权重（0=原地形，1=平稳过渡到 WallBaseY）。</summary>
+        public static float WallBaseBlend(float x, float z)
+        {
+            if (!SiegeEnabled) return 0f;
+            float kx = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(WallHalfLength + 1.5f, WallHalfLength + 6.0f, Mathf.Abs(x)));
+            float kz = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(-3.2f, 1.5f, z))
+                     * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-24.0f, -20.5f, z));
+            return kx * kz;
+        }
+
+        /// <summary>攻城建筑走道/地面高度查询（供编辑器摆兵与预览定位用，单位：码）。</summary>
+        public static float SiegeSurfaceY(float ux, float uz, bool preferWall)
+        {
+            if (SiegeEnabled && preferWall && Mathf.Abs(ux) <= WallHalfLength && Mathf.Abs(uz - WallZ) <= WallThick * 0.55f)
+                return WallTopY;
+            return Height(ux, uz);
+        }
+
         /// <summary>石板大道折线（码）：纵横贯通南北两军宏大城门、中央圆形石板竞技场、石桥与村庄。</summary>
         public static readonly Vector2[][] Roads =
         {
@@ -167,6 +218,9 @@ namespace WarTable
                 float cliffTop = Mathf.Clamp(h * 0.45f + 0.65f + 0.50f * Fbm(x * 0.14f + 2f, z * 0.14f), 0.45f, 3.2f);
                 h = Mathf.Lerp(cliffTop, h, Mathf.SmoothStep(0f, 1f, ek));
             }
+            // 城墙与坡道底座平滑台基（使整条 50 码城墙与城内石阶稳定坐落于 WallBaseY = 2.0 码，避免半截埋入或悬空）
+            float wb = WallBaseBlend(x, z);
+            if (wb > 0f) h = Mathf.Lerp(h, WallBaseY, wb);
             // 布景件脚下的平台：压平到平台高度
             if (Pads != null)
                 foreach (var p in Pads)
@@ -198,11 +252,11 @@ namespace WarTable
             float clanZone = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-24f, -40f, z));
             dry = Mathf.Max(dry, clanZone * (0.45f + 0.32f * Fbm(x * 0.08f, z * 0.08f)));
 
-            // 暖米大方石板大道 + 中央圆形古石板竞技场广场（直径约 22 码，彻底凝聚战场视线）
+            // 暖米大方石板大道 + 城门前集结区圆形古石板竞技场广场（略南移至 z = +4.5 铺满门前广场）
             float rd = RoadDistance(x, z);
             float dirt = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(RoadHalfWidth * 0.85f, RoadHalfWidth * 1.75f + 0.30f * Noise(x * 0.6f, z * 0.6f), rd));
-            float pdPlaza = Mathf.Sqrt(x * x + z * z);
-            dirt = Mathf.Max(dirt, Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(6.8f, 11.5f + 1.0f * Noise(x * 0.45f, z * 0.45f), pdPlaza)) * 0.98f);
+            float pdPlaza = Mathf.Sqrt(x * x + (z - 4.5f) * (z - 4.5f));
+            dirt = Mathf.Max(dirt, Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(6.5f, 10.5f + 1.0f * Noise(x * 0.45f, z * 0.45f), pdPlaza)) * 0.98f);
             // 村庄空地石板与土径
             float vd = Mathf.Sqrt((x - Village.x) * (x - Village.x) + (z - Village.y) * (z - Village.y));
             dirt = Mathf.Max(dirt, Mathf.SmoothStep(0.6f, 0f, vd / Village.z) * (0.45f + 0.45f * Noise(x * 0.5f, z * 0.5f)));

@@ -60,4 +60,12 @@ namespace WarTable.Sim
     public sealed class SwingEvent     : BattleEvent { public int AgentId; }
     /// <summary>爆破兵自爆（11-20）：位置、半径（码）。</summary>
     public sealed class BlastEvent     : BattleEvent { public int AgentId; public double X, Z, R; }
+    /// <summary>城门受击与击碎事件。</summary>
+    public sealed class GateHitEvent   : BattleEvent
+    {
+        public int Attacker;
+        public double Damage, Hp, MaxHp;
+        public bool Broken;
+        public double X, Y, Z;
+    }
 }
