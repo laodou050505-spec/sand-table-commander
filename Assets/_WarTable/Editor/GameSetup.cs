@@ -81,7 +81,13 @@ namespace WarTable.EditorTools
             // 11-11：时代的场景差异（哥特 = 焦灰荒原、布景压暗偏冷）
             {
                 var el = terrain.GetComponent<EraLook>() ?? terrain.AddComponent<EraLook>();
-                el.terrain = terrain.GetComponent<Renderer>(); el.ashTex = BoardBuilder.Tex("ash_turf"); el.moonTex = BoardBuilder.Tex("moon_turf");   // 11-12 未来：月壤
+                el.terrain = terrain.GetComponent<Renderer>();
+                el.autumnGrassTex = BoardBuilder.Tex("Stylized/stylized_autumn_grass");
+                el.autumnDryTex = BoardBuilder.Tex("Stylized/stylized_autumn_dry");
+                el.autumnRoadTex = BoardBuilder.Tex("Stylized/stylized_flagstone_road");
+                el.autumnRockTex = BoardBuilder.Tex("Stylized/stylized_cliff_rock");
+                el.autumnSandTex = BoardBuilder.Tex("Stylized/stylized_river_bed");
+                el.ashTex = BoardBuilder.Tex("ash_turf"); el.moonTex = BoardBuilder.Tex("moon_turf");   // 11-12 未来：月壤
                 el.moonDry = BoardBuilder.Tex("moon_basalt"); el.moonRoad = BoardBuilder.Tex("moon_road"); el.moonSand = BoardBuilder.Tex("moon_gravel");
                 el.modTex = BoardBuilder.Tex("mod_steppe"); el.modDry = BoardBuilder.Tex("mod_camp"); el.modRoad = BoardBuilder.Tex("mod_gravel");   // 11-13 现代：干草原 / 营地干土 / 碎石路
                 Texture2D ST(string n) => System.IO.File.Exists($"Assets/_WarTable/Art/Textures/{n}.png") ? BoardBuilder.Tex(n) : null;

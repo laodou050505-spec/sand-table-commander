@@ -20,7 +20,7 @@ namespace WarTable.EditorTools
         {
             ["Tree_Oak_A"] = 0.078f, ["Tree_Oak_B"] = 0.068f, ["Tree_Pine_A"] = 0.088f, ["Tree_Pine_B"] = 0.092f, ["Tree_Dead"] = 0.058f, ["Bush_A"] = 0.018f,
             ["Rock_A"] = 0.032f, ["Rock_B"] = 0.016f, ["G_Chapel"] = 0.088f, ["G_Cottage_A"] = 0.064f, ["G_ClockTower"] = 0.105f, ["F_Spire"] = 0.092f, ["F_Habitat"] = 0.034f, ["F_Relay"] = 0.07f, ["F_Crates"] = 0.02f, ["F_Hive"] = 0.062f, ["Cottage_B"] = 0.044f, ["Cottage_C"] = 0.046f, ["Chapel"] = 0.068f, ["Windmill"] = 0.085f,
-            ["Bridge_Stone"] = 0.024f, ["Watchtower_Ruin"] = 0.095f, ["Tent_Kingdom_B"] = 0.046f,
+            ["Bridge_Stone"] = 0.024f, ["Watchtower_Ruin"] = 0.095f, ["KnightStatue_Brazier"] = 0.072f, ["Tent_Kingdom_B"] = 0.046f,
             ["Tent_Clan_A"] = 0.04f, ["Tent_Clan_B"] = 0.062f, ["Wagon_Supply"] = 0.024f, ["Haystack"] = 0.02f, ["Well"] = 0.024f,
             ["Campfire"] = 0.012f, ["Market_Stall"] = 0.028f, ["Barrels_Crates"] = 0.013f, ["Weapon_Rack"] = 0.026f, ["Archery_Target"] = 0.022f,
             ["Sheep_Flock"] = 0.013f, ["Jetty_Boat"] = 0.014f, ["Woodpile"] = 0.015f, ["Standing_Stones"] = 0.03f, ["Palisade_Clan"] = 0.04f,
@@ -204,10 +204,14 @@ namespace WarTable.EditorTools
         static readonly Dictionary<string, float> FutureScale = new() { ["Woodpile"] = 0.7f, ["Sheep_Flock"] = 1.15f };
         /// <summary>未来时代藏起来的布景（名字前缀）：月面基地上没有树、灌木、草垛、羊群、柴堆、马车、货摊、水井、箭靶、武器架、篝火、小船、石墙。
         /// 岩石、立石阵、石桥留着。散布的草丛（Scatter）、篝火的烟和火、飞鸟（Ambient）也一起藏，见 Build 末尾。</summary>
-        public static readonly string[] FutureHidden = { "Tree_", "Bush_", "Haystack", "Sheep_", "Woodpile", "Wagon_", "Market_", "Well", "Archery_", "Weapon_Rack", "Campfire", "Jetty_", "Wall_Stone" };
+        public static readonly string[] FutureHidden = { "Tree_", "Bush_", "Haystack", "Sheep_", "Woodpile", "Wagon_", "Market_", "Well", "Archery_", "Weapon_Rack", "Campfire", "Jetty_", "Wall_Stone", "KnightStatue_" };
 
         public static readonly Place[] Layout =
         {
+            // ── 史诗秋日奇幻地标：左右石板大门迎宾骑士火盆雕像（正脸与火盆斜迎主战场与玩家视角，绝不挡兵阵）
+            new("KnightStatue_Brazier", 41.5f, 1.5f, -40f), new("KnightStatue_Brazier", 41.5f, 10.5f, -55f),
+            new("KnightStatue_Brazier", -38.5f, 1.0f, 40f), new("KnightStatue_Brazier", -38.5f, 9.5f, 55f),
+
             // ── 右侧布景带：村庄（玩家右手边）
             // 村中空地：水井 + 货摊 + 木桶 + 货车
             new("Well", -52.2f, 2.0f, 0f), new("Market_Stall", -45.5f, 9f, 200f), new("Barrels_Crates", -42f, 11.6f, 35f), new("Wagon_Supply", -43f, -1f, 30f),

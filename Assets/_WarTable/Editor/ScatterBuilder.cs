@@ -46,12 +46,17 @@ namespace WarTable.EditorTools
                 Vector3 n = Normal(x, z);
                 Color w = BoardMap.Weights(x, z, n);
                 if (w.g > 0.2f || w.a > 0.15f || w.b > 0.45f || InField(x, z) || UnderProp(x, z, 0.25f)) return;
-                float dry = Mathf.Clamp01(w.r * 1.3f + (R() < 0.15f ? 0.5f : 0f));
-                var baseCol = Color.Lerp(new Color(0.12f, 0.17f, 0.06f), new Color(0.32f, 0.26f, 0.12f), dry);
-                var tipCol = Color.Lerp(new Color(0.40f, 0.48f, 0.18f), new Color(0.70f, 0.60f, 0.32f), dry);
-                float h = Mathf.Lerp(0.0022f, 0.0040f, R()) * scale;
-                Color? flower = R() < 0.08f && dry < 0.5f ? FlowerColors[rnd.Next(FlowerColors.Length)] : null;
-                Tuft(Chunk(x, z), Pos(x, z), h, 12 + rnd.Next(9), baseCol, tipCol, flower, rnd);
+                float dry = Mathf.Clamp01(w.r * 1.25f + (R() < 0.22f ? 0.55f : 0f));
+                var baseCol = Color.Lerp(new Color(0.18f, 0.28f, 0.10f), new Color(0.50f, 0.34f, 0.12f), dry);
+                var tipCol = Color.Lerp(new Color(0.56f, 0.68f, 0.24f), new Color(0.88f, 0.62f, 0.22f), dry);
+                float h = Mathf.Lerp(0.0020f, 0.0036f, R()) * scale;
+                Color? flower = R() < 0.12f ? FlowerColors[rnd.Next(FlowerColors.Length)] : null;
+                Tuft(Chunk(x, z), Pos(x, z), h, 10 + rnd.Next(8), baseCol, tipCol, flower, rnd);
+                if (R() < 0.22f)
+                {
+                    var lc = LeafColors[rnd.Next(LeafColors.Length)];
+                    FallenLeaf(Chunk(x, z), Pos(x, z) + Vector3.up * 0.0004f, 0.0012f + R() * 0.0010f, lc, rnd);
+                }
                 tufts++;
             }
             // 1) 布景件脚边：每件 2~5 小团，贴着占地外沿
@@ -395,8 +400,22 @@ namespace WarTable.EditorTools
 
         static readonly Color[] FlowerColors =
         {
-            new Color(0.95f, 0.92f, 0.82f), new Color(0.96f, 0.82f, 0.25f), new Color(0.78f, 0.55f, 0.85f), new Color(0.9f, 0.35f, 0.3f),
+            new Color(0.98f, 0.85f, 0.32f), new Color(0.96f, 0.54f, 0.18f), new Color(0.88f, 0.26f, 0.16f), new Color(0.98f, 0.94f, 0.80f),
         };
+
+        static readonly Color[] LeafColors =
+        {
+            new Color(0.94f, 0.54f, 0.14f), new Color(0.86f, 0.28f, 0.12f), new Color(0.96f, 0.74f, 0.20f),
+        };
+
+        /// <summary>贴在草坪或石板道旁的小秋叶落片，柔和点缀秋日氛围且不遮挡视线。</summary>
+        static void FallenLeaf(MeshData md, Vector3 p, float r, Color col, System.Random rnd)
+        {
+            float a = (float)rnd.NextDouble() * Mathf.PI * 2f;
+            var u = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * r;
+            var w = new Vector3(-u.z, 0f, u.x) * 0.62f;
+            md.Quad(p - u, p + w, p + u, p - w, col * (0.9f + 0.15f * (float)rnd.NextDouble()), Vector3.up);
+        }
 
         static Vector3 Pos(float x, float z) => new Vector3(x, BoardMap.Height(x, z), z) * BoardMap.Yard;
 

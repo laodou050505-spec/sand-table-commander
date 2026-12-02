@@ -19,10 +19,21 @@ from mathutils import Euler, Matrix, Vector
 
 PROJ = pathlib.Path(__file__).resolve().parents[2]
 SLICE_MODELS = PROJ / "ArtSource" / "StylizedCartoon" / "models"
+AUTUMN_MODELS = PROJ / "ArtSource" / "StylizedCartoon" / "autumn_scene" / "models"
 BACKUP_DIR = PROJ / "ArtSource" / "StylizedCartoon" / "backup_orig"
 TROOPS_DIR = PROJ / "Assets" / "_WarTable" / "Art" / "Models" / "Demo" / "troops"
 PROPS_DIR = PROJ / "Assets" / "_WarTable" / "Art" / "Models" / "Demo" / "props"
 P2_DIR = PROJ / "Assets" / "_WarTable" / "Art" / "Models" / "P2"
+
+AUTUMN_BUILDINGS = (
+    "KnightStatue_Brazier",
+    "Bridge_Stone",
+    "Tree_Oak_A",
+    "Tree_Pine_A",
+    "Cottage_B",
+    "Chapel",
+    "Rock_A",
+)
 
 # 将不同绑骨版本或 Tripo Mixamo 骨名统一映射为标准 mixamorig:* 骨名
 BONE_ALIAS = {
@@ -620,8 +631,9 @@ def process_prop(name: str):
     print(f"[{name}] 武器导出成功! tex={tex_path}")
 
 
-def process_building(name: str):
-    folder = SLICE_MODELS / name
+def process_building(name: str, src_root: pathlib.Path = None):
+    models_base = src_root or SLICE_MODELS
+    folder = models_base / name
     src_glb = folder / "smart_uv.glb" if (folder / "smart_uv.glb").exists() else folder / "model.glb"
     if not src_glb.exists():
         print(f"[{name}] 缺少 smart_uv.glb / model.glb，跳过")
@@ -631,9 +643,10 @@ def process_building(name: str):
     orig_lod0 = ensure_backup(out_dir / "lod0.fbx", f"P2/{name}/lod0.fbx")
     ensure_backup(out_dir / "albedo.png", f"P2/{name}/albedo.png")
 
-    # 测量原版城堡真实导入边界框，保证 100% 同位置落地不浮空不穿地
-    target_min = Vector((-0.497, -0.500, -0.427))
-    target_max = Vector((0.456, 0.499, 0.428))
+    # 测量原版资产真实导入边界框，保证 100% 同位置与朝向落地不浮空不穿地
+    has_orig_bounds = False
+    target_min = Vector((-0.5, -0.5, -0.5))
+    target_max = Vector((0.5, 0.5, 0.5))
     if orig_lod0.exists():
         bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.ops.import_scene.fbx(filepath=str(orig_lod0))
@@ -642,6 +655,7 @@ def process_building(name: str):
             pts = [o.matrix_world @ v.co for o in ms_orig for v in o.data.vertices]
             target_min = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
             target_max = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+            has_orig_bounds = True
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     smart_import(src_glb)
@@ -657,22 +671,41 @@ def process_building(name: str):
     obj = bpy.context.view_layer.objects.active
     bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    # Tripo 正视图大门位于 +X 侧，绕 Z 转 +90° 使城堡正面转向 Blender +Y（Unity +Z）并固定 Mesh 命名
-    obj.rotation_euler = Euler((0.0, 0.0, math.pi * 0.5), "XYZ")
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+    # 桥梁方向严格校准：依据原版 Bridge_Stone 的长轴跨度决定通行轴向（横跨河两岸），绝不顺河竖放
+    if name == "Bridge_Stone" and has_orig_bounds:
+        orig_dx = target_max.x - target_min.x
+        orig_dy = target_max.y - target_min.y
+        pts_b = [v.co for v in obj.data.vertices]
+        cur_dx = max(p.x for p in pts_b) - min(p.x for p in pts_b)
+        cur_dy = max(p.y for p in pts_b) - min(p.y for p in pts_b)
+        want_x_span = orig_dx >= orig_dy
+        have_x_span = cur_dx >= cur_dy
+        if want_x_span != have_x_span:
+            obj.rotation_euler = Euler((0.0, 0.0, math.pi * 0.5), "XYZ")
+            bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        print(f"[Bridge_Stone] 跨度方向校验 orig=({orig_dx:.2f},{orig_dy:.2f}) -> want_x_span={want_x_span}")
+    else:
+        # Tripo 正视图正面位于 +X 侧，绕 Z 转 +90° 使正面转向 Blender +Y（Unity +Z）并固定 Mesh 命名
+        obj.rotation_euler = Euler((0.0, 0.0, math.pi * 0.5), "XYZ")
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
     obj.name = name
     obj.data.name = name
 
     # 贴图另存为 albedo.png
     save_first_texture([obj], out_dir / "albedo.png", max_dim=2048)
 
-    # 等比缩放到原边界盒内，底部 Z 对齐原 min_z，水平居中
+    # 等比缩放到原边界盒内，底部 Z 对齐原 min_z（全新资产统一落底 z=-0.5、高度 1.0），水平居中
     pts = [v.co for v in obj.data.vertices]
     cur_min = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
     cur_max = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
     cur_sz = cur_max - cur_min
     tgt_sz = target_max - target_min
-    sc = min(tgt_sz.x / max(0.01, cur_sz.x), tgt_sz.y / max(0.01, cur_sz.y), tgt_sz.z / max(0.01, cur_sz.z)) * 1.05
+    if has_orig_bounds:
+        sc = min(tgt_sz.x / max(0.01, cur_sz.x), tgt_sz.y / max(0.01, cur_sz.y), tgt_sz.z / max(0.01, cur_sz.z)) * 1.05
+    else:
+        sc = 1.0 / max(0.01, cur_sz.z)
 
     obj.scale = (sc, sc, sc)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
@@ -718,11 +751,17 @@ def process_building(name: str):
             use_mesh_modifiers=True,
             add_leaf_bones=False,
         )
-    print(f"[{name}] 城堡 LOD0..3 导出成功! faces={len(base_data.polygons)}")
+    print(f"[{name}] P2 LOD0..3 导出成功! faces={len(base_data.polygons)} tgt_min_z={target_min.z:.3f}")
 
 
 def main():
     args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    if "autumn" in args:
+        sub = [a for a in args if a != "autumn"]
+        targets = [a for a in sub if a in AUTUMN_BUILDINGS] or list(AUTUMN_BUILDINGS)
+        for b in targets:
+            process_building(b, src_root=AUTUMN_MODELS)
+        return
     want = set(args) if args and "all" not in args else {"kd_guard", "cl_guardian", "arming_sword", "clan_axe", "Watchtower_Ruin"}
     for c in ("kd_guard", "cl_guardian"):
         if c in want:
@@ -731,7 +770,10 @@ def main():
         if p in want:
             process_prop(p)
     if "Watchtower_Ruin" in want:
-        process_building("Watchtower_Ruin")
+        process_building("Watchtower_Ruin", src_root=SLICE_MODELS)
+    for b in AUTUMN_BUILDINGS:
+        if b in want and (AUTUMN_MODELS / b).exists():
+            process_building(b, src_root=AUTUMN_MODELS)
 
 
 if __name__ == "__main__":

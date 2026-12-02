@@ -148,20 +148,37 @@ namespace WarTable.EditorTools
             m.RecalculateBounds();
             var mat = Mat("M_Terrain", "WarTable/TerrainSplat", mm =>
             {
-                // 草地用细颗粒草皮（grass_turf / dry_turf）：用户嫌长草丝的静电草贴图“毛茸茸”；没有新图时退回旧图
-                string grass = Tex("grass_turf") ? "grass_turf" : "grass_flock", dryT = Tex("dry_turf") ? "dry_turf" : "dry_grass_flock";
-                foreach (var (prop, tex, tint) in new[] { ("_GrassTex", grass, "_GrassColor"), ("_DryTex", dryT, "_DryColor"), ("_DirtTex", "dirt_path", "_DirtColor"), ("_RockTex", "rock_face", "_RockColor"), ("_SandTex", "river_bed", "_SandColor") })
+                // 优先采用秋日暖金石板奇幻手绘新版贴图；未就绪时无缝回退旧贴图
+                string grass = Tex("Stylized/stylized_autumn_grass") ? "Stylized/stylized_autumn_grass" : (Tex("grass_turf") ? "grass_turf" : "grass_flock");
+                string dryT = Tex("Stylized/stylized_autumn_dry") ? "Stylized/stylized_autumn_dry" : (Tex("dry_turf") ? "dry_turf" : "dry_grass_flock");
+                string dirtT = Tex("Stylized/stylized_flagstone_road") ? "Stylized/stylized_flagstone_road" : "dirt_path";
+                string rockT = Tex("Stylized/stylized_cliff_rock") ? "Stylized/stylized_cliff_rock" : "rock_face";
+                string sandT = Tex("Stylized/stylized_river_bed") ? "Stylized/stylized_river_bed" : "river_bed";
+                foreach (var (prop, tex, tint) in new[] { ("_GrassTex", grass, "_GrassColor"), ("_DryTex", dryT, "_DryColor"), ("_DirtTex", dirtT, "_DirtColor"), ("_RockTex", rockT, "_RockColor"), ("_SandTex", sandT, "_SandColor") })
                 {
                     var t = Tex(tex);
                     mm.SetTexture(prop, t);
-                    // 有照片贴图时颜色只做轻微校色（照片本身已经是对的颜色），没有贴图时用纯色
                     if (t) mm.SetColor(tint, new Color(1f, 1f, 1f));
                 }
-                if (grass == "grass_turf") { mm.SetColor("_GrassColor", new Color(0.66f, 0.74f, 0.56f)); mm.SetColor("_GrassColor2", new Color(0.84f, 0.8f, 0.56f)); }
-                else if (Tex("grass_flock")) { mm.SetColor("_GrassColor", new Color(0.92f, 0.95f, 0.85f)); mm.SetColor("_GrassColor2", new Color(1.08f, 1.0f, 0.72f)); }
-                // 干草皮照片偏沙黄：压一点饱和、偏橄榄
-                mm.SetColor("_DryColor", dryT == "dry_turf" ? new Color(0.9f, 0.9f, 0.72f) : new Color(1f, 0.93f, 0.8f));
-                mm.SetFloat("_Tile", 7f);
+                if (grass.StartsWith("Stylized/"))
+                {
+                    mm.SetColor("_GrassColor", new Color(0.64f, 0.78f, 0.56f));
+                    mm.SetColor("_GrassColor2", new Color(0.84f, 0.80f, 0.58f));
+                    mm.SetColor("_DryColor", new Color(0.88f, 0.74f, 0.50f));
+                    mm.SetColor("_DirtColor", new Color(0.92f, 0.88f, 0.82f));
+                    mm.SetColor("_RockColor", new Color(0.90f, 0.92f, 0.98f));
+                    mm.SetColor("_SandColor", new Color(0.94f, 0.90f, 0.82f));
+                    mm.SetFloat("_Tile", 5.2f);
+                    mm.SetFloat("_RockTile", 6.5f);
+                    mm.SetFloat("_BlendSharp", 4.0f);
+                }
+                else
+                {
+                    if (grass == "grass_turf") { mm.SetColor("_GrassColor", new Color(0.66f, 0.74f, 0.56f)); mm.SetColor("_GrassColor2", new Color(0.84f, 0.8f, 0.56f)); }
+                    else if (Tex("grass_flock")) { mm.SetColor("_GrassColor", new Color(0.92f, 0.95f, 0.85f)); mm.SetColor("_GrassColor2", new Color(1.08f, 1.0f, 0.72f)); }
+                    mm.SetColor("_DryColor", dryT == "dry_turf" ? new Color(0.9f, 0.9f, 0.72f) : new Color(1f, 0.93f, 0.8f));
+                    mm.SetFloat("_Tile", 7f);
+                }
                 mm.SetFloat("_ShadeSoft", 0.9f);
             });
             Obj("Terrain", root, SaveMesh(m, "Terrain"), mat, true);
@@ -283,24 +300,26 @@ namespace WarTable.EditorTools
         }
 
         /// <summary>
-        /// 欧美卡通奇幻沙盘木框：优先使用温润古雕胡桃木 + 金雕饰带（walnut_wood / carved_trim），彻底告别冰冷发黑铁框。
+        /// 欧美卡通奇幻沙盘展示托盘：深邃曜石蓝灰石座（Diorama Plinth）+ 亮金雕饰带 + 厚实暖金包角，凸显收藏级微缩战场质感。
         /// </summary>
         public static (Material main, Material band) FrameMats()
         {
-            var walnut = Tex("walnut_wood"); var trim = Tex("carved_trim", false);
+            var trim = Tex("carved_trim", false);
             var wood = Mat("M_FrameWalnut", "WarTable/MiniLit", mm =>
             {
-                var t = walnut ? walnut : Tex("iron_plate");
-                mm.SetTexture("_BaseMap", t);
-                mm.SetColor("_BaseColor", walnut ? new Color(1.22f, 1.06f, 0.88f) : new Color(0.52f, 0.34f, 0.22f));
-                mm.SetFloat("_Gloss", 0.32f); mm.SetFloat("_GlossSize", 44f); mm.SetFloat("_RimStrength", 0.24f);
+                mm.SetTexture("_BaseMap", Texture2D.whiteTexture);
+                mm.SetColor("_BaseColor", new Color(0.16f, 0.19f, 0.25f));
+                mm.SetColor("_ShadowColor", new Color(0.08f, 0.10f, 0.16f));
+                mm.SetColor("_RimColor", new Color(0.62f, 0.74f, 0.92f));
+                mm.SetFloat("_Gloss", 0.26f); mm.SetFloat("_GlossSize", 48f); mm.SetFloat("_RimStrength", 0.30f);
             });
             var carve = Mat("M_FrameCarving", "WarTable/MiniLit", mm =>
             {
                 var t = trim ? trim : Tex("rivet_trim", false);
                 mm.SetTexture("_BaseMap", t);
-                mm.SetColor("_BaseColor", trim ? new Color(1.25f, 1.12f, 0.90f) : new Color(0.56f, 0.38f, 0.24f));
-                mm.SetFloat("_Gloss", 0.36f); mm.SetFloat("_GlossSize", 52f);
+                mm.SetColor("_BaseColor", new Color(1.12f, 0.90f, 0.44f));
+                mm.SetColor("_RimColor", new Color(1.0f, 0.92f, 0.60f));
+                mm.SetFloat("_Gloss", 0.62f); mm.SetFloat("_GlossSize", 58f); mm.SetFloat("_RimStrength", 0.45f);
             });
             return (wood, carve);
         }
@@ -380,23 +399,23 @@ namespace WarTable.EditorTools
             desk.transform.localScale = new Vector3(2.3f, 0.04f, 1.75f);
             desk.GetComponent<MeshRenderer>().sharedMaterial = Mat("M_PreviewDesk", "WarTable/MiniLit", mm =>
             {
-                mm.SetColor("_BaseColor", new Color(0.5f, 0.42f, 0.34f)); mm.SetFloat("_Gloss", 0.05f);
+                mm.SetColor("_BaseColor", new Color(0.22f, 0.24f, 0.29f)); mm.SetFloat("_Gloss", 0.08f);
             });
             // 主光是游戏的一部分（不能放在 EditorOnly 的预览节点下，否则打包后头显里没有主光）；
             // 放在场景顶层，不挂沙盘（封面阶段沙盘藏起来时兵符也要有光），TrayRig 摆沙盘时跟着沙盘转
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.38f;
-            sun.color = new Color(1f, 0.95f, 0.84f);
+            sun.intensity = 1.28f;
+            sun.color = new Color(1.0f, 0.92f, 0.78f);
             sun.shadows = LightShadows.Soft;
             sun.shadowStrength = 0.62f;
             sun.shadowBias = 0.02f; sun.shadowNormalBias = 0.2f;
             // 光从玩家身后左上方照过来：朝向玩家的棋子正面亮堂，阴影通透
             sun.transform.rotation = Quaternion.LookRotation(new Vector3(-0.45f, -0.78f, -0.55f));
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.68f, 0.78f, 0.92f);
-            RenderSettings.ambientEquatorColor = new Color(0.64f, 0.61f, 0.56f);
-            RenderSettings.ambientGroundColor = new Color(0.38f, 0.34f, 0.30f);
+            RenderSettings.ambientSkyColor = new Color(0.62f, 0.75f, 0.96f);
+            RenderSettings.ambientEquatorColor = new Color(0.66f, 0.61f, 0.54f);
+            RenderSettings.ambientGroundColor = new Color(0.36f, 0.34f, 0.32f);
         }
     }
 }

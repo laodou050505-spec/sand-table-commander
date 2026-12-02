@@ -10,6 +10,8 @@ namespace WarTable.Game
     public class EraLook : MonoBehaviour
     {
         public Renderer terrain;
+        /// <summary>中古秋日暖金奇幻主战场的新版手绘地表贴图（确保跨时代切回时完整还原）。</summary>
+        public Texture2D autumnGrassTex, autumnDryTex, autumnRoadTex, autumnRockTex, autumnSandTex;
         /// <summary>哥特时代的地表贴图（焦土），替换青草贴图。</summary>
         public Texture2D ashTex;
         /// <summary>未来时代的地表贴图（月尘），没有就先用焦土。</summary>
@@ -50,13 +52,18 @@ namespace WarTable.Game
                 terrain.GetPropertyBlock(mpb); mpb.Clear();
                 if (era == 0)
                 {
-                    // 欧美卡通阳光奇幻主战场：暖亮草绿、明快暖石路、清亮冷紫蓝岩石对比，让手办棋子立体跳脱
-                    mpb.SetColor("_GrassColor", new Color(0.74f, 0.90f, 0.52f));
-                    mpb.SetColor("_GrassColor2", new Color(0.94f, 0.96f, 0.58f));
-                    mpb.SetColor("_DryColor", new Color(0.98f, 0.90f, 0.64f));
-                    mpb.SetColor("_DirtColor", new Color(1.04f, 0.96f, 0.84f));
-                    mpb.SetColor("_RockColor", new Color(0.76f, 0.80f, 0.88f));
-                    mpb.SetColor("_SandColor", new Color(0.98f, 0.92f, 0.76f));
+                    // 秋日暖金石板奇幻战场：手绘贴图本色校调，让石板路通透干净、暖橄榄草坪衬托无底座角色
+                    if (autumnGrassTex) mpb.SetTexture("_GrassTex", autumnGrassTex);
+                    if (autumnDryTex) mpb.SetTexture("_DryTex", autumnDryTex);
+                    if (autumnRoadTex) mpb.SetTexture("_DirtTex", autumnRoadTex);
+                    if (autumnRockTex) mpb.SetTexture("_RockTex", autumnRockTex);
+                    if (autumnSandTex) mpb.SetTexture("_SandTex", autumnSandTex);
+                    mpb.SetColor("_GrassColor", new Color(0.64f, 0.78f, 0.56f));
+                    mpb.SetColor("_GrassColor2", new Color(0.84f, 0.80f, 0.58f));
+                    mpb.SetColor("_DryColor", new Color(0.88f, 0.74f, 0.50f));
+                    mpb.SetColor("_DirtColor", new Color(0.92f, 0.88f, 0.82f));
+                    mpb.SetColor("_RockColor", new Color(0.90f, 0.92f, 0.98f));
+                    mpb.SetColor("_SandColor", new Color(0.94f, 0.90f, 0.82f));
                 }
                 if (gothic)
                 {
@@ -125,9 +132,9 @@ namespace WarTable.Game
                 else if (space) { mpb.SetColor("_ShallowColor", new Color(1f, 0.4f, 0.04f, 0.85f)); mpb.SetColor("_DeepColor", new Color(0.42f, 0.07f, 0.01f, 0.97f)); }
                 else if (era == 0)
                 {
-                    // 欧美卡通主战场：宝石青蓝透亮魔力河 + 暖白泡沫线
-                    mpb.SetColor("_ShallowColor", new Color(0.28f, 0.82f, 0.90f, 0.48f));
-                    mpb.SetColor("_DeepColor", new Color(0.07f, 0.36f, 0.60f, 0.88f));
+                    // 秋日主战场：通透翡翠青碧水潭与暖白浪花泡沫
+                    mpb.SetColor("_ShallowColor", new Color(0.22f, 0.78f, 0.72f, 0.45f));
+                    mpb.SetColor("_DeepColor", new Color(0.05f, 0.36f, 0.42f, 0.90f));
                     mpb.SetColor("_SkyColor", new Color(0.84f, 0.94f, 1.0f, 1f));
                 }
                 water.SetPropertyBlock(mpb);
@@ -148,6 +155,7 @@ namespace WarTable.Game
                     if (!r) continue;
                     r.GetPropertyBlock(mpb); mpb.Clear();
                     if (gothic) mpb.SetColor("_WorldTint", new Color(0.7f, 0.72f, 0.8f));
+                    else if (space && r.transform.parent && r.transform.parent.name.Contains("Bridge")) mpb.SetColor("_WorldTint", new Color(0.46f, 0.44f, 0.50f));
                     else if (future || space) mpb.SetColor("_WorldTint", new Color(0.86f, 0.9f, 1f));
                     r.SetPropertyBlock(mpb);
                 }

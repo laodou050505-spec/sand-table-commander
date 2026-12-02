@@ -95,18 +95,18 @@ Shader "WarTable/TerrainSplat"
                 float2 uv = i.positionOS.xz * _Tile;
                 half sc = saturate(_StylizedCartoon);
                 float n1 = fbm(i.positionOS.xz * _NoiseScale), n2 = fbm(i.positionOS.xz * _NoiseScale * 3.7 + 11);
-                // 欧美卡通模式：适当减弱高频碎噪，强化大块面温暖手绘笔触感
-                half detailN = lerp(0.85 + 0.3 * n2, 0.94 + 0.14 * n1, sc);
+                // 欧美卡通模式：减弱高频碎噪，保留丝绒平涂草坪质感与清晰暖米大方石板砖路
+                half detailN = lerp(0.85 + 0.3 * n2, 0.96 + 0.08 * n1, sc);
                 half3 grass = lerp(_GrassColor.rgb, _GrassColor2.rgb, saturate((n1 - 0.35) * 2.2) * _NoiseAmount) * detailN;
-                grass *= lerp(SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, uv).rgb, pow(max(0.01, SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, uv * 0.72).rgb), 0.78), sc * 0.65);
-                half3 dry = _DryColor.rgb * detailN * lerp(SAMPLE_TEXTURE2D(_DryTex, sampler_GrassTex, uv * 1.13).rgb, pow(max(0.01, SAMPLE_TEXTURE2D(_DryTex, sampler_GrassTex, uv * 0.85).rgb), 0.82), sc * 0.6);
-                half3 dirt = _DirtColor.rgb * lerp(0.88 + 0.25 * n2, 0.94 + 0.12 * n1, sc) * SAMPLE_TEXTURE2D(_DirtTex, sampler_GrassTex, uv * 0.9).rgb;
-                half3 rock = _RockColor.rgb * (0.8 + 0.4 * n1) * tri(TEXTURE2D_ARGS(_RockTex, sampler_GrassTex), i.positionOS, normalize(i.normalOS), _RockTile);
-                half3 sand = _SandColor.rgb * detailN * SAMPLE_TEXTURE2D(_SandTex, sampler_GrassTex, uv * 1.4).rgb;
+                grass *= lerp(SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, uv).rgb, pow(max(0.01, SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, uv * 0.85).rgb), 0.88), sc * 0.65);
+                half3 dry = _DryColor.rgb * detailN * lerp(SAMPLE_TEXTURE2D(_DryTex, sampler_GrassTex, uv * 1.13).rgb, pow(max(0.01, SAMPLE_TEXTURE2D(_DryTex, sampler_GrassTex, uv * 0.9).rgb), 0.88), sc * 0.6);
+                half3 dirt = _DirtColor.rgb * lerp(0.88 + 0.25 * n2, 0.97 + 0.06 * n1, sc) * SAMPLE_TEXTURE2D(_DirtTex, sampler_GrassTex, uv * lerp(0.9, 1.85, sc)).rgb;
+                half3 rock = _RockColor.rgb * lerp(0.8 + 0.4 * n1, 0.92 + 0.16 * n1, sc) * tri(TEXTURE2D_ARGS(_RockTex, sampler_GrassTex), i.positionOS, normalize(i.normalOS), _RockTile);
+                half3 sand = _SandColor.rgb * detailN * SAMPLE_TEXTURE2D(_SandTex, sampler_GrassTex, uv * 1.25).rgb;
 
-                // 权重按噪声抖一抖再锐化：过渡处像真的撒了草粉，不是一条软渐变
+                // 欧美卡通模式用流畅手绘柔和边缘取代颗粒撒粉抖动，让大方石板路利落干净
                 half4 w = i.w;
-                half jit = (n2 - 0.5) * 0.5;
+                half jit = (n2 - 0.5) * 0.5 * (1.0 - sc) + (n1 - 0.5) * 0.14 * sc;
                 w = saturate(w + w * jit * 1.5);
                 w = pow(w, 1.0 / max(1, _BlendSharp * 0.25));
                 half g = saturate(1 - (w.r + w.g + w.b + w.a));
@@ -116,12 +116,12 @@ Shader "WarTable/TerrainSplat"
                 float3 nrm = normalize(i.normalWS);
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 half wrap = saturate(dot(nrm, main.direction) * 0.5 + 0.5);
-                half lit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap) * lerp(lerp(0.25, 0.40, sc), 1.0, main.shadowAttenuation);
-                half3 shCol = lerp(_ShadowColor.rgb, max(_ShadowColor.rgb, half3(0.42, 0.48, 0.66)), sc * 0.72);
-                half3 warmHi = lerp(1.0.xxx, half3(1.05, 1.01, 0.92), sc);
+                half lit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap) * lerp(lerp(0.25, 0.42, sc), 1.0, main.shadowAttenuation);
+                half3 shCol = lerp(_ShadowColor.rgb, max(_ShadowColor.rgb, half3(0.42, 0.48, 0.68)), sc * 0.78);
+                half3 warmHi = lerp(1.0.xxx, half3(1.07, 1.02, 0.91), sc);
                 half3 col = alb * lerp(shCol, warmHi, lit) * main.color;
-                // 岩脊与坡顶淡雅干扫高光，让立体地形更有手涂感
-                col += alb * pow(saturate(nrm.y), 3.0) * (w.b * 0.24 + 0.05) * sc * lit;
+                // 岩脊与坡顶淡雅干扫高光，让立体地形与石板边缘更具手绘层次
+                col += alb * pow(saturate(nrm.y), 3.0) * (w.b * 0.24 + w.g * 0.06 + 0.04) * sc * lit;
                 col += alb * SampleSH(nrm) * lerp(_Ambient, _Ambient * 1.18, sc);
                 col = MixFog(col, i.fog);
                 return half4(col, 1);

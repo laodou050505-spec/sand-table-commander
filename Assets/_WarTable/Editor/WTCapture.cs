@@ -110,16 +110,22 @@ namespace WarTable.EditorTools
                 ArmyPreview.Build();
                 armPrev = board.transform.Find(ArmyPreview.Root);
                 if (armPrev) armPrev.gameObject.SetActive(true);
+                // EditMode 下手动步进一帧粒子模拟，让骑士火盆焰烟与秋日落叶直接显现
+                foreach (var ps in board.GetComponentsInChildren<ParticleSystem>(true))
+                {
+                    if (ps.gameObject.activeInHierarchy) ps.Simulate(0.8f, true, true);
+                }
                 Seat(Path.Combine(outDir, "02_board_medieval.png"), 54f);
 
-                // 中古卡通主战场近景（清晰展示手办质感、烤漆底座、清澈河水与胡桃木边框）
+                // 中古卡通主战场近景（清晰展示无底座棋子踏地踩在暖米石板广场、翡翠河水与秋日景物）
                 var medClosePos = board.transform.TransformPoint(new Vector3(-0.22f, 0.13f, 0.40f));
                 var medCloseLook = board.transform.TransformPoint(new Vector3(-0.02f, 0.03f, 0.12f));
-                Shot(Path.Combine(outDir, "02b_medieval_closeup.png"), medClosePos, medCloseLook, 42f, 1600, 1000, new Color(0.14f, 0.18f, 0.25f));
+                Shot(Path.Combine(outDir, "02b_medieval_closeup.png"), medClosePos, medCloseLook, 42f, 1600, 1000, new Color(0.16f, 0.22f, 0.32f));
 
-                // 2d. 欧美卡通标杆切片超清特写（临时隐藏大军阵列以聚焦双新英雄+双武器+山顶新城堡）
+                // 2d. 欧美卡通标杆切片超清特写 + 2e. 活体奔跑与剑斧硬撼交锋动态实拍（临时隐藏大军阵列）
                 if (armPrev) armPrev.gameObject.SetActive(false);
                 CaptureHeroSliceShowcase(board.transform, outDir);
+                CaptureLiveCombatAction(board.transform, outDir);
                 if (armPrev) armPrev.gameObject.SetActive(true);
 
                 // 2c. 4A 桌顶高空破界大招实机定格展示（魔法阵 + 天剑光柱 + 冲击波 + 碎晶）
@@ -200,14 +206,127 @@ namespace WarTable.EditorTools
                 }
                 ArmyPreview.ReleaseGround();
 
-                // 贴近双英雄特写（保证蓝骑士头盔羽翎与底座完整入镜），延长视线将右上山顶新版蓝顶哨塔城堡完整收入中上方构图
+                // 贴近双英雄特写（保证蓝骑士头盔羽翎与双脚直接踩地柔和阴影完整入镜），延长视线将右上山顶蓝顶哨塔城堡与骑士火盆一并纳入构图
                 var camPos = board.TransformPoint(new Vector3(-0.145f, 0.082f, 0.235f));
                 var lookAt = board.TransformPoint(new Vector3(-0.235f, 0.040f, -0.02f));
-                Shot(Path.Combine(outDir, "07_hero_slice_showcase.png"), camPos, lookAt, 44f, 1600, 1000, new Color(0.14f, 0.19f, 0.28f));
+                Shot(Path.Combine(outDir, "07_hero_slice_showcase.png"), camPos, lookAt, 44f, 1600, 1000, new Color(0.16f, 0.22f, 0.32f));
             }
             finally
             {
                 Object.DestroyImmediate(showcaseRoot);
+            }
+        }
+
+        static void CaptureLiveCombatAction(Transform board, string outDir)
+        {
+            var root = new GameObject("__LiveCombatShowcase");
+            root.transform.SetParent(board, false);
+            try
+            {
+                // 在战场中央暖米石板广场展示两组无底座英雄动态：
+                // 左侧双雄全速奔跑冲锋（Tripo_run），右侧双雄持剑斧高位凌空猛劈硬撼（Tripo_slash：左蛮右骑外展武器与面容，盾牌收于外后侧）
+                var actors = new[]
+                {
+                    (id: "kd_guard",    x:  6.2f, z: 3.8f, yaw: -75f, clip: "Tripo_run",   t: 0.24f, scale: 1.38f),
+                    (id: "cl_guardian", x:  0.8f, z: 3.8f, yaw:  95f, clip: "Tripo_run",   t: 0.42f, scale: 1.38f),
+                    (id: "cl_guardian", x: -3.6f, z: 1.5f, yaw: -58f, clip: "Tripo_slash", t: 0.24f, scale: 1.42f),
+                    (id: "kd_guard",    x: -7.6f, z: 1.5f, yaw:  58f, clip: "Tripo_slash", t: 0.24f, scale: 1.42f),
+                };
+
+                Vector3 clashPos = Vector3.zero;
+                int clashCount = 0;
+                foreach (var ac in actors)
+                {
+                    var pf = AssetDatabase.LoadAssetAtPath<GameObject>($"{DemoFigures.PrefabDir}/{ac.id}.prefab");
+                    if (!pf) continue;
+                    var (pos, up) = ArmyPreview.Ground(ac.x, ac.z);
+                    var go = (GameObject)PrefabUtility.InstantiatePrefab(pf, root.transform);
+                    go.transform.localPosition = pos;
+                    go.transform.localRotation = Quaternion.FromToRotation(Vector3.up, up) * Quaternion.Euler(0, ac.yaw, 0);
+                    go.transform.localScale = Vector3.one * ac.scale;
+
+                    var fig = go.transform.Find("Figure");
+                    if (fig) fig.rotation = Quaternion.FromToRotation(fig.up, board.up) * fig.rotation;
+
+                    var rig = go.GetComponent<FigureRig>();
+                    if (rig && rig.rider)
+                    {
+                        var clip = rig.rider.Get(ac.clip) ?? DemoFigures.Clip("troops", ac.id, ac.clip) ?? DemoFigures.Clip("troops", ac.id, "Ready1H");
+                        if (clip) clip.SampleAnimation(rig.rider.gameObject, ac.t * Mathf.Max(0.1f, clip.length));
+                        var ik = rig.rider.GetComponent<FigureHandIK>();
+                        if (ik)
+                        {
+                            ik.Init(fig ? fig : go.transform);
+                            ik.Apply(0.016f, fig ? fig : go.transform, go.transform.forward, false, null, 0f);
+                        }
+                    }
+
+                    if (ac.clip == "Tripo_slash")
+                    {
+                        clashPos += pos;
+                        clashCount++;
+                    }
+                }
+                ArmyPreview.ReleaseGround();
+
+                // 在右侧剑斧交锋点缀柔和透明火星四溅粒子特效（避免硬边几何球体）
+                if (clashCount > 0)
+                {
+                    var spGo = new GameObject("ClashSpark");
+                    spGo.transform.SetParent(root.transform, false);
+                    spGo.transform.localPosition = clashPos / clashCount + new Vector3(0f, 0.018f, 0.004f);
+
+                    var puff = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_WarTable/Art/Generated/SoftPuff.png");
+                    var sparkMat = new Material(Shader.Find("WarTable/SoftParticle"));
+                    if (puff) sparkMat.SetTexture("_MainTex", puff);
+                    sparkMat.SetColor("_BaseColor", Color.white);
+                    sparkMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    sparkMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+
+                    var ps = spGo.AddComponent<ParticleSystem>();
+                    var main = ps.main;
+                    main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+                    main.simulationSpace = ParticleSystemSimulationSpace.Local;
+                    main.startLifetime = new ParticleSystem.MinMaxCurve(0.28f, 0.42f);
+                    main.startSpeed = new ParticleSystem.MinMaxCurve(0.022f, 0.055f);
+                    main.startSize = new ParticleSystem.MinMaxCurve(0.0014f, 0.0038f);
+                    main.startColor = new ParticleSystem.MinMaxGradient(
+                        new Color(1f, 0.94f, 0.55f, 0.95f),
+                        new Color(1f, 0.45f, 0.12f, 0.95f));
+                    main.maxParticles = 32;
+
+                    var sh = ps.shape;
+                    sh.shapeType = ParticleSystemShapeType.Sphere;
+                    sh.radius = 0.002f;
+
+                    var em = ps.emission;
+                    em.rateOverTime = 0f;
+                    em.SetBursts(new[] { new ParticleSystem.Burst(0f, 22) });
+
+                    var col = ps.colorOverLifetime;
+                    col.enabled = true;
+                    var grad = new Gradient();
+                    grad.SetKeys(
+                        new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(1f, 0.55f, 0.15f), 1f) },
+                        new[] { new GradientAlphaKey(0.95f, 0f), new GradientAlphaKey(0f, 1f) });
+                    col.color = grad;
+
+                    var psRenderer = spGo.GetComponent<ParticleSystemRenderer>();
+                    psRenderer.sharedMaterial = sparkMat;
+                    psRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    psRenderer.receiveShadows = false;
+
+                    ps.Simulate(0.14f, true, true);
+                }
+
+                // 相机设在战场前方石板路上方近距斜仰角：近看 4 名无底座英雄跑动/劈砍全姿，远眺燃烧骑士雕像火盆 + 暖米石桥与秋林
+                var camPos = board.TransformPoint(new Vector3(-0.015f, 0.068f, 0.175f));
+                var lookAt = board.TransformPoint(new Vector3(-0.018f, 0.022f, 0.01f));
+                Shot(Path.Combine(outDir, "08_live_combat_action.png"), camPos, lookAt, 45f, 1600, 1000, new Color(0.16f, 0.22f, 0.32f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
             }
         }
 

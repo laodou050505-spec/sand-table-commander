@@ -33,7 +33,7 @@ namespace WarTable.EditorTools
         /// <summary>原型模型 1 单位 = 1 码；沙盘 1 码 = 1 cm，再乘英雄比例。</summary>
         public const float FigureScale = 1.0f;   // 10-31 用户定：回到原型比例（底座 = 模拟层身体，混战不穿模）
         public static float Scale => BoardMap.Yard * FigureScale;
-        public static bool UseBases = true;
+        public static bool UseBases = false;
         public static Vector3 ShieldFixEuler = new Vector3(-90f, 0, 0);
         // 对照原型截图试出来的（锤卫锤头朝上竖握、弓手竖握长弓、盾面朝外）
         public static Vector3 GripRFix = new Vector3(-90f, 0, 0), GripLFix = new Vector3(0, -90f, 0);
@@ -300,8 +300,15 @@ namespace WarTable.EditorTools
             }
             AddLods(root, rider.transform, mount, body, g.mount);
             AddRig(root, rider, mount, body, g);
-            if (UseBases) AddBase(root.transform, d.team, mount != null, id);
-            if (UseBases && era != null && era != "modern") GothicBase(root.transform, d.team, era);   // 现代：沿用原版底座（草皮顶 + 蓝 / 红边圈，和样图 A 一致）
+            if (UseBases)
+            {
+                AddBase(root.transform, d.team, mount != null, id);
+                if (era != null && era != "modern") GothicBase(root.transform, d.team, era);
+            }
+            else
+            {
+                AddContactShadow(root.transform, mount != null, id);
+            }
             var path = PrefabPath(id, era);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var pf = PrefabUtility.SaveAsPrefabAsset(root, path);
@@ -382,18 +389,18 @@ namespace WarTable.EditorTools
         /// </summary>
         static readonly List<Renderer> extra0 = new(), extra1 = new();
 
-        static readonly string[] Locomotion = { "Walk", "Run", "Walkbackwards" };
+        static readonly string[] Locomotion = { "Walk", "Run", "Walkbackwards", "Tripo_run", "Tripo_walk" };
 
         /// <summary>
-        /// 原型 glb 里的走 / 跑片段有毛病（原型没有底座看不出来）：Run 的髋部整体偏出去约半个身位，
-        /// Walk / Run / Walkbackwards 的髋部高度在一个循环里线性爬升（循环接头处跳一下）。
-        /// 生成清洗版：髋部水平位置钉在站立位置，高度去掉线性爬升、以站立高度为中心保留起伏；其余骨骼不动。
+        /// 原型 glb 与 Tripo 移动片段去水平漂移与循环接头跳变：
+        /// 原型片段钉死水平两轴并用 StandHipsZ 对齐高度；Tripo_* 片段已开启 animate_in_place，保留其自身均值高度仅去除首尾斜坡漂移。
         /// </summary>
         static AnimationClip CleanLocomotion(AnimationClip src, string model)
         {
             const string ClipDir = "Assets/_WarTable/Art/Generated/Clips";
             System.IO.Directory.CreateDirectory(ClipDir);
             string path = $"{ClipDir}/{model}_{src.name.Substring(src.name.LastIndexOf('|') + 1)}.anim";
+            bool isTripo = src.name.Contains("Tripo_");
             var clip = new AnimationClip { name = src.name, frameRate = src.frameRate };
             foreach (var b in AnimationUtility.GetCurveBindings(src))
             {
@@ -403,11 +410,25 @@ namespace WarTable.EditorTools
                     char ax = b.propertyName[b.propertyName.Length - 1];
                     var keys = c.keys;
                     float v0 = c.Evaluate(0f), v1 = c.Evaluate(src.length), mean = 0f;
-                    for (int i = 0; i < keys.Length; i++) { keys[i].value -= (v1 - v0) * keys[i].time / src.length; mean += keys[i].value; }
+                    for (int i = 0; i < keys.Length; i++) { keys[i].value -= (v1 - v0) * keys[i].time / Mathf.Max(0.001f, src.length); mean += keys[i].value; }
                     mean /= Mathf.Max(1, keys.Length);
-                    // 水平两轴：钉在站立位置（0）；高度轴：以站立高度为中心
-                    float rest = ax == 'z' ? StandHipsZ : 0f;
-                    for (int i = 0; i < keys.Length; i++) { keys[i].value = ax == 'z' ? keys[i].value - mean + rest : rest; keys[i].inTangent = keys[i].outTangent = ax == 'z' ? keys[i].inTangent - (v1 - v0) / src.length : 0f; }
+                    if (isTripo)
+                    {
+                        // Tripo_run 等原生动作在主移动轴可能携带约 ~0.9 码的前置中心偏置：均值超过 0.30 码的漂移轴自动归零，保留蹲伏高低起伏
+                        float subMean = Mathf.Abs(mean) > 0.30f ? mean : 0f;
+                        for (int i = 0; i < keys.Length; i++)
+                        {
+                            keys[i].value -= subMean;
+                            keys[i].inTangent -= (v1 - v0) / Mathf.Max(0.001f, src.length);
+                            keys[i].outTangent -= (v1 - v0) / Mathf.Max(0.001f, src.length);
+                        }
+                    }
+                    else
+                    {
+                        // 水平两轴：钉在站立位置（0）；高度轴：以站立高度为中心
+                        float rest = ax == 'z' ? StandHipsZ : 0f;
+                        for (int i = 0; i < keys.Length; i++) { keys[i].value = ax == 'z' ? keys[i].value - mean + rest : rest; keys[i].inTangent = keys[i].outTangent = ax == 'z' ? keys[i].inTangent - (v1 - v0) / Mathf.Max(0.001f, src.length) : 0f; }
+                    }
                     c = new AnimationCurve(keys);
                 }
                 clip.SetCurve(b.path, b.type, b.propertyName, c);
@@ -573,6 +594,69 @@ namespace WarTable.EditorTools
             Object.DestroyImmediate(tmp);
             // 角色站在底座顶面上
             parent.Find("Figure").localPosition = new Vector3(0, WTArt.BaseH - 0.0002f, 0);
+        }
+
+        /// <summary>
+        /// 移除实体塑料底座后，为棋子添加柔和的贴地接触投影（Contact Shadow），使双脚直接踏在沙盘地面上并兼具立体落地感。
+        /// </summary>
+        public static void AddContactShadow(Transform parent, bool mounted, string troopId)
+        {
+            const string ShadowTexPath = "Assets/_WarTable/Art/Generated/ContactShadow.png";
+            const string ShadowMeshPath = "Assets/_WarTable/Art/Generated/ContactShadowQuad.asset";
+            System.IO.Directory.CreateDirectory("Assets/_WarTable/Art/Generated");
+            if (!File.Exists(ShadowTexPath))
+            {
+                var tex = new Texture2D(128, 128, TextureFormat.RGBA32, false);
+                for (int y = 0; y < 128; y++)
+                    for (int x = 0; x < 128; x++)
+                    {
+                        float d = new Vector2(x - 63.5f, y - 63.5f).magnitude / 62f;
+                        float k = Mathf.Clamp01(1f - d);
+                        float a = k * k * 0.62f;
+                        tex.SetPixel(x, y, new Color(0.05f, 0.06f, 0.14f, a));
+                    }
+                File.WriteAllBytes(ShadowTexPath, tex.EncodeToPNG());
+                Object.DestroyImmediate(tex);
+                AssetDatabase.ImportAsset(ShadowTexPath);
+                var imp = (TextureImporter)AssetImporter.GetAtPath(ShadowTexPath);
+                imp.alphaIsTransparency = true; imp.mipmapEnabled = true; imp.wrapMode = TextureWrapMode.Clamp;
+                imp.SaveAndReimport();
+            }
+            var shadowTex = AssetDatabase.LoadAssetAtPath<Texture2D>(ShadowTexPath);
+            var mesh = AssetDatabase.LoadAssetAtPath<Mesh>(ShadowMeshPath);
+            if (!mesh)
+            {
+                mesh = new Mesh { name = "ContactShadowQuad" };
+                mesh.SetVertices(new[] { new Vector3(-0.5f, 0f, -0.5f), new Vector3(0.5f, 0f, -0.5f), new Vector3(0.5f, 0f, 0.5f), new Vector3(-0.5f, 0f, 0.5f) });
+                mesh.SetNormals(new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up });
+                mesh.SetUVs(0, new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) });
+                mesh.SetColors(new[] { Color.white, Color.white, Color.white, Color.white });
+                mesh.SetTriangles(new[] { 0, 2, 1, 0, 3, 2 }, 0);
+                mesh.RecalculateBounds();
+                AssetDatabase.CreateAsset(mesh, ShadowMeshPath);
+            }
+            var old = parent.Find("ContactShadow");
+            if (old) Object.DestroyImmediate(old.gameObject);
+            var go = new GameObject("ContactShadow");
+            go.transform.SetParent(parent, false);
+            bool orc = WarTable.Sim.WeaponsData.Troops.TryGetValue(troopId, out var td) && td.Race == WarTable.Sim.Race.Orc;
+            float sx = mounted ? 0.0135f : orc ? 0.0125f : 0.0110f;
+            float sz = mounted ? 0.0240f : sx;
+            go.transform.localPosition = new Vector3(0f, 0.0005f, 0f);
+            go.transform.localScale = new Vector3(sx, 1f, sz);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = BoardBuilder.Mat("M_ContactShadow", "WarTable/SoftParticle", m =>
+            {
+                m.SetTexture("_MainTex", shadowTex);
+                m.SetColor("_BaseColor", Color.white);
+                m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            });
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            var fig = parent.Find("Figure");
+            if (fig) fig.localPosition = Vector3.zero;
         }
 
         /// <summary>把场景里的棋子摆成待机姿势（编辑器里直接采样动作；玩法阶段换成 Animator）。</summary>

@@ -179,14 +179,16 @@ namespace WarTable
         {
             float h = Height(x, z);
             float slope = 1f - normal.y;
-            // 干草：坡顶和向阳坡、成片噪声
-            float dry = Mathf.Clamp01((Fbm(x * 0.07f + 3f, z * 0.07f) - 0.52f) * 2.4f) * 0.6f + Mathf.Clamp01((h - 1.4f) * 0.5f) * 0.35f;
-            // 土路
+            // 秋日大块面干草坡：大幅压低高频碎噪，保留柔和开阔的向阳暖金坡面
+            float dry = Mathf.Clamp01((Fbm(x * 0.055f + 3f, z * 0.055f) - 0.48f) * 2.0f) * 0.52f + Mathf.Clamp01((h - 1.3f) * 0.45f) * 0.42f;
+            // 暖米大方石板大道 + 战场中轴古石板交汇广场（拓宽石路使战斗阵列多直接踩在干净石板上）
             float rd = RoadDistance(x, z);
-            float dirt = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(RoadHalfWidth * 0.55f, RoadHalfWidth * 1.25f + 0.6f * Noise(x * 0.8f, z * 0.8f), rd));
-            // 村庄空地踩出来的土
+            float dirt = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(RoadHalfWidth * 0.9f, RoadHalfWidth * 1.85f + 0.35f * Noise(x * 0.6f, z * 0.6f), rd));
+            float pdPlaza = Mathf.Sqrt(x * x + (z - 2f) * (z - 2f));
+            dirt = Mathf.Max(dirt, Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(5.5f, 9.8f + 1.2f * Noise(x * 0.4f, z * 0.4f), pdPlaza)) * 0.96f);
+            // 村庄空地踩出来的石板与土径
             float vd = Mathf.Sqrt((x - Village.x) * (x - Village.x) + (z - Village.y) * (z - Village.y));
-            dirt = Mathf.Max(dirt, Mathf.SmoothStep(0.55f, 0f, vd / Village.z) * (0.4f + 0.5f * Noise(x * 0.5f, z * 0.5f)));
+            dirt = Mathf.Max(dirt, Mathf.SmoothStep(0.55f, 0f, vd / Village.z) * (0.45f + 0.45f * Noise(x * 0.5f, z * 0.5f)));
             // 岩石：陡坡 + 岩丘顶
             float rock = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.18f, 0.42f, slope));
             float kd = Mathf.Sqrt((x - Knoll.x) * (x - Knoll.x) + (z - Knoll.y) * (z - Knoll.y)) / Knoll.z;

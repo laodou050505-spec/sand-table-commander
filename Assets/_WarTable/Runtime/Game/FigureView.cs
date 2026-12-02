@@ -234,7 +234,10 @@ namespace WarTable.Game
             {
                 case "dead": full = deathClip; break;
                 case "attack":
-                    up.Play(act.Clip, time: (float)act.T, fade: 0.08f);
+                    string atkClip = act.Clip;
+                    if (w.Cls == WeaponClass.OneHanded && (act.Dir == Dir.Right || act.Dir == Dir.Left) && rig.rider.Get("Tripo_slash") != null)
+                        atkClip = "Tripo_slash";
+                    up.Play(atkClip, time: (float)act.T, fade: 0.08f);
                     if (!act.Released) twist = act.Dir;
                     break;
                 case "block":
@@ -267,7 +270,8 @@ namespace WarTable.Game
                     up.Play(a.Routed ? (onHorse ? "Mount" : "Run") : ready);
                     break;
             }
-            if (full == null && a.Alive && !onHorse && Victor == a.Team && act.Kind == "idle" && AgentOps.SpeedOf(a) < 0.5) full = "Victory";
+            if (full == null && a.Alive && !onHorse && Victor == a.Team && act.Kind == "idle" && AgentOps.SpeedOf(a) < 0.5)
+                full = rig.rider.Get("Tripo_victory_celebration") != null ? "Tripo_victory_celebration" : "Victory";
 
             hipTarget = 0;
             if (full != null)
@@ -464,9 +468,10 @@ namespace WarTable.Game
             double heading = System.Math.Atan2(side, fwd);
             string clip; float rate, h;
             if (System.Math.Abs(heading) > Backward) { h = (float)(heading - System.Math.Sign(heading) * System.Math.PI); clip = "Walkbackwards"; rate = (float)sp / 2.6f; }
-            else { h = Mathf.Clamp((float)heading, -MaxHip, MaxHip); clip = sp > 3.4 ? "Run" : "Walk"; rate = sp > 3.4 ? (float)sp / 7f : (float)sp / 2.5f; }
+            else if (sp > 3.4) { h = Mathf.Clamp((float)heading, -MaxHip, MaxHip); clip = rig.rider.Get("Tripo_run") != null ? "Tripo_run" : "Run"; rate = (float)sp / 7f; }
+            else { h = Mathf.Clamp((float)heading, -MaxHip, MaxHip); clip = rig.rider.Get("Tripo_walk") != null ? "Tripo_walk" : "Walk"; rate = (float)sp / 2.5f; }
             low.Play(clip, speed: rate);
-            if (a.Routed) up.Play("Run", speed: rate);
+            if (a.Routed) up.Play(rig.rider.Get("Tripo_run") != null ? "Tripo_run" : "Run", speed: rate);
             else hipTarget = h;
         }
 

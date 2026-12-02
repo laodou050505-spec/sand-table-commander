@@ -25,12 +25,12 @@ namespace WarTable.EditorTools
             {
                 var look = board.GetComponent<BoardLook>() ?? board.AddComponent<BoardLook>();
                 look.stylizedCartoon = 1f;
-                look.dryBrush = 0.15f;
-                look.rim = 0.42f;
-                look.ambient = 0.78f;
-                look.saturation = 1.15f;
-                look.brightness = 1.01f;
-                look.textureContrast = 1.14f;
+                look.dryBrush = 0.14f;
+                look.rim = 0.38f;
+                look.ambient = 0.76f;
+                look.saturation = 1.06f;
+                look.brightness = 0.98f;
+                look.textureContrast = 1.12f;
                 look.Apply();
                 EditorUtility.SetDirty(look);
             }
@@ -40,19 +40,19 @@ namespace WarTable.EditorTools
             var sun = sunGo ? sunGo.GetComponent<Light>() : null;
             if (sun)
             {
-                sun.intensity = 1.38f;
-                sun.color = new Color(1f, 0.95f, 0.84f);
+                sun.intensity = 1.48f;
+                sun.color = new Color(1.0f, 0.91f, 0.75f);
                 sun.shadows = LightShadows.Soft;
                 sun.shadowStrength = 0.62f;
                 sun.transform.rotation = Quaternion.LookRotation(new Vector3(-0.45f, -0.78f, -0.55f));
                 EditorUtility.SetDirty(sun);
             }
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.68f, 0.78f, 0.92f);
-            RenderSettings.ambientEquatorColor = new Color(0.64f, 0.61f, 0.56f);
-            RenderSettings.ambientGroundColor = new Color(0.38f, 0.34f, 0.30f);
+            RenderSettings.ambientSkyColor = new Color(0.62f, 0.75f, 0.96f);
+            RenderSettings.ambientEquatorColor = new Color(0.66f, 0.61f, 0.54f);
+            RenderSettings.ambientGroundColor = new Color(0.36f, 0.34f, 0.32f);
 
-            // 3. 刷新沙盘框架与鎏金包角、地形与水体、以及精致烤漆底座
+            // 3. 刷新沙盘框架与鎏金包角、地形与水体
             var (frameMain, frameBand) = BoardBuilder.FrameMats();
             var frameGo = board ? board.transform.Find("Frame") : null;
             if (frameGo)
@@ -68,25 +68,25 @@ namespace WarTable.EditorTools
 
             BoardBuilder.Mat("M_RiverWater", "WarTable/ResinWater", mm =>
             {
-                mm.SetColor("_ShallowColor", new Color(0.28f, 0.82f, 0.90f, 0.48f));
-                mm.SetColor("_DeepColor", new Color(0.07f, 0.36f, 0.60f, 0.88f));
+                mm.SetColor("_ShallowColor", new Color(0.22f, 0.78f, 0.72f, 0.45f));
+                mm.SetColor("_DeepColor", new Color(0.05f, 0.36f, 0.42f, 0.90f));
                 mm.SetColor("_SkyColor", new Color(0.84f, 0.94f, 1.0f, 1f));
                 mm.SetColor("_FoamColor", new Color(0.96f, 0.98f, 0.95f, 1f));
                 mm.SetFloat("_Gloss", 190f);
                 mm.SetFloat("_RippleStrength", 0.28f);
             });
 
-            // 地形材质默认层也顺手拉亮为明快奇幻草地基调
+            // 地形材质默认层与秋日手绘贴图保持一致
             var mTerrain = AssetDatabase.LoadAssetAtPath<Material>("Assets/_WarTable/Art/Materials/M_Terrain.mat");
             if (mTerrain)
             {
-                mTerrain.SetColor("_GrassColor", new Color(0.74f, 0.90f, 0.52f));
-                mTerrain.SetColor("_GrassColor2", new Color(0.94f, 0.96f, 0.58f));
-                mTerrain.SetColor("_DryColor", new Color(0.98f, 0.90f, 0.64f));
-                mTerrain.SetColor("_DirtColor", new Color(1.04f, 0.96f, 0.84f));
-                mTerrain.SetColor("_RockColor", new Color(0.76f, 0.80f, 0.88f));
-                mTerrain.SetColor("_SandColor", new Color(0.98f, 0.92f, 0.76f));
-                mTerrain.SetColor("_ShadowColor", new Color(0.42f, 0.48f, 0.66f));
+                mTerrain.SetColor("_GrassColor", new Color(0.92f, 0.98f, 0.86f));
+                mTerrain.SetColor("_GrassColor2", new Color(1.04f, 1.02f, 0.88f));
+                mTerrain.SetColor("_DryColor", new Color(1.02f, 0.98f, 0.90f));
+                mTerrain.SetColor("_DirtColor", new Color(1.05f, 1.02f, 0.98f));
+                mTerrain.SetColor("_RockColor", new Color(0.96f, 0.98f, 1.04f));
+                mTerrain.SetColor("_SandColor", new Color(1.00f, 0.98f, 0.94f));
+                mTerrain.SetColor("_ShadowColor", new Color(0.42f, 0.48f, 0.68f));
                 EditorUtility.SetDirty(mTerrain);
             }
 
@@ -324,6 +324,209 @@ namespace WarTable.EditorTools
             EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
             EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene());
             Debug.Log("[StylizedArtOverhaul] 5 件标杆切片（双英雄 + 双武器 + 哨塔城堡）已全部装配就绪。");
+        }
+
+        [MenuItem("WarTable/海外风格工具/重塑秋日暖金奇幻战场 + 全军去底座换柔影")]
+        public static void RebuildAutumnDioramaAndBaseFreeArmies()
+        {
+            // 先删除旧版接触阴影贴图，确保按最新柔和参数重烘
+            if (System.IO.File.Exists("Assets/_WarTable/Art/Generated/ContactShadow.png"))
+                AssetDatabase.DeleteAsset("Assets/_WarTable/Art/Generated/ContactShadow.png");
+            AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
+
+            // 1. 重建全部秋日卡通 P2 建筑/地标/桥梁/秋林/巨石预制体（保留原有 Asset GUID 不破场景与 EraLook 引用）
+            var p2Specs = new (string pf, string model, float h, float yaw)[]
+            {
+                ("Watchtower_Ruin", "Watchtower_Ruin", 0.095f, 180f),
+                ("KnightStatue_Brazier", "KnightStatue_Brazier", 0.072f, 180f),
+                ("Bridge_Stone", "Bridge_Stone", 0.024f, 90f),
+                ("Tree_Oak_A", "Tree_Oak_A", 0.078f, 0f),
+                ("Tree_Oak_B", "Tree_Oak_A", 0.068f, 45f),
+                ("Tree_Pine_A", "Tree_Pine_A", 0.088f, 0f),
+                ("Tree_Pine_B", "Tree_Pine_A", 0.092f, 30f),
+                ("Cottage_B", "Cottage_B", 0.044f, 0f),
+                ("Cottage_C", "Cottage_B", 0.046f, 0f),
+                ("Chapel", "Chapel", 0.068f, 0f),
+                ("Rock_A", "Rock_A", 0.032f, 0f),
+                ("Rock_B", "Rock_A", 0.016f, 60f),
+            };
+            foreach (var sp in p2Specs)
+                RebuildP2PrefabFromFBX(sp.pf, sp.model, sp.h, sp.yaw);
+
+            // 2. 彻底关闭实体塑料圆底座，改为双脚直接踩地 + 柔和贴地接触投影
+            DemoFigures.UseBases = false;
+            foreach (string pid in new[] { "arming_sword", "clan_axe" })
+                RefreshDemoMaterial("props", pid);
+            foreach (string hid in new[] { "kd_guard", "cl_guardian" })
+            {
+                RefreshDemoMaterial("troops", hid);
+                var pf = DemoFigures.Build(hid);
+                if (pf)
+                {
+                    string pfPath = DemoFigures.PrefabPath(hid, null);
+                    var editRoot = PrefabUtility.LoadPrefabContents(pfPath);
+                    try
+                    {
+                        var rig = editRoot.GetComponent<FigureRig>();
+                        if (rig)
+                        {
+                            rig.EnsureSockets();
+                            if (rig.rider)
+                            {
+                                var ik = rig.rider.GetComponent<FigureHandIK>();
+                                if (!ik) ik = rig.rider.gameObject.AddComponent<FigureHandIK>();
+                                ik.shoulderAbduct = hid == "cl_guardian" ? 12f : 9f;
+                                ik.shoulderForward = 5f;
+                                ik.twoHandGripWeight = 0.68f;
+                                ik.maxHeadLookDeg = 22f;
+                            }
+                        }
+                        PrefabUtility.SaveAsPrefabAsset(editRoot, pfPath);
+                    }
+                    finally { PrefabUtility.UnloadPrefabContents(editRoot); }
+                }
+            }
+
+            // 3. 为其余 16 个兵种预制体批量移除厚塑料底座并挂上柔和 ContactShadow
+            StripBasesAndAttachContactShadowAllFigures();
+
+            // 4. 重建沙盘地表（暖米石板路与广场 + 曜石鎏金托盘 + 秋林落叶与燃烧火盆）+ 挂载全时代 GameSetup
+            BoardBuilder.Build();
+            PropBuilder.Build();
+            ArmyPreview.Build();
+            GameSetup.Setup();
+
+            // 5. 应用全局欧美卡通明快色调与翡翠碧河参数
+            ApplyAll();
+            BoardBuilder.Mat("M_RiverWater", "WarTable/ResinWater", mm =>
+            {
+                mm.SetColor("_ShallowColor", new Color(0.22f, 0.78f, 0.72f, 0.45f));
+                mm.SetColor("_DeepColor", new Color(0.05f, 0.36f, 0.42f, 0.90f));
+                mm.SetColor("_SkyColor", new Color(0.84f, 0.94f, 1.0f, 1f));
+                mm.SetColor("_FoamColor", new Color(0.96f, 0.98f, 0.95f, 1f));
+                mm.SetFloat("_Gloss", 190f);
+                mm.SetFloat("_RippleStrength", 0.28f);
+            });
+            var board = GameObject.Find(BoardBuilder.Root);
+            if (board)
+            {
+                var el = board.GetComponentInChildren<EraLook>(true);
+                if (el)
+                {
+                    var applyEra = typeof(EraLook).GetMethod("Apply", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    applyEra?.Invoke(el, new object[] { 0 });
+                }
+            }
+
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
+            EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene());
+            Debug.Log("[StylizedArtOverhaul] 秋日暖金石板奇幻战场重塑 + 全军去底座换柔和阴影全部完成！");
+        }
+
+        static void RebuildP2PrefabFromFBX(string prefabName, string modelDirName, float targetHeight, float yawDeg)
+        {
+            string fbxCheck = $"{WTArt.P2Dst}/{modelDirName}/lod0.fbx";
+            if (!System.IO.File.Exists(fbxCheck))
+            {
+                Debug.LogWarning($"[StylizedArtOverhaul] 缺少新模型 {fbxCheck}，跳过重建 {prefabName}");
+                return;
+            }
+            var mat = BoardBuilder.Mat($"M_{modelDirName}", "WarTable/MiniLit", m =>
+            {
+                var albedo = AssetDatabase.LoadAssetAtPath<Texture2D>($"{WTArt.P2Dst}/{modelDirName}/albedo.png");
+                if (albedo) m.SetTexture("_BaseMap", albedo);
+                m.SetColor("_BaseColor", Color.white);
+                m.SetFloat("_UseVertexColor", 0);
+                m.SetFloat("_Gloss", 0.16f);
+                m.SetFloat("_RimStrength", 0.28f);
+            });
+
+            string pfPath = $"{WTArt.PrefabDir}/{prefabName}.prefab";
+            bool existed = AssetDatabase.LoadAssetAtPath<GameObject>(pfPath) != null;
+            var root = existed ? PrefabUtility.LoadPrefabContents(pfPath) : new GameObject(prefabName);
+            try
+            {
+                for (int i = root.transform.childCount - 1; i >= 0; i--)
+                    Object.DestroyImmediate(root.transform.GetChild(i).gameObject);
+
+                var lods = new System.Collections.Generic.List<LOD>();
+                var lh = (float[])(prefabName.StartsWith("Tree_") ? WTArt.TreeLodHeights : WTArt.LodHeights).Clone();
+                int maxLod = WTArt.MaxLod.TryGetValue(prefabName, out var ml) ? ml : 2;
+                lh[maxLod] = 0.0005f;
+                Bounds b = default;
+                bool hasB = false;
+
+                for (int i = 0; i <= maxLod; i++)
+                {
+                    var fbx = AssetDatabase.LoadAssetAtPath<GameObject>($"{WTArt.P2Dst}/{modelDirName}/lod{i}.fbx");
+                    if (!fbx) continue;
+                    var inst = (GameObject)PrefabUtility.InstantiatePrefab(fbx);
+                    PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+                    inst.name = "LOD" + i;
+                    inst.transform.SetParent(root.transform, false);
+                    if (Mathf.Abs(yawDeg) > 0.01f)
+                    {
+                        inst.transform.localRotation = Quaternion.Euler(0, yawDeg, 0) * inst.transform.localRotation;
+                        inst.transform.localPosition = Quaternion.Euler(0, yawDeg, 0) * inst.transform.localPosition;
+                    }
+                    var rs = inst.GetComponentsInChildren<Renderer>(true);
+                    foreach (var r in rs)
+                    {
+                        r.sharedMaterial = mat;
+                        if (!hasB) { b = r.bounds; hasB = true; }
+                        else if (i == 0) b.Encapsulate(r.bounds);
+                    }
+                    lods.Add(new LOD(lh[i], rs));
+                }
+
+                if (hasB)
+                {
+                    float s0 = targetHeight / Mathf.Max(b.size.y, 1e-4f);
+                    foreach (Transform c in root.transform)
+                    {
+                        c.localScale *= s0;
+                        c.localPosition = (c.localPosition - new Vector3(b.center.x, b.min.y, b.center.z)) * s0;
+                    }
+                    var lg = root.GetComponent<LODGroup>();
+                    if (!lg) lg = root.AddComponent<LODGroup>();
+                    lg.SetLODs(lods.ToArray());
+                    lg.RecalculateBounds();
+                }
+
+                System.IO.Directory.CreateDirectory(WTArt.PrefabDir);
+                PrefabUtility.SaveAsPrefabAsset(root, pfPath);
+                Debug.Log($"[StylizedArtOverhaul] 重建 P2 预制体 {prefabName} <- {modelDirName} (h={targetHeight:F3}, yaw={yawDeg}, lods={lods.Count})");
+            }
+            finally
+            {
+                if (existed) PrefabUtility.UnloadPrefabContents(root);
+                else Object.DestroyImmediate(root);
+            }
+        }
+
+        static void StripBasesAndAttachContactShadowAllFigures()
+        {
+            if (!System.IO.Directory.Exists(DemoFigures.PrefabDir)) return;
+            int updated = 0;
+            foreach (string file in System.IO.Directory.GetFiles(DemoFigures.PrefabDir, "*.prefab"))
+            {
+                string pfPath = file.Replace('\\', '/');
+                string troopId = System.IO.Path.GetFileNameWithoutExtension(pfPath);
+                var editRoot = PrefabUtility.LoadPrefabContents(pfPath);
+                try
+                {
+                    var oldBase = editRoot.transform.Find("Base");
+                    if (oldBase) Object.DestroyImmediate(oldBase.gameObject);
+                    var rig = editRoot.GetComponent<FigureRig>();
+                    bool mounted = rig && rig.mount != null;
+                    DemoFigures.AddContactShadow(editRoot.transform, mounted, troopId);
+                    PrefabUtility.SaveAsPrefabAsset(editRoot, pfPath);
+                    updated++;
+                }
+                finally { PrefabUtility.UnloadPrefabContents(editRoot); }
+            }
+            Debug.Log($"[StylizedArtOverhaul] 已为 {updated} 个兵种预制体批量移除实体塑料底座并挂载柔和贴地接触投影");
         }
 
         static void RefreshDemoMaterial(string kind, string name)
