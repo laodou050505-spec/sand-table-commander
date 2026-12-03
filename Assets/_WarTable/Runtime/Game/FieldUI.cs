@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using WarTable.Command;
+using WarTable.Sim;
 
 namespace WarTable.Game
 {
@@ -27,7 +28,8 @@ namespace WarTable.Game
         Texture2D soft;
         MaterialPropertyBlock mpb;
         static readonly int ColorId = Shader.PropertyToID("_BaseColor"), MapId = Shader.PropertyToID("_BaseMap");
-        static readonly Color Bone = new(0.93f, 0.89f, 0.8f), Gold = new(1f, 0.8f, 0.36f), Blood = new(0.85f, 0.16f, 0.1f), Slate = new(0.55f, 0.68f, 0.85f);
+        static readonly Color Bone = new(0.93f, 0.89f, 0.8f), Gold = new(1f, 0.8f, 0.36f), Blood = new(0.85f, 0.16f, 0.1f), Slate = new(0.55f, 0.68f, 0.85f),
+            Cyan = new(0.28f, 0.86f, 0.96f), Emerald = new(0.32f, 0.86f, 0.42f);
         const int Seg = 48, LineSeg = 16;
         const float Lift = 0.35f;   // 码
 
@@ -125,7 +127,17 @@ namespace WarTable.Game
                 if (f.team == BattleCommand.Me)
                 {
                     var it = cmd.Intent(f.group);
-                    if (it.HasValue) Arrow("a" + key, ux, uz, -(float)it.Value.x, (float)it.Value.z, r, it.Value.kind == "attack" ? Blood : Gold, it.Value.kind == "aim" ? (f.selected ? 0.8f : 0.5f) : f.selected ? 0.95f : 0.72f, t);
+                    if (it.HasValue)
+                    {
+                        Color ic = it.Value.kind switch
+                        {
+                            "attack" or "struct" => Blood,
+                            "rune" => Cyan,
+                            "bush" => Emerald,
+                            _ => Gold,
+                        };
+                        Arrow("a" + key, ux, uz, -(float)it.Value.x, (float)it.Value.z, r, ic, it.Value.kind == "aim" ? (f.selected ? 0.8f : 0.5f) : f.selected ? 0.95f : 0.72f, t);
+                    }
                     float a = f.selected ? 0.8f + 0.12f * Mathf.Sin(t * 4f) : f.hover ? 0.6f : focused ? 0.45f + 0.3f * Mathf.Sin(t * 4f) : 0.22f;
                     Ring(key, ux, uz, r, f.selected ? 0.9f : 0.6f, f.selected ? Gold : Bone, a);
                     if (pulses.TryGetValue(f.group, out var pl))
@@ -152,19 +164,49 @@ namespace WarTable.Game
                     Ring(key, ux, uz, r * (1f + 0.15f * flash), f.hover ? 0.9f + 0.6f * flash : 0.5f, Blood, f.hover ? Mathf.Max(anySel ? 0.9f : 0.45f, flash) : 0.2f);
                 }
             }
+            // MOBA 沙盘战略点地面高亮圈（活跃补给营与中央战旗争夺状态）
+            if (cmd.Moba != null)
+            {
+                var moba = cmd.Moba;
+                foreach (var r in moba.Runes)
+                {
+                    if (!r.Active) continue;
+                    Color rc = r.Id == "haste" ? Cyan : Gold;
+                    float pulse = 0.55f + 0.25f * Mathf.Sin(t * 3.4f);
+                    Ring("mobaRune_" + r.Id, -(float)r.Cx, (float)r.Cz, (float)r.Radius + 0.35f, 0.55f, rc, pulse);
+                }
+                if (moba.Altar.Owner >= 0 || System.Math.Abs(moba.Altar.Progress) > 0.05)
+                {
+                    Color ac = moba.Altar.Owner == 0 ? Cyan : moba.Altar.Owner == 1 ? Blood : Gold;
+                    Ring("mobaAltar", -(float)moba.Altar.Cx, (float)moba.Altar.Cz, (float)moba.Altar.Radius + 0.2f, 0.65f, ac, 0.45f + 0.20f * Mathf.Sin(t * 2.5f));
+                }
+            }
             var line = cmd.PreviewLine;
-            // 11-07：捏住一支部队拖动——从它脚下拉一支箭头到手的落点；落在敌军上箭头变朱红、那支敌军光环亮起，否则终点一个金圈
+            // 11-07：捏住一支部队拖动——支持直接指派敌军或 MOBA 箭楼/战旗/补给/草丛
             var drag = cmd.Pinch.DragPreview;
             if (drag.HasValue)
             {
                 var gp = drag.Value.unit.group; var dg = gp == Grp.Arch ? WarTable.Sim.Groups.Arch : gp == Grp.Cav ? WarTable.Sim.Groups.Cav : gp == Grp.Ha ? WarTable.Sim.Groups.Ha : WarTable.Sim.Groups.Inf;
                 var (rx0, rz0, rr0) = cmd.Ring(dg);
-                var end = drag.Value.end; var foe = cmd.DragFoe;
+                var end = drag.Value.end; var foe = cmd.DragFoe; var mt = cmd.DragMobaTarget;
                 if (foe != null)
                 {
                     var (fx, fz, fr) = cmd.Ring(foe, BattleCommand.Foe);
                     Arrow("drag", -(float)rx0, (float)rz0, -(float)fx, (float)fz, (float)rr0, Blood, 0.95f, t);
                     Ring("dragFoe", -(float)fx, (float)fz, (float)fr * (1.05f + 0.06f * Mathf.Sin(t * 8f)), 1.1f, Blood, 0.95f);
+                }
+                else if (mt.HasValue)
+                {
+                    var mv = mt.Value;
+                    Color mc = mv.kind switch
+                    {
+                        MobaOrderKind.AttackStruct => Blood,
+                        MobaOrderKind.CaptureAltar => Gold,
+                        MobaOrderKind.TakeRune => Cyan,
+                        _ => Emerald,
+                    };
+                    Arrow("drag", -(float)rx0, (float)rz0, -(float)mv.x, (float)mv.z, (float)rr0, mc, 0.95f, t);
+                    Ring("dragMoba", -(float)mv.x, (float)mv.z, (float)mv.radius * (1.05f + 0.08f * Mathf.Sin(t * 7f)), 1.05f, mc, 0.95f);
                 }
                 else
                 {

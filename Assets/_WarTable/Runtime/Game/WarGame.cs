@@ -226,8 +226,9 @@ namespace WarTable.Game
             if (camp) { var (me, foe, sd) = campaign.BattleSetup(); armies = (me, foe); seed = sd; }
             Debug.Log($"[WarGame] 开局 种子 {seed}{(camp ? "（战役）" : "")}");
             var terrain = new BoardTerrain(BoardMap.Half);
-            var plan = Deploy.DefaultPlan((armies.Team0, armies.Team1), terrain, 34);
-            var (b, _) = Scenario.SetupBattle(armies, null, seed, 34, double.PositiveInfinity, "open", "xs", plan, terrain);
+            double deployDist = terrain.Moba != null ? 48.0 : 34.0;
+            var plan = Deploy.DefaultPlan((armies.Team0, armies.Team1), terrain, deployDist);
+            var (b, _) = Scenario.SetupBattle(armies, null, seed, deployDist, double.PositiveInfinity, "open", "xs", plan, terrain);
             if (camp) campaign.AfterSetup(b);
             if (camp && tutorial && !Tutorial.Done && !tutorial.Active) tutorial.Begin(mr && mr.Active);   // 战役第一仗也带新手引导
             b.Deploying = true;
@@ -358,6 +359,20 @@ namespace WarTable.Game
                         if (cm != null) localP = new Vector3(-(float)cm.X, (float)cm.Y, (float)cm.Z) * BoardMap.Yard;
                     }
                     skyUltimate.Trigger(board, localP, ce.Team != 0);
+                }
+                else if (ev is CommanderUltimateEvent cu && skyUltimate && board)
+                {
+                    float y = (float)(Battle.Terrain?.Height(cu.X, cu.Z) ?? 1.4);
+                    var localP = new Vector3(-(float)cu.X, y, (float)cu.Z) * BoardMap.Yard;
+                    skyUltimate.Trigger(board, localP, cu.Team == 0);
+                }
+                else if (ev is StructureHitEvent sh && sh.Destroyed && skyUltimate && board)
+                {
+                    skyUltimate.PulseBoardShake(board, sh.IsCrystal ? 0.55f : 0.36f, sh.IsCrystal ? 0.0042f : 0.0030f);
+                }
+                else if (ev is HammerSlamEvent hs && hs.HitStructure && skyUltimate && board)
+                {
+                    skyUltimate.PulseBoardShake(board, 0.22f, 0.0018f);
                 }
             }
             if (field) field.Tick(Now == Phase.Over ? null : Command, Now == Phase.Deploy, standard);
@@ -1028,7 +1043,10 @@ namespace WarTable.Game
             for (int i = 0; i < arr.Length; i++) if (Pressed(Key.F1 + i)) Command.Exec("arr:" + arr[i]);
             if (Pressed(Key.P) && !pause) Paused = !Paused;
             if (Pressed(Key.T)) Slow = !Slow;
-            if (Pressed(Key.U) && skyUltimate && board) skyUltimate.Trigger(board, Vector3.zero, true);
+            if ((Pressed(Key.G) || Pressed(Key.U)) && Command != null && Battle?.Moba != null && Now == Phase.Fight)
+                Command.CastUltimate(point?.x, point?.z);
+            else if (Pressed(Key.U) && skyUltimate && board)
+                skyUltimate.Trigger(board, Vector3.zero, true);
             if (Pressed(Key.L)) Loc.Current = Loc.Current == Loc.Lang.Zh ? Loc.Lang.En : Loc.Lang.Zh;
             if (Now == Phase.Over && !result && Pressed(Key.Enter)) { view.Clear(); Begin(); }
         }
@@ -1067,7 +1085,15 @@ namespace WarTable.Game
             var top = new GUIStyle(st) { fontSize = 18 };
             string phase = Now == Phase.Deploy ? Loc.T("ui.deploy") + "  [Space] " + Loc.T("ui.fight") : "";
             int me = Battle.Agents.Count(a => a.Team == 0 && a.Alive && !a.Routed), foe = Battle.Agents.Count(a => a.Team == 1 && a.Alive && !a.Routed);
-            GUI.Label(new Rect(0, 10, Screen.width, 26), $"<color=#7fb2ff>{Loc.T("team.0")} {me}</color>   vs   <color=#ff7a6a>{foe} {Loc.T("team.1")}</color>   {phase}{(Paused ? "  ‖" : "")}{(Slow ? "  ×0.3" : "")}", top);
+            string mobaInfo = "";
+            if (Battle.Moba != null)
+            {
+                int bt = Battle.Moba.AliveTowers(0), rt = Battle.Moba.AliveTowers(1);
+                int ultPct = Mathf.Clamp(Mathf.FloorToInt((float)(Battle.Moba.Merit[0] * 100.0 / MobaState.UltimateCost)), 0, 100);
+                string ultStr = ultPct >= 100 ? "天剑★[G]" : $"天剑{ultPct}%";
+                mobaInfo = $"   |   塔 {bt}:{rt}   战旗{(Battle.Moba.Altar.Owner == 0 ? "蓝" : Battle.Moba.Altar.Owner == 1 ? "红" : "中立")}   {ultStr}";
+            }
+            GUI.Label(new Rect(0, 10, Screen.width, 26), $"<color=#7fb2ff>{Loc.T("team.0")} {me}</color>   vs   <color=#ff7a6a>{foe} {Loc.T("team.1")}</color>{mobaInfo}   {phase}{(Paused ? "  ‖" : "")}{(Slow ? "  ×0.3" : "")}", top);
             if (!string.IsNullOrEmpty(Command.Message)) GUI.Label(new Rect(0, 40, Screen.width, 26), Command.Message, top);
             if (Now == Phase.Over)
             {

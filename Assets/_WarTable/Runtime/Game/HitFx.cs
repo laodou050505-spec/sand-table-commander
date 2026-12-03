@@ -292,6 +292,53 @@ namespace WarTable.Game
                         Burst(at, Rout, 22, 0.32f, 0.024f, 0.85f, k);
                         break;
                     }
+                    case HammerSlamEvent hs:
+                    {
+                        var gPos = toWorld(hs.X, hs.Y + 0.05, hs.Z);
+                        Ring(gPos, Gold, k * 1.45f);
+                        ScorchDecal(gPos, ScorchTint, 0.062f, k);
+                        Burst(gPos, Spark, 22, 0.52f, 0.020f, 0.65f, k);
+                        break;
+                    }
+                    case AmbushEvent ab:
+                    {
+                        var at = toWorld(ab.X, ab.Y, ab.Z);
+                        Flash(at, new Color(0.45f, 1f, 0.72f), 0.10f, 0.28f, k);
+                        Burst(at, new Color(0.45f, 1f, 0.72f), 16, 0.44f, 0.016f, 0.48f, k);
+                        break;
+                    }
+                    case SpearRootEvent sr:
+                    {
+                        var gPos = toWorld(sr.X, sr.Y - 1.0, sr.Z);
+                        Ring(gPos, OursDown, k * 1.15f);
+                        Burst(toWorld(sr.X, sr.Y, sr.Z), Clash, 12, 0.38f, 0.014f, 0.42f, k);
+                        break;
+                    }
+                    case TowerTauntEvent tt:
+                    {
+                        Ring(toWorld(tt.X, tt.Y - 1.0, tt.Z), Gold, k * 1.10f);
+                        break;
+                    }
+                    case StructureHitEvent sh when sh.Destroyed:
+                    {
+                        var gPos = toWorld(sh.X, sh.Y + 0.2, sh.Z);
+                        Flash(toWorld(sh.X, sh.Y + 2.5, sh.Z), Gold, 0.18f, 0.55f, k);
+                        Burst(gPos, Gold, 40, 0.62f, 0.024f, 0.95f, k);
+                        ScorchDecal(gPos, ScorchTint, 0.085f, k);
+                        Ring(gPos, Gold, k * 1.55f);
+                        Ring(gPos + Vector3.up * 0.005f, FoeDown, k * 2.0f);
+                        break;
+                    }
+                    case AltarCaptureEvent ac:
+                    {
+                        Ring(toWorld(ac.X, 1.4, ac.Z), ac.Team == 0 ? OursDown : FoeDown, k * 1.85f);
+                        break;
+                    }
+                    case RunePickupEvent rp:
+                    {
+                        Ring(toWorld(rp.X, 1.4, rp.Z), rp.RuneId == "haste" ? new Color(0.35f, 0.92f, 1f) : Gold, k * 1.35f);
+                        break;
+                    }
                 }
         }
     }

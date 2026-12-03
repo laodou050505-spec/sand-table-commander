@@ -39,12 +39,13 @@ namespace WarTable.Game
 
         // 11-08 用户：撤退 / 溃逃时看不到溃逃的信号——溃兵整个人（连底座的队伍色圈）褪成灰白，一眼看出“这人崩了、不算兵力了”；
         // 重整（士气回升）就恢复原色。敌我一样。用 MaterialPropertyBlock，不改共享材质
-        bool routShown, stealthShown, mobaShieldShown;
+        bool routShown, stealthShown, mobaShieldShown, shredShown, rootShown, surgeShown;
         Renderer[] tintRs;
         static MaterialPropertyBlock routMpb;
-        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), EmissionId = Shader.PropertyToID("_EmissionColor"), WorldTintId = Shader.PropertyToID("_WorldTint");
+        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), EmissionId = Shader.PropertyToID("_EmissionColor"), WorldTintId = Shader.PropertyToID("_WorldTint"), AlphaId = Shader.PropertyToID("_Alpha");
         static readonly Color RoutBase = new(0.62f, 0.62f, 0.6f, 1f), RoutGlow = new(0.24f, 0.24f, 0.22f, 1f);
-        static readonly Color StealthTint = new(0.42f, 0.68f, 0.78f, 1f), ShieldGlow = new(0.32f, 0.22f, 0.04f, 1f);
+        static readonly Color StealthTint = new(0.45f, 0.78f, 0.85f, 1f), StealthGlow = new(0.08f, 0.22f, 0.28f, 1f), ShieldGlow = new(0.32f, 0.22f, 0.04f, 1f);
+        static readonly Color ShredTint = new(0.75f, 0.48f, 0.82f, 1f), RootTint = new(0.46f, 0.66f, 0.96f, 1f), SurgeGlow = new(0.34f, 0.22f, 0.02f, 1f);
 
         /// <summary>触发受击瞬间闪白（配合 Socket_Chest 受击爆发增强打击感）。</summary>
         public void TriggerHitFlash(float intensity = 0.85f) => hitFlash = Mathf.Max(hitFlash, intensity);
@@ -80,12 +81,18 @@ namespace WarTable.Game
             foreach (var r in tintRs)
             {
                 if (!r) continue;
-                if (!routShown && !stealthShown && !mobaShieldShown && hitFlash <= 0.001f)
+                if (!routShown && !stealthShown && !mobaShieldShown && !shredShown && !rootShown && !surgeShown && hitFlash <= 0.001f)
                 { r.SetPropertyBlock(null); continue; }
                 routMpb.Clear();
                 if (routShown) { routMpb.SetColor(BaseColorId, RoutBase); routMpb.SetColor(EmissionId, RoutGlow); }
-                else if (stealthShown) { routMpb.SetColor(WorldTintId, StealthTint); }
-                else if (mobaShieldShown) { routMpb.SetColor(EmissionId, ShieldGlow); }
+                else
+                {
+                    if (stealthShown) { routMpb.SetColor(WorldTintId, StealthTint); routMpb.SetColor(EmissionId, StealthGlow); routMpb.SetFloat(AlphaId, 0.45f); }
+                    else if (rootShown) { routMpb.SetColor(WorldTintId, RootTint); }
+                    else if (shredShown) { routMpb.SetColor(WorldTintId, ShredTint); }
+                    if (mobaShieldShown) { routMpb.SetColor(EmissionId, ShieldGlow); }
+                    else if (surgeShown) { routMpb.SetColor(EmissionId, SurgeGlow); }
+                }
                 if (hitFlash > 0.001f) routMpb.SetFloat(FlashId, hitFlash);
                 r.SetPropertyBlock(routMpb);
             }
@@ -205,9 +212,13 @@ namespace WarTable.Game
             bool rout = a.Routed && a.Alive && !a.Gone;
             bool stealth = a.Stealthed && a.Alive && !a.Gone;
             bool shield = a.ShieldBonusHp > 0.5 && a.Alive && !a.Gone;
-            if (rout != routShown || stealth != stealthShown || shield != mobaShieldShown)
+            bool shred = a.Alive && !a.Gone && a.ArmorShredUntil > 0.0;
+            bool rooted = a.Alive && !a.Gone && a.RootedUntil > 0.0;
+            bool surge = a.Alive && !a.Gone && a.KillSurgeUntil > 0.0;
+            if (rout != routShown || stealth != stealthShown || shield != mobaShieldShown || shred != shredShown || rooted != rootShown || surge != surgeShown)
             {
                 routShown = rout; stealthShown = stealth; mobaShieldShown = shield;
+                shredShown = shred; rootShown = rooted; surgeShown = surge;
                 ApplyTintAndFlash();
             }
             if (a.Gone)

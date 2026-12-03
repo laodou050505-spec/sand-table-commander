@@ -128,9 +128,10 @@ namespace WarTable.EditorTools
                 var medCloseLook = board.transform.TransformPoint(new Vector3(-0.22f, 0.04f, -0.02f));
                 Shot(Path.Combine(outDir, "02b_medieval_closeup.png"), medClosePos, medCloseLook, 50f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
 
-                // 2f. MOBA 真实模拟高潮战况全景（防御塔炮火光束 + 重锤拆塔 + 中央圣泉光环争夺 + 草丛潜行伏击 + 骑士绕野包抄）
+                // 2f. MOBA 真实模拟高潮战况全景（防御塔常驻血条 + 鎏金盾徽 + 火焰弩箭 + 兵线团战 + HUD 战略栏）
                 if (armPrev) armPrev.gameObject.SetActive(false);
                 CaptureMobaLiveBattle(board.transform, outDir);
+                CaptureMobaGameplayHud(board.transform, outDir);
 
                 // 2d. 欧美卡通标杆切片超清特写 + 2e. 活体奔跑与剑斧硬撼交锋动态实拍（临时隐藏大军阵列）
                 CaptureHeroSliceShowcase(board.transform, outDir);
@@ -378,19 +379,113 @@ namespace WarTable.EditorTools
                         break;
                 }
 
+                var camPos = board.TransformPoint(new Vector3(0.10f, 0.46f, 0.56f));
+                var lookAt = board.TransformPoint(new Vector3(-0.04f, 0.02f, -0.04f));
                 if (battle.Moba != null && view.mobaView)
-                    view.mobaView.ApplySnapshot(battle.Moba);
+                {
+                    var eyeGo = new GameObject("__TmpMobaEye");
+                    eyeGo.transform.position = camPos;
+                    view.mobaView.ApplySnapshot(battle.Moba, eyeGo.transform);
+                    Object.DestroyImmediate(eyeGo);
+                }
 
                 foreach (var ps in board.GetComponentsInChildren<ParticleSystem>(true))
                     if (ps.gameObject.activeInHierarchy) ps.Simulate(0.35f, true, false);
 
-                var camPos = board.TransformPoint(new Vector3(0.10f, 0.46f, 0.56f));
-                var lookAt = board.TransformPoint(new Vector3(-0.04f, 0.02f, -0.04f));
                 Shot(Path.Combine(outDir, "09_moba_battle_live.png"), camPos, lookAt, 56f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
                 Debug.Log($"[WTCapture] MOBA 实时策略战况已拍 t={battle.Time:F2}s, 塔炮发射={towerShotsSeen}");
             }
             finally
             {
+                view.Clear();
+                if (view.mobaView) view.mobaView.ResetArena();
+                Settings.Era = oldEra;
+            }
+        }
+
+        static void CaptureMobaGameplayHud(Transform board, string outDir)
+        {
+            var view = Object.FindFirstObjectByType<BattleView>(FindObjectsInactive.Include);
+            var wg = Object.FindFirstObjectByType<WarGame>(FindObjectsInactive.Include);
+            if (!view || !wg) return;
+
+            var oldEra = Settings.Era;
+            var createdHud = false;
+            var hud = wg.hud ? wg.hud : Object.FindFirstObjectByType<BattleHUD>(FindObjectsInactive.Include);
+            if (!hud)
+            {
+                hud = new GameObject("__TmpBattleHUD").AddComponent<BattleHUD>();
+                hud.game = wg;
+                createdHud = true;
+            }
+            var sky = wg.skyUltimate ? wg.skyUltimate : Object.FindFirstObjectByType<SkyUltimateSpectacle>(FindObjectsInactive.Include);
+            bool createdSky = false;
+            if (!sky) { sky = new GameObject("__TmpSky").AddComponent<SkyUltimateSpectacle>(); createdSky = true; }
+
+            var eyeGo = new GameObject("__TmpHudEye");
+            try
+            {
+                Settings.Era = 0;
+                var terrain = new BoardTerrain(BoardMap.Half);
+                var plan = Deploy.DefaultPlan(Scenario.DefaultArmies, terrain, 48.0);
+                var (battle, _) = Scenario.SetupBattle(Scenario.DefaultArmies, null, seed: 7, distance: 48.0, plan: plan, terrain: terrain);
+                var ai = new WarTable.Sim.AI(battle);
+                var cmd = new WarTable.Command.BattleCommand(battle, ai, plan.Blocks, () => battle.Deploying = false);
+                cmd.Exec("fight");
+
+                // 给蓝方配齐高光战况：军功 100 满能天剑就绪、多支部队点指不同 MOBA 目标、拆毁一座塔
+                var redW1 = battle.Moba!.Structures.Find(s => s.Id == "tower_1_w1")!;
+                var mtStruct = cmd.MobaTargetAt(new WarTable.Command.P2(redW1.Cx, redW1.Cz));
+                var mtAltar = cmd.MobaTargetAt(new WarTable.Command.P2(battle.Moba.Altar.Cx, battle.Moba.Altar.Cz));
+                if (mtStruct.HasValue) cmd.ExecMobaOrder(Groups.Inf, mtStruct.Value);
+                if (mtAltar.HasValue) cmd.ExecMobaOrder(Groups.Cav, mtAltar.Value);
+
+                view.Build(battle, board);
+                const float dt = 1f / 30f;
+                for (int i = 0; i < 660; i++)
+                {
+                    ai.Update(dt);
+                    battle.Step(dt);
+                    view.Sync(dt, battle.Events);
+                }
+                battle.Moba.AddMerit(0, 100.0);
+                cmd.Say(Loc.T("say.ultCast"), true);
+
+                var camPos = new Vector3(0f, 0.56f, 1.08f);
+                var lookAt = board.TransformPoint(new Vector3(0f, 0.05f, -0.06f));
+                eyeGo.transform.position = camPos;
+                eyeGo.transform.LookAt(lookAt);
+
+                if (view.mobaView) view.mobaView.ApplySnapshot(battle.Moba, eyeGo.transform);
+                if (wg.field)
+                {
+                    wg.field.board = board;
+                    wg.field.view = view;
+                    wg.field.Tick(cmd, false, null);
+                }
+
+                // 叠加天剑高空魔法阵+光柱实景展示（偏向东翼高地前，与居中战略 HUD 错落映衬不互相遮挡）
+                sky.PreviewStaticAt(board, 0.42f, true, new Vector3(-0.34f, 0.015f, -0.18f));
+
+                hud.game = wg;
+                hud.CaptureOverride = (battle, cmd, (float)battle.Time, false);
+                hud.CaptureRefreshNow(eyeGo.transform);
+
+                foreach (var ps in board.GetComponentsInChildren<ParticleSystem>(true))
+                    if (ps.gameObject.activeInHierarchy) ps.Simulate(0.35f, true, false);
+
+                Shot(Path.Combine(outDir, "10_moba_gameplay_hud.png"), camPos, lookAt, 56f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
+                Debug.Log($"[WTCapture] MOBA 战略 HUD + 战术点指 + 天剑高光已拍 t={battle.Time:F2}s");
+            }
+            finally
+            {
+                hud.CaptureOverride = null;
+                if (hud && !createdHud) hud.gameObject.SetActive(false);
+                if (createdHud && hud) Object.DestroyImmediate(hud.gameObject);
+                sky.HideAndReset();
+                if (createdSky && sky) Object.DestroyImmediate(sky.gameObject);
+                if (wg.field) wg.field.HideAll();
+                Object.DestroyImmediate(eyeGo);
                 view.Clear();
                 if (view.mobaView) view.mobaView.ResetArena();
                 Settings.Era = oldEra;

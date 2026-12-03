@@ -22,6 +22,8 @@ namespace WarTable.Game
             public Renderer hpFillRenderer;
             public ParticleSystem hitBurst, destroyBurst;
             [HideInInspector] public float fillBaseScaleX = 1f;
+            [HideInInspector] public Transform shieldBadge;
+            [HideInInspector] public float shieldBadgeBaseY;
         }
 
         [Serializable]
@@ -53,6 +55,7 @@ namespace WarTable.Game
         readonly List<ActiveBolt> bolts = new();
         MaterialPropertyBlock hpMpb;
         MaterialPropertyBlock altarMpb;
+        Material shieldBadgeRimMat, shieldBadgeCoreMat;
         float animTime;
 
         void Awake() => IndexStructures();
@@ -64,8 +67,47 @@ namespace WarTable.Game
             {
                 if (sv == null || string.IsNullOrEmpty(sv.id)) continue;
                 if (sv.hpBarFill && sv.fillBaseScaleX == 1f) sv.fillBaseScaleX = sv.hpBarFill.localScale.x;
+                EnsureShieldBadge(sv);
                 byId[sv.id] = sv;
             }
+        }
+
+        void EnsureShieldBadge(StructVisual sv)
+        {
+            if (sv.shieldBadge || !sv.hpBarRoot) return;
+            var existing = sv.hpBarRoot.Find("ShieldBadge");
+            if (existing) { sv.shieldBadge = existing; sv.shieldBadgeBaseY = existing.localPosition.y; return; }
+            if (!shieldBadgeRimMat)
+            {
+                var sh = Shader.Find("Universal Render Pipeline/Unlit");
+                shieldBadgeRimMat = new Material(sh) { name = "M_MobaShieldBadgeRim" };
+                shieldBadgeRimMat.SetColor("_BaseColor", new Color(0.95f, 0.78f, 0.28f));
+                shieldBadgeCoreMat = new Material(sh) { name = "M_MobaShieldBadgeCore" };
+                shieldBadgeCoreMat.SetColor("_BaseColor", new Color(0.22f, 0.56f, 0.92f));
+            }
+            float Y = BoardMap.Yard;
+            var badge = new GameObject("ShieldBadge").transform;
+            badge.SetParent(sv.hpBarRoot, false);
+            sv.shieldBadgeBaseY = 0.88f * Y;
+            badge.localPosition = new Vector3(0f, sv.shieldBadgeBaseY, 0f);
+            AddBadgeCube(badge, "Rim", shieldBadgeRimMat, Vector3.zero, new Vector3(1.18f, 1.32f, 0.14f) * Y);
+            AddBadgeCube(badge, "Core", shieldBadgeCoreMat, new Vector3(0f, 0.04f * Y, 0f), new Vector3(0.86f, 0.98f, 0.20f) * Y);
+            AddBadgeCube(badge, "CrossH", shieldBadgeRimMat, Vector3.zero, new Vector3(0.76f, 0.20f, 0.24f) * Y);
+            AddBadgeCube(badge, "CrossV", shieldBadgeRimMat, Vector3.zero, new Vector3(0.20f, 0.88f, 0.24f) * Y);
+            sv.shieldBadge = badge;
+        }
+
+        static void AddBadgeCube(Transform parent, string name, Material mat, Vector3 lp, Vector3 ls)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var col = go.GetComponent<Collider>();
+            if (col) DestroyImmediate(col);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = lp;
+            go.transform.localScale = ls;
+            var r = go.GetComponent<MeshRenderer>();
+            if (r) { r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = false; r.sharedMaterial = mat; }
         }
 
         /// <summary>战局重置或截图收尾时还原全部箭楼/主堡/战旗高台/补给营初始完好状态。</summary>
@@ -84,6 +126,7 @@ namespace WarTable.Game
                 bool hasReinforce = sv.id != null && (sv.id.StartsWith("crystal") || sv.id.EndsWith("2"));
                 if (sv.shieldDome) sv.shieldDome.SetActive(hasReinforce);
                 if (sv.hpBarRoot) sv.hpBarRoot.gameObject.SetActive(false);
+                if (sv.shieldBadge) sv.shieldBadge.gameObject.SetActive(hasReinforce);
                 SetBarVisual(sv, 1f);
             }
             UpdateAltarVisual(-1, 0.0);
@@ -132,22 +175,47 @@ namespace WarTable.Game
             ApplySnapshot(moba);
         }
 
-        /// <summary>按实时模拟快照静帧同步外观（同样可供无头截图工具调用）。</summary>
-        public void ApplySnapshot(MobaState moba)
+        /// <summary>按实时模拟快照静帧同步外观（常驻直观血条、面向相机、加固盾牌徽章、废墟与补给营）。</summary>
+        public void ApplySnapshot(MobaState moba, Transform eye = null)
         {
             if (moba == null) return;
             if (byId.Count != structures.Count) IndexStructures();
+            if (!eye)
+            {
+                var cam = FlyCam.View(Camera.main);
+                if (cam) eye = cam.transform;
+            }
 
             foreach (var st in moba.Structures)
             {
                 if (!byId.TryGetValue(st.Id, out var sv)) continue;
                 bool alive = !st.Destroyed;
+                bool shielded = alive && st.Shielded(moba);
                 if (sv.intactGroup) sv.intactGroup.SetActive(alive);
                 if (sv.rubbleGroup) sv.rubbleGroup.SetActive(!alive);
-                if (sv.shieldDome) sv.shieldDome.SetActive(alive && st.Shielded(moba));
+                if (sv.shieldDome) sv.shieldDome.SetActive(shielded);
 
                 float ratio = st.MaxHp > 0 ? Mathf.Clamp01((float)(st.Hp / st.MaxHp)) : 0f;
-                if (sv.hpBarRoot) sv.hpBarRoot.gameObject.SetActive(alive && ratio < 0.999f);
+                if (sv.hpBarRoot)
+                {
+                    sv.hpBarRoot.gameObject.SetActive(alive);
+                    if (alive && eye)
+                    {
+                        var dir = eye.position - sv.hpBarRoot.position;
+                        if (dir.sqrMagnitude > 1e-6f)
+                            sv.hpBarRoot.rotation = Quaternion.LookRotation(dir.normalized, Vector3.up);
+                    }
+                }
+                if (sv.shieldBadge)
+                {
+                    sv.shieldBadge.gameObject.SetActive(shielded);
+                    if (shielded)
+                    {
+                        float bob = Mathf.Sin(animTime * 3.0f) * (0.12f * BoardMap.Yard);
+                        var lp = sv.shieldBadge.localPosition;
+                        sv.shieldBadge.localPosition = new Vector3(lp.x, sv.shieldBadgeBaseY + bob, lp.z);
+                    }
+                }
                 SetBarVisual(sv, ratio);
             }
 

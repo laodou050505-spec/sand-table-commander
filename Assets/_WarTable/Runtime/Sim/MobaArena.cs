@@ -255,6 +255,42 @@ namespace WarTable.Sim
         public List<MobaRune> Runes { get; } = new();
         public MobaNav Nav { get; private set; } = null!;
 
+        // ── 完整 MOBA 对局周期波次、兵力上限、军功大招与主堡防线状态 ──
+        public double WaveInterval = 18.0;
+        public double NextWaveTime = 10.0;
+        public int WaveCount;
+        public const int MaxAlivePerTeam = 52;
+        public const double UltimateCost = 100.0;
+        public double[] Merit = { 0.0, 0.0 };
+        public bool[] KeepWasShielded = { true, true };
+
+        /// <summary>统计指定阵营当前尚存的外塔/高地防御箭楼数（0~4，不含主堡）。</summary>
+        public int AliveTowers(int team)
+        {
+            int c = 0;
+            foreach (var s in Structures)
+                if (!s.IsCrystal && s.Team == team && !s.Destroyed) c++;
+            return c;
+        }
+
+        /// <summary>统计指定阵营已被摧毁的外塔/高地防御箭楼数（0~4，不含主堡）。</summary>
+        public int DestroyedTowers(int team) => 4 - AliveTowers(team);
+
+        /// <summary>查找指定阵营的核心主堡。</summary>
+        public MobaStructure? KeepOf(int team)
+        {
+            foreach (var s in Structures)
+                if (s.IsCrystal && s.Team == team) return s;
+            return null;
+        }
+
+        /// <summary>为指定阵营累计军功（用于主动释放天剑破界大招），上限 UltimateCost。</summary>
+        public void AddMerit(int team, double amount)
+        {
+            if (team < 0 || team > 1 || amount <= 0.0) return;
+            Merit[team] = Math.Min(UltimateCost, Merit[team] + amount);
+        }
+
         public static MobaState CreateFromBoardMap()
         {
             var st = new MobaState();

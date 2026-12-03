@@ -29,12 +29,28 @@ namespace WarTable.Game
         readonly List<LineRenderer> ringRenderers = new();
 
         float elapsed = -1f;
-        float shakeLeft;
+        float shakeLeft, shakeDur, shakeAmp;
         Color primaryCol = new(0.24f, 0.85f, 1.0f, 1f);
         Color accentCol = new(1.0f, 0.84f, 0.28f, 1f);
         bool playing;
 
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+
+        /// <summary>触发破塔/震地防晕微震（仅晃沙盘本体几毫米，严格共用 boardRestLocalPos，不与天剑冲突）。</summary>
+        public void PulseBoardShake(Transform board, float duration = 0.35f, float amplitude = 0.0032f)
+        {
+            if (!board) return;
+            if (!hasBoardRest || boardRoot != board)
+            {
+                if (boardRoot && hasBoardRest) boardRoot.localPosition = boardRestLocalPos;
+                boardRoot = board;
+                boardRestLocalPos = board.localPosition;
+                hasBoardRest = true;
+            }
+            shakeDur = Mathf.Max(0.05f, duration);
+            shakeLeft = Mathf.Max(shakeLeft, shakeDur);
+            shakeAmp = Mathf.Max(shakeAmp, amplitude);
+        }
 
         /// <summary>按沙盘坐标（相对 boardRoot 的本地点，默认中心）触发一次 2.6 秒高空破界大招演示。</summary>
         public void Trigger(Transform board, Vector3 localTarget = default, bool allyBlue = true)
@@ -73,30 +89,53 @@ namespace WarTable.Game
 
         void Update()
         {
-            if (!playing || elapsed < 0f) return;
-            elapsed += Time.deltaTime;
-            float u = elapsed / Duration;
-            if (u >= 1f)
-            {
-                HideAndReset();
-                return;
-            }
-            ApplyProgress(u);
+            bool anyShake = shakeLeft > 0f;
+            if (anyShake) shakeLeft = Mathf.Max(0f, shakeLeft - Time.deltaTime);
 
-            // 命中瞬间仅轻轻晃动沙盘本体 3mm，绝对不晃玩家视角
-            if (boardRoot && hasBoardRest)
+            if (playing && elapsed >= 0f)
             {
-                if (u >= 0.29f && u <= 0.56f)
+                elapsed += Time.deltaTime;
+                float u = elapsed / Duration;
+                if (u >= 1f)
                 {
-                    float s = (1f - (u - 0.29f) / 0.27f) * 0.0032f;
-                    boardRoot.localPosition = boardRestLocalPos + new Vector3(
-                        Mathf.Sin(elapsed * 78f) * s * 0.45f,
-                        Mathf.Cos(elapsed * 95f) * s,
-                        Mathf.Cos(elapsed * 66f) * s * 0.45f);
+                    HideAndReset();
+                    return;
+                }
+                ApplyProgress(u);
+
+                // 命中瞬间仅轻轻晃动沙盘本体 3mm，绝对不晃玩家视角
+                if (boardRoot && hasBoardRest)
+                {
+                    if (u >= 0.29f && u <= 0.56f)
+                    {
+                        float s = (1f - (u - 0.29f) / 0.27f) * 0.0032f;
+                        boardRoot.localPosition = boardRestLocalPos + new Vector3(
+                            Mathf.Sin(elapsed * 78f) * s * 0.45f,
+                            Mathf.Cos(elapsed * 95f) * s,
+                            Mathf.Cos(elapsed * 66f) * s * 0.45f);
+                    }
+                    else if (!anyShake)
+                    {
+                        boardRoot.localPosition = boardRestLocalPos;
+                    }
+                }
+            }
+
+            if (anyShake && boardRoot && hasBoardRest && (!playing || elapsed < 0f || elapsed / Duration < 0.29f || elapsed / Duration > 0.56f))
+            {
+                if (shakeLeft <= 0f)
+                {
+                    shakeAmp = 0f;
+                    boardRoot.localPosition = boardRestLocalPos;
                 }
                 else
                 {
-                    boardRoot.localPosition = boardRestLocalPos;
+                    float s = (shakeLeft / Mathf.Max(0.01f, shakeDur)) * shakeAmp;
+                    float t = Time.unscaledTime;
+                    boardRoot.localPosition = boardRestLocalPos + new Vector3(
+                        Mathf.Sin(t * 72f) * s * 0.45f,
+                        Mathf.Cos(t * 88f) * s,
+                        Mathf.Cos(t * 64f) * s * 0.45f);
                 }
             }
         }

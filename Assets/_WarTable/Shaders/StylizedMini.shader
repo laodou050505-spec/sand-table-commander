@@ -118,6 +118,13 @@ Shader "WarTable/StylizedMini"
                 half tc = _ToyContrast > 0 ? _ToyContrast : 1.05;
                 tex.rgb = saturate((tex.rgb - 0.45) * tc + 0.45);
                 if (_Cutoff > 0) clip(tex.a - _Cutoff);
+                if (_Alpha < 0.99)
+                {
+                    uint2 bp = uint2(i.positionCS.xy) & 3u;
+                    uint bx = bp.x ^ bp.y;
+                    uint bd = ((bx & 1u) << 3) | ((bp.y & 1u) << 2) | (bx & 2u) | ((bp.y & 2u) >> 1);
+                    clip(_Alpha - (bd + 0.5) * 0.0625);
+                }
 
                 float3 n = normalize(i.normalWS) * (facing > 0 ? 1.0 : -1.0);
                 float3 v = normalize(GetWorldSpaceViewDir(i.positionWS));

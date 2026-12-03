@@ -308,15 +308,223 @@ namespace WarTable.Sim
             Grid.Build(Agents);
         }
 
+        static bool IsShieldGuardian(Agent a)
+            => a.Troop.Id is "kd_guard" or "cl_guardian" or "cl_bulwark";
+
+        static bool IsSiegeHammer(Agent a)
+            => a.Troop.Id is "kd_hammer" or "cl_crusher";
+
+        static bool IsBushAssassin(Agent a)
+            => a.Troop.Id is "kd_swordsman" or "cl_berserker";
+
+        static bool IsAntiCavSpear(Agent a)
+            => a.Troop.Id is "kd_spearman" or "kd_halberdier" or "cl_pikeman";
+
+        private double DamageStructure(MobaStructure s, double dmg, int attackerId)
+        {
+            if (Moba == null || s.Destroyed) return 0.0;
+            double actual = Math.Max(4.0, Math.Round(dmg));
+            s.Hp = Math.Max(0.0, s.Hp - actual);
+            bool destroyed = s.Hp <= 0.0;
+            Events.Add(new StructureHitEvent
+            {
+                StructureId = s.Id, Team = s.Team, AttackerId = attackerId,
+                Damage = actual, Hp = s.Hp, MaxHp = s.MaxHp,
+                Destroyed = destroyed, IsCrystal = s.IsCrystal,
+                X = s.Cx, Y = Terrain?.Height(s.Cx, s.Cz) ?? 0, Z = s.Cz,
+            });
+            if (destroyed)
+            {
+                Moba.AddMerit(1 - s.Team, 32.0);
+                if (s.IsCrystal && Winner == null) Winner = 1 - s.Team;
+            }
+            return actual;
+        }
+
+        /// <summary>尝试触发重锤手震地破甲冲击波（破甲 45% 并额外重创防御塔）。</summary>
+        private void TryHammerSlam(Agent a, double cx, double cz, MobaStructure? hitSt)
+        {
+            if (Moba == null || !IsSiegeHammer(a) || Time < a.SlamCooldownUntil) return;
+            a.SlamCooldownUntil = Time + 6.5;
+            const double R = 4.4;
+            int hitCount = 0;
+            foreach (var e in Agents.ToArray())
+            {
+                if (!e.Alive || e.Gone || e.Team == a.Team) continue;
+                double d2 = (e.X - cx) * (e.X - cx) + (e.Z - cz) * (e.Z - cz);
+                if (d2 > R * R) continue;
+                e.ArmorShredUntil = Math.Max(e.ArmorShredUntil, Time + 5.0);
+                Damage(e, 22.0, DamageType.Blunt, a, HitPart.Body, HitKind.Blunt, 0.2, crush: false);
+                if (e.Alive && !AgentOps.Mounted(e)) Stagger(e, 0.45, false);
+                hitCount++;
+            }
+            bool hitStruct = false;
+            if (hitSt != null && !hitSt.Destroyed)
+            {
+                double sMul = hitSt.Shielded(Moba) ? (hitSt.IsCrystal ? 0.40 : 0.60) : 1.0;
+                DamageStructure(hitSt, 65.0 * sMul, a.Id);
+                hitStruct = true;
+            }
+            Events.Add(new HammerSlamEvent
+            {
+                AttackerId = a.Id,
+                X = cx,
+                Y = Terrain?.Height(cx, cz) ?? a.Y,
+                Z = cz,
+                Radius = R,
+                HitCount = hitCount,
+                HitStructure = hitStruct,
+            });
+        }
+
+        /// <summary>指挥官军功主动技：在目标点降下天剑破界冲击波，清兵并重创箭楼/主堡。</summary>
+        public bool TryCastUltimate(int team, double? targetX = null, double? targetZ = null)
+        {
+            if (Moba == null || Winner != null || team < 0 || team > 1) return false;
+            if (Moba.Merit[team] < MobaState.UltimateCost) return false;
+
+            double tx = 0.0, tz = 0.0;
+            if (targetX.HasValue && targetZ.HasValue && double.IsFinite(targetX.Value) && double.IsFinite(targetZ.Value))
+            {
+                tx = targetX.Value;
+                tz = targetZ.Value;
+            }
+            else
+            {
+                int bestScore = -1;
+                foreach (var e in Agents)
+                {
+                    if (!e.Alive || e.Gone || e.Routed || e.Team == team) continue;
+                    int near = 0;
+                    foreach (var o in Agents)
+                    {
+                        if (!o.Alive || o.Gone || o.Team == team) continue;
+                        if ((o.X - e.X) * (o.X - e.X) + (o.Z - e.Z) * (o.Z - e.Z) <= 10.0 * 10.0) near++;
+                    }
+                    if (near > bestScore) { bestScore = near; tx = e.X; tz = e.Z; }
+                }
+                if (bestScore <= 0)
+                {
+                    foreach (var st in Moba.Structures)
+                    {
+                        if (!st.Destroyed && st.Team != team) { tx = st.Cx; tz = st.Cz; break; }
+                    }
+                }
+            }
+
+            Moba.Merit[team] -= MobaState.UltimateCost;
+            const double R = 11.5;
+            double unitRaw = team == 0 ? 95.0 : 72.0;
+            int hitCount = 0;
+            foreach (var e in Agents.ToArray())
+            {
+                if (!e.Alive || e.Gone || e.Team == team) continue;
+                double d2 = (e.X - tx) * (e.X - tx) + (e.Z - tz) * (e.Z - tz);
+                if (d2 > R * R) continue;
+                hitCount++;
+                Damage(e, unitRaw, DamageType.Blunt, null, HitPart.Body, HitKind.Bump, 0.5, tx, e.Y + 1.0, tz, crush: true);
+                if (e.Alive)
+                {
+                    if (AgentOps.Mounted(e)) Rear(e);
+                    else KnockDown(e, 1.4);
+                }
+            }
+
+            bool hitStruct = false;
+            foreach (var st in Moba.Structures)
+            {
+                if (st.Destroyed || st.Team == team) continue;
+                double d = Math.Sqrt((st.Cx - tx) * (st.Cx - tx) + (st.Cz - tz) * (st.Cz - tz));
+                if (d <= R + st.Radius)
+                {
+                    double sMul = st.Shielded(Moba) ? (st.IsCrystal ? 0.40 : 0.60) : 1.0;
+                    DamageStructure(st, 160.0 * sMul, 0);
+                    hitStruct = true;
+                }
+            }
+
+            Events.Add(new CommanderUltimateEvent
+            {
+                Team = team,
+                X = tx,
+                Z = tz,
+                Radius = R,
+                HitCount = hitCount,
+                HitStructure = hitStruct,
+            });
+            return true;
+        }
+
+        private Agent? SpawnMobaUnit(string tid, double sx, double sz, double yaw, int lane)
+        {
+            double x = sx, z = sz;
+            if (!(Terrain?.Passable(x, z, 0, false, false) ?? true))
+            {
+                for (double r = 1.0; r <= 4.0; r += 1.0)
+                {
+                    bool found = false;
+                    for (int k = 0; k < 8; k++)
+                    {
+                        double a = k * (Math.PI * 0.25);
+                        double cx = sx + Math.Cos(a) * r, cz = sz + Math.Sin(a) * r;
+                        if (Terrain?.Passable(cx, cz, 0, false, false) ?? true) { x = cx; z = cz; found = true; break; }
+                    }
+                    if (found) break;
+                }
+            }
+            var sp = Spawn(tid, x, z, yaw);
+            sp.MobaLane = lane;
+            sp.Morale = 88.0;
+            sp.FormationBlock = Deploy.BlockFor(Plan, sp);
+            Events.Add(new SpawnEvent { AgentId = sp.Id });
+            return sp;
+        }
+
+        private bool IsLaneOpenToKeep(int attackerTeam, int lane)
+        {
+            if (Moba == null) return false;
+            int defTeam = 1 - attackerTeam;
+            foreach (var s in Moba.Structures)
+                if (!s.Destroyed && s.Team == defTeam && !s.IsCrystal && s.Lane == lane) return false;
+            return true;
+        }
+
         private void StepMoba(double dt)
         {
             if (Moba == null) return;
 
-            // 1) 临时神符到期清理 + 草丛隐身判定（距敌人 4.5 码内或同草丛立刻显形）
+            // 0) 军功自然充能 + 主堡解盾告警 + 泉水近城回血
+            Moba.AddMerit(0, dt * 0.90);
+            Moba.AddMerit(1, dt * 0.90);
+            for (int t = 0; t <= 1; t++)
+            {
+                var kp = Moba.KeepOf(t);
+                if (Moba.KeepWasShielded[t] && kp != null && !kp.Destroyed && !kp.Shielded(Moba))
+                {
+                    Moba.KeepWasShielded[t] = false;
+                    Events.Add(new KeepUnshieldedEvent { Team = t, X = kp.Cx, Z = kp.Cz });
+                }
+            }
+            var keep0 = Moba.KeepOf(0);
+            var keep1 = Moba.KeepOf(1);
+
+            // 1) 临时神符到期清理 + 泉水回血 + 草丛隐身判定（距敌人 4.5 码内或同草丛立刻显形）
             foreach (var a in Agents)
             {
                 if (!a.Alive || a.Gone) continue;
                 if (Time > a.ShieldBonusUntil) a.ShieldBonusHp = 0.0;
+                if (a.ArmorShredUntil >= 0.0 && Time > a.ArmorShredUntil) a.ArmorShredUntil = -1.0;
+                if (a.RootedUntil >= 0.0 && Time > a.RootedUntil) a.RootedUntil = -1.0;
+                if (a.KillSurgeUntil >= 0.0 && Time > a.KillSurgeUntil) a.KillSurgeUntil = -1.0;
+
+                // 己方主堡泉水旁脱战微幅回血
+                var myKeep = a.Team == 0 ? keep0 : keep1;
+                if (myKeep != null && !myKeep.Destroyed && Time - a.LastCombatTime > 3.0)
+                {
+                    double kd2 = (a.X - myKeep.Cx) * (a.X - myKeep.Cx) + (a.Z - myKeep.Cz) * (a.Z - myKeep.Cz);
+                    if (kd2 <= 10.5 * 10.5 && a.Hp < a.MaxHp)
+                        a.Hp = Math.Min(a.MaxHp, a.Hp + 8.0 * dt);
+                }
 
                 bool inAnyBush = false;
                 MobaBushZone? curBush = null;
@@ -343,6 +551,49 @@ namespace WarTable.Sim
                 if (a.Stealthed) a.AmbushReadyUntil = Time + 2.6;
             }
 
+            // 1.5) 主堡定时双向兵线出兵（保证每波均带盾卫与重锤攻城主力）
+            if (Winner == null && Time >= Moba.NextWaveTime)
+            {
+                Moba.WaveCount++;
+                Moba.NextWaveTime += Moba.WaveInterval;
+                bool hasSiege = true;
+                for (int team = 0; team <= 1; team++)
+                {
+                    var kp = team == 0 ? keep0 : keep1;
+                    if (kp == null || kp.Destroyed) continue;
+                    int aliveCount = Alive(team).FindAll(a => !a.Routed).Count;
+                    double yaw = team == 0 ? 0.0 : Math.PI;
+                    double baseZ = team == 0 ? 41.5 : -41.5;
+                    foreach (int lane in new[] { -1, 1 })
+                    {
+                        double baseX = lane == -1 ? 5.5 : -5.5; // Sim X = -UnityX，Strict避开 BaseWall 与主堡柱体
+                        string guardId = team == 0 ? "kd_guard" : "cl_guardian";
+                        string meleeId = (Moba.WaveCount % 2 == 1)
+                            ? (team == 0 ? "kd_footman" : "cl_warrior")
+                            : (team == 0 ? "kd_spearman" : "cl_pikeman");
+                        string archId = team == 0 ? "kd_archer" : "cl_hunter";
+                        string siegeId = team == 0 ? "kd_hammer" : "cl_crusher";
+
+                        var batch = new List<(string tid, double ox, double oz)>
+                        {
+                            (guardId, -0.8, 0.0),
+                            (meleeId,  0.8, 0.0),
+                            (archId,   0.0, team == 0 ? 1.8 : -1.8),
+                        };
+                        if (hasSiege || IsLaneOpenToKeep(team, lane))
+                            batch.Add((siegeId, 0.0, team == 0 ? -1.4 : 1.4));
+
+                        foreach (var item in batch)
+                        {
+                            if (aliveCount >= MobaState.MaxAlivePerTeam) break;
+                            SpawnMobaUnit(item.tid, baseX + item.ox, baseZ + item.oz, yaw, lane);
+                            aliveCount++;
+                        }
+                    }
+                }
+                Events.Add(new WaveSpawnEvent { WaveNumber = Moba.WaveCount, HasSiege = hasSiege });
+            }
+
             // 2) 中央战魂圣泉祭坛占领进度与周期增援
             var altar = Moba.Altar;
             int count0 = 0, count1 = 0;
@@ -360,6 +611,7 @@ namespace WarTable.Sim
                 if (altar.Progress <= -1.0 && altar.Owner != 0)
                 {
                     altar.Owner = 0; altar.SpawnTimer = 2.0;
+                    Moba.AddMerit(0, 25.0);
                     Events.Add(new AltarCaptureEvent { Team = 0, X = altar.Cx, Z = altar.Cz });
                 }
             }
@@ -369,6 +621,7 @@ namespace WarTable.Sim
                 if (altar.Progress >= 1.0 && altar.Owner != 1)
                 {
                     altar.Owner = 1; altar.SpawnTimer = 2.0;
+                    Moba.AddMerit(1, 25.0);
                     Events.Add(new AltarCaptureEvent { Team = 1, X = altar.Cx, Z = altar.Cz });
                 }
             }
@@ -378,14 +631,12 @@ namespace WarTable.Sim
                 if (altar.SpawnTimer <= 0.0)
                 {
                     altar.SpawnTimer = 14.0;
-                    string tid = altar.Owner == 0 ? "kd_footman" : "cl_warrior";
-                    double yaw = altar.Owner == 0 ? 0.0 : Math.PI;
-                    foreach (double ox in new[] { -1.5, 1.5 })
+                    if (Alive(altar.Owner).FindAll(a => !a.Routed).Count < MobaState.MaxAlivePerTeam)
                     {
-                        var sp = Spawn(tid, altar.Cx + ox, altar.Cz + (altar.Owner == 0 ? 1.4 : -1.4), yaw);
-                        sp.MobaLane = 0;
-                        sp.FormationBlock = Deploy.BlockFor(Plan, sp);
-                        Events.Add(new SpawnEvent { AgentId = sp.Id });
+                        string tid = altar.Owner == 0 ? "kd_footman" : "cl_warrior";
+                        double yaw = altar.Owner == 0 ? 0.0 : Math.PI;
+                        foreach (double ox in new[] { -1.5, 1.5 })
+                            SpawnMobaUnit(tid, altar.Cx + ox, altar.Cz + (altar.Owner == 0 ? 1.4 : -1.4), yaw, 0);
                     }
                 }
             }
@@ -411,6 +662,7 @@ namespace WarTable.Sim
                 {
                     r.Active = false;
                     r.RespawnTimer = 16.0;
+                    Moba.AddMerit(picker.Team, 12.0);
                     Events.Add(new RunePickupEvent { RuneId = r.Id, Team = picker.Team, PickerId = picker.Id, X = r.Cx, Z = r.Cz });
                     foreach (var ally in Agents)
                     {
@@ -423,7 +675,7 @@ namespace WarTable.Sim
                 }
             }
 
-            // 4) 自动攻击防御外塔与主城水晶（优先锁稳前排抗塔盾兵，持盾享 50% 塔伤减免）
+            // 4) 自动攻击防御外塔与核心主堡（优先锁稳盾卫抗塔嘲讽并授予抗塔护盾）
             foreach (var s in Moba.Structures)
             {
                 if (s.Destroyed)
@@ -441,22 +693,56 @@ namespace WarTable.Sim
                     double pd2 = (prevT.X - s.Cx) * (prevT.X - s.Cx) + (prevT.Z - s.Cz) * (prevT.Z - s.Cz);
                     if (pd2 <= s.Range * s.Range) target = prevT;
                 }
+
+                // 盾卫嘲讽机制：只要射程内有未隐身的敌方盾卫，优先拉稳箭楼仇恨
+                Agent? tankInRange = null;
+                double td2Best = s.Range * s.Range;
+                if (target == null || !IsShieldGuardian(target))
+                {
+                    foreach (var e in Grid.Near(s.Cx, s.Cz, s.Range + 0.5))
+                    {
+                        if (!e.Alive || e.Gone || e.Team == s.Team || e.Stealthed || !IsShieldGuardian(e)) continue;
+                        double d2 = (e.X - s.Cx) * (e.X - s.Cx) + (e.Z - s.Cz) * (e.Z - s.Cz);
+                        if (d2 <= td2Best) { td2Best = d2; tankInRange = e; }
+                    }
+                    if (tankInRange != null) target = tankInRange;
+                }
+
                 if (target == null)
                 {
-                    double bd2 = s.Range * s.Range;
+                    // 二/三档优先级：普通近战/骑兵 > 重锤/弓手（防止箭楼越过兵线先点死攻城重锤）
+                    double bestScore = double.PositiveInfinity;
                     foreach (var e in Grid.Near(s.Cx, s.Cz, s.Range + 0.5))
                     {
                         if (!e.Alive || e.Gone || e.Team == s.Team || e.Stealthed) continue;
                         double d2 = (e.X - s.Cx) * (e.X - s.Cx) + (e.Z - s.Cz) * (e.Z - s.Cz);
-                        if (d2 <= bd2) { bd2 = d2; target = e; }
+                        if (d2 > s.Range * s.Range) continue;
+                        double prio = (IsSiegeHammer(e) || e.Troop.Role == Role.Archer) ? 10000.0 : 0.0;
+                        if (d2 + prio < bestScore) { bestScore = d2 + prio; target = e; }
                     }
                 }
                 if (target == null) { s.LastTargetId = 0; continue; }
 
+                bool swappedOrNewTank = s.LastTargetId != target.Id && IsShieldGuardian(target);
                 s.LastTargetId = target.Id;
+                if (swappedOrNewTank && Time >= target.TauntCooldownUntil)
+                {
+                    target.TauntCooldownUntil = Time + 5.0;
+                    target.ShieldBonusHp = Math.Max(target.ShieldBonusHp, 28.0);
+                    target.ShieldBonusUntil = Math.Max(target.ShieldBonusUntil, Time + 4.5);
+                    Events.Add(new TowerTauntEvent
+                    {
+                        GuardianId = target.Id,
+                        StructureId = s.Id,
+                        X = target.X,
+                        Y = OriginY(target) + 1.1,
+                        Z = target.Z,
+                    });
+                }
+
                 s.CooldownLeft = s.Cooldown;
                 double rawShot = s.Damage;
-                if (AgentOps.HasShield(target) || target.Troop.Special == "bulwark" || target.Troop.Id is "kd_guard" or "cl_guardian")
+                if (AgentOps.HasShield(target) || target.Troop.Special == "bulwark" || IsShieldGuardian(target))
                     rawShot *= 0.50;
 
                 double dmg = Math.Round(rawShot);
@@ -484,34 +770,47 @@ namespace WarTable.Sim
                 });
                 if (killed) Kill(target, null);
             }
+
+            // 5) 红方 AI 指挥官中后期（t >= 50s）军功满时反制释放天剑破界大招
+            if (Winner == null && Time >= 50.0 && Moba.Merit[1] >= MobaState.UltimateCost)
+            {
+                int threatCount = 0;
+                double sx = 0.0, sz = 0.0;
+                foreach (var a in Agents)
+                {
+                    if (!a.Alive || a.Gone || a.Routed || a.Team != 0) continue;
+                    bool deep = a.Z < -12.0;
+                    if (!deep)
+                    {
+                        foreach (var st in Moba.Structures)
+                        {
+                            if (!st.Destroyed && st.Team == 1 && (a.X - st.Cx) * (a.X - st.Cx) + (a.Z - st.Cz) * (a.Z - st.Cz) <= 16.0 * 16.0)
+                            { deep = true; break; }
+                        }
+                    }
+                    if (deep) { threatCount++; sx += a.X; sz += a.Z; }
+                }
+                if (threatCount >= 4)
+                    TryCastUltimate(1, sx / threatCount, sz / threatCount);
+            }
         }
 
         public void HitStructure(Agent a, MobaStructure s, double baseDmg, bool isRanged)
         {
             if (Moba == null || s.Destroyed) return;
-            var wpn = AgentOps.WeaponOf(a);
-            double mul = isRanged ? 0.55 : 1.0;
-            if (!isRanged && (wpn.SwingType == DamageType.Blunt || (wpn.ShieldBonus ?? 1.0) > 1.0 || a.Troop.Id is "kd_hammer" or "cl_crusher"))
-                mul = 2.6;
+            // 仅攻城重锤享有高额拆塔倍率，非重锤近战/远程对坚城拆塔效率显著受限
+            double mul = isRanged ? 0.22 : (IsSiegeHammer(a) ? 2.4 : 0.35);
             if (s.Shielded(Moba))
                 mul *= s.IsCrystal ? 0.40 : 0.60;
             if (Moba.Altar.Owner == a.Team)
                 mul *= 1.22;
 
-            double dmg = Math.Max(4.0, Math.Round(baseDmg * mul));
-            s.Hp = Math.Max(0.0, s.Hp - dmg);
             a.LastCombatTime = Time;
             a.Stealthed = false;
-            bool destroyed = s.Hp <= 0.0;
-            Events.Add(new StructureHitEvent
-            {
-                StructureId = s.Id, Team = s.Team, AttackerId = a.Id,
-                Damage = dmg, Hp = s.Hp, MaxHp = s.MaxHp,
-                Destroyed = destroyed, IsCrystal = s.IsCrystal,
-                X = s.Cx, Y = Terrain?.Height(s.Cx, s.Cz) ?? 0, Z = s.Cz,
-            });
-            if (s.IsCrystal && destroyed)
-                Winner = 1 - s.Team;
+            DamageStructure(s, baseDmg * mul, a.Id);
+
+            if (!isRanged && IsSiegeHammer(a))
+                TryHammerSlam(a, s.Cx, s.Cz, s);
         }
 
         // ── 输入处理 ──────────────────────────────────────────────────────
@@ -630,7 +929,7 @@ namespace WarTable.Sim
                 }
                 case AttackAction aa:
                 {
-                    double rate = AgentOps.AttackSpeed(a, w) * ClipTempo * (Time <= a.HasteUntil ? 1.20 : 1.0);
+                    double rate = AgentOps.AttackSpeed(a, w) * ClipTempo * (Time <= a.HasteUntil ? 1.20 : 1.0) * (Time <= a.KillSurgeUntil ? 1.22 : 1.0);
                     aa.Age += dt;
                     if (!aa.Released)
                     {
@@ -711,29 +1010,38 @@ namespace WarTable.Sim
                 var m = a.Mount!;
                 var d = m.Def;
                 double riding = a.Troop.Skills.Riding;
-                double mobaMul = (Moba?.Altar.Owner == a.Team ? 1.14 : 1.0) * (Time <= a.HasteUntil ? 1.30 : 1.0);
+                double mobaMul = (Moba?.Altar.Owner == a.Team ? 1.14 : 1.0) * (Time <= a.HasteUntil ? 1.30 : 1.0) * (Time <= a.KillSurgeUntil ? 1.32 : 1.0);
                 double top = Defs.MountTopSpeed(d, riding) * (1 - (a.Troop.Barding?.Weight ?? 0) * 0.0025) * mobaMul;
                 m.Stun = Math.Max(0, m.Stun - dt);
                 if (m.Speed < 3) m.Bumped.Clear();
-                double target = m.Stun > 0 ? 0 : inp.Throttle >= 0 ? inp.Throttle * top : inp.Throttle * 3;
-                double accel = Defs.MountAccel(d, riding);
-                double acc = target > m.Speed ? accel : accel * 1.6;
-                m.Speed += Math.Sign(target - m.Speed) * Math.Min(Math.Abs(target - m.Speed), acc * dt);
-                double turnRate = Defs.MountTurn(d, riding) * (1 - 0.55 * Math.Min(1, Math.Abs(m.Speed) / top));
-                a.Yaw += Math.Max(-1, Math.Min(1, inp.Steer)) * turnRate * dt;
-                double want = Math.Max(-LookMax, Math.Min(LookMax, AgentOps.AngleDiff(inp.Face, a.Yaw)));
-                double turnUp = (a.Action is AttackAction aa2 && aa2.Released ? 2.5 : 7) * dt;
-                a.Look += Math.Max(-turnUp, Math.Min(turnUp, want - a.Look));
-                double slope = Terrain?.SlopeDir(a.X, a.Z, AgentOps.ForwardX(a.Yaw), AgentOps.ForwardZ(a.Yaw)) ?? 0;
-                double sf = (Terrain?.SpeedFactorFromSlope(slope) ?? 1) * (Terrain?.WadeFactor(a.X, a.Z) ?? 1);
-                a.Vx = AgentOps.ForwardX(a.Yaw) * m.Speed * sf;
-                a.Vz = AgentOps.ForwardZ(a.Yaw) * m.Speed * sf;
+                if (Time <= a.RootedUntil)
+                {
+                    m.Speed = 0;
+                    a.Vx = a.Vz = 0;
+                }
+                else
+                {
+                    double target = m.Stun > 0 ? 0 : inp.Throttle >= 0 ? inp.Throttle * top : inp.Throttle * 3;
+                    double accel = Defs.MountAccel(d, riding);
+                    double acc = target > m.Speed ? accel : accel * 1.6;
+                    m.Speed += Math.Sign(target - m.Speed) * Math.Min(Math.Abs(target - m.Speed), acc * dt);
+                    double turnRate = Defs.MountTurn(d, riding) * (1 - 0.55 * Math.Min(1, Math.Abs(m.Speed) / top));
+                    a.Yaw += Math.Max(-1, Math.Min(1, inp.Steer)) * turnRate * dt;
+                    double want = Math.Max(-LookMax, Math.Min(LookMax, AgentOps.AngleDiff(inp.Face, a.Yaw)));
+                    double turnUp = (a.Action is AttackAction aa2 && aa2.Released ? 2.5 : 7) * dt;
+                    a.Look += Math.Max(-turnUp, Math.Min(turnUp, want - a.Look));
+                    double slope = Terrain?.SlopeDir(a.X, a.Z, AgentOps.ForwardX(a.Yaw), AgentOps.ForwardZ(a.Yaw)) ?? 0;
+                    double sf = (Terrain?.SpeedFactorFromSlope(slope) ?? 1) * (Terrain?.WadeFactor(a.X, a.Z) ?? 1);
+                    a.Vx = AgentOps.ForwardX(a.Yaw) * m.Speed * sf;
+                    a.Vz = AgentOps.ForwardZ(a.Yaw) * m.Speed * sf;
+                }
             }
             else
             {
                 double slope = Terrain?.SlopeDir(a.X, a.Z, inp.MoveX, inp.MoveZ) ?? 0;
                 double max = (inp.Walk ? 2.2 : AgentOps.RunSpeed(a)) * SpeedBonus(a);
                 max *= (Terrain?.SpeedFactorFromSlope(slope) ?? 1) * (Terrain?.WadeFactor(a.X, a.Z) ?? 1);
+                if (Time <= a.RootedUntil) max = 0;
                 if (actKind == "attack" || actKind == "draw") max *= 0.55;
                 if (actKind == "block") max *= 0.6;
                 if (actKind == "stagger" || actKind == "kick") max *= 0.2;
@@ -969,24 +1277,33 @@ namespace WarTable.Sim
             if (braced2)
             {
                 double sb = Math.Min(2, m.Speed / CouchSpeedRef - 1);
-                double raw = MeleeRaw(foot, fw, true, 1.5, sb) * BonusDamage(foot, fw, true, false, true);
+                double raw = MeleeRaw(foot, fw, true, 1.5, sb) * BonusDamage(foot, fw, true, false, true) * 1.45;
                 DamageMount(rider, raw, DamageType.Pierce, foot);
                 Events.Add(new BraceEvent { Spear = foot.Id, Target = rider.Id });
-                if (AgentOps.Mounted(rider)) Rear(rider);
+                if (AgentOps.Mounted(rider))
+                {
+                    Rear(rider);
+                    rider.RootedUntil = Math.Max(rider.RootedUntil, Time + 1.8);
+                    rider.Mount!.Speed = 0;
+                    rider.Mount.Stun = Math.Max(rider.Mount.Stun, 1.8);
+                    Events.Add(new SpearRootEvent { SpearmanId = foot.Id, RiderId = rider.Id, X = rider.X, Y = rider.Y + 1.1, Z = rider.Z });
+                }
                 foot.Action = new IdleAction();
                 foot.Braced = false;
                 return false;
             }
-            if (m.Speed < knockSpeed) { m.Speed *= 0.7; return false; }
+            bool archerKnock = foot.Troop.Role == Role.Archer && m.Speed >= knockSpeed * 0.78;
+            if (!archerKnock && m.Speed < knockSpeed) { m.Speed *= 0.7; return false; }
             m.Bumped.Add(foot.Id);
-            double sb2 = m.Speed / knockSpeed - 1;
-            double raw2 = charge * Uniform(0.9, 1) * Math.Pow(MeleeSpeedPower, Math.Min(2, sb2)) * 0.6;
+            double sb2 = Math.Max(0.15, m.Speed / knockSpeed - 1);
+            double raw2 = charge * Uniform(0.9, 1) * Math.Pow(MeleeSpeedPower, Math.Min(2, sb2)) * (archerKnock ? 0.85 : 0.6);
             Damage(foot, raw2, DamageType.Blunt, rider, HitPart.Body, HitKind.Bump, sb2);
             if (foot.Alive)
             {
-                KnockDown(foot, 1.6);
-                foot.Vx = AgentOps.ForwardX(rider.Yaw) * 5;
-                foot.Vz = AgentOps.ForwardZ(rider.Yaw) * 5;
+                KnockDown(foot, archerKnock ? 1.85 : 1.6);
+                double pushSpd = archerKnock ? 6.5 : 5.0;
+                foot.Vx = AgentOps.ForwardX(rider.Yaw) * pushSpd;
+                foot.Vz = AgentOps.ForwardZ(rider.Yaw) * pushSpd;
             }
             m.Speed *= 1 - Math.Min(0.6, 8.0 / charge);
             return true;
@@ -1378,13 +1695,39 @@ namespace WarTable.Sim
                     return;
                 }
             }
+            bool antiCavHit = AgentOps.Mounted(b)
+                && (w.Cls == WeaponClass.Polearm || IsAntiCavSpear(a))
+                && Math.Abs(b.Mount!.Speed) > 3.5;
+            if (antiCavHit) raw *= 1.45;
+
             if (isMount)
             {
                 DamageMount(b, raw, type, a);
-                if (thrust && b.Mount?.Alive == true && Math.Abs(b.Mount.Speed) > 4) Rear(b);
+                if (b.Mount?.Alive == true && (antiCavHit || (thrust && Math.Abs(b.Mount.Speed) > 4)))
+                {
+                    Rear(b);
+                    if (antiCavHit)
+                    {
+                        b.RootedUntil = Math.Max(b.RootedUntil, Time + 1.8);
+                        b.Mount.Speed = 0;
+                        b.Mount.Stun = Math.Max(b.Mount.Stun, 1.8);
+                        Events.Add(new SpearRootEvent { SpearmanId = a.Id, RiderId = b.Id, X = b.X, Y = b.Y + 1.1, Z = b.Z });
+                    }
+                }
             }
             else
+            {
                 Damage(b, raw, type, a, HitPartOf(b, y, x, z), (HitKind)(int)type, sb, x, y, z, w);
+                if (antiCavHit && b.Alive && b.Mount?.Alive == true)
+                {
+                    b.RootedUntil = Math.Max(b.RootedUntil, Time + 1.8);
+                    b.Mount.Speed = 0;
+                    b.Mount.Stun = Math.Max(b.Mount.Stun, 1.8);
+                    Events.Add(new SpearRootEvent { SpearmanId = a.Id, RiderId = b.Id, X = b.X, Y = b.Y + 1.1, Z = b.Z });
+                }
+                if (Moba != null && IsSiegeHammer(a))
+                    TryHammerSlam(a, b.X, b.Z, null);
+            }
         }
 
         // ── 冲刺攻击 ──────────────────────────────────────────────────────
@@ -1418,7 +1761,11 @@ namespace WarTable.Sim
                         HurtShield(b, w, raw3);
                         Stagger(b, 0.9, true);
                     }
-                    else Damage(b, raw3, DamageType.Pierce, a, HitPartOf(b, ty2, tx2, tz2), HitKind.Couch, sb3, tx2, ty2, tz2);
+                    else
+                    {
+                        Damage(b, raw3, DamageType.Pierce, a, HitPartOf(b, ty2, tx2, tz2), HitKind.Couch, sb3, tx2, ty2, tz2);
+                        if (b.Alive && !AgentOps.Mounted(b)) KnockDown(b, 1.5);
+                    }
                     act.Cooldown = 1.2;
                     return;
                 }
@@ -1429,7 +1776,7 @@ namespace WarTable.Sim
         public void Damage(
             Agent b, double raw, DamageType type, Agent? by, HitPart part, HitKind kind, double sb,
             double x = double.NaN, double y = double.NaN, double z = double.NaN,
-            Weapon? weapon = null, bool crush = false, bool forceAmbush = false)
+            Weapon? weapon = null, bool crush = false, bool forceAmbush = false, bool highGround = false)
         {
             if (!b.Alive) return;
             if (double.IsNaN(x)) x = b.X;
@@ -1469,6 +1816,8 @@ namespace WarTable.Sim
                          : part == HitPart.Arm       ? (A.Arm ?? A.Body * 0.5)
                          : part == HitPart.Leg       ? A.Leg
                          : A.Body;
+            if (Time <= b.ArmorShredUntil) armor *= 0.55;
+            if (highGround) armor *= 0.65;
 
             double locMult = part == HitPart.Head ? HeadMult : part == HitPart.Neck ? NeckMult
                            : part == HitPart.Arm  ? ArmMult  : part == HitPart.Leg  ? LegMult : 1.0;
@@ -1487,7 +1836,15 @@ namespace WarTable.Sim
             b.SinceHit = 0;
             bool killed = b.Hp <= 0;
             if (ambushed && by != null)
+            {
+                by.KillSurgeUntil = Math.Max(by.KillSurgeUntil, Time + 3.5);
+                Moba?.AddMerit(by.Team, 6.0);
                 Events.Add(new AmbushEvent { AttackerId = by.Id, TargetId = b.Id, Damage = dmg, X = x, Y = y, Z = z });
+            }
+            if (highGround && by != null && b.Team != by.Team)
+            {
+                Events.Add(new HighGroundVolleyEvent { ArcherId = by.Id, TargetId = b.Id, Damage = dmg, X = x, Y = y, Z = z });
+            }
             Events.Add(new HitEvent { Attacker = by?.Id ?? 0, Target = b.Id, Damage = dmg, Part = part, Kind = kind, X = x, Y = y, Z = z, Killed = killed, SpeedBonus = sb, Crush = crush });
             if (killed) { Kill(b, by); return; }
 
@@ -1539,7 +1896,19 @@ namespace WarTable.Sim
                 b.Mount.Alive = false;
                 b.LooseMount = new LooseMountInfo { Kind = b.Mount.Kind, X = b.X, Z = b.Z, Yaw = b.Yaw, Speed = Math.Max(4, b.Mount.Speed), Hp = b.Mount.Hp, Def = b.Mount.Def };
             }
-            if (by != null) by.Kills++;
+            if (by != null)
+            {
+                by.Kills++;
+                if (Moba != null && by.Team != b.Team)
+                {
+                    Moba.AddMerit(by.Team, 3.5);
+                    if (IsBushAssassin(by))
+                    {
+                        by.KillSurgeUntil = Math.Max(by.KillSurgeUntil, Time + 4.2);
+                        by.LastCombatTime = Math.Min(by.LastCombatTime, Time - 0.85);
+                    }
+                }
+            }
             Events.Add(new DeathEvent { AgentId = b.Id, Killer = by?.Id ?? 0 });
         }
 
@@ -1679,6 +2048,8 @@ namespace WarTable.Sim
             a.LastCombatTime = Time;
             bool ambushShot = a.Stealthed || Time <= a.AmbushReadyUntil;
             if (ambushShot) { a.Stealthed = false; a.AmbushReadyUntil = -1.0; raw4 *= 1.6; }
+            bool highGroundShot = Moba != null && a.Troop.Role == Role.Archer && (a.Y >= 1.85 || (aim.HasValue && a.Y - aim.Value.Y >= 0.75));
+            if (highGroundShot) raw4 *= 1.25;
             if (Moba != null && Moba.Altar.Owner == a.Team) raw4 *= 1.22;
 
             Projectiles.Add(new Projectile
@@ -1691,6 +2062,7 @@ namespace WarTable.Sim
                 Damage = raw4, Nominal = v, Stuck = false, StuckIn = null, Age = 0,
                 Kind = thrown ? "javelin" : "arrow", Weapon = w.Id,
                 Ambushed = ambushShot,
+                HighGround = highGroundShot,
             });
             if (thrown && a.Ammo[a.WeaponIdx] == 0)
             {
@@ -1877,7 +2249,8 @@ namespace WarTable.Sim
                             if (raised2 || onArm)
                             {
                                 Events.Add(new BlockEvent { Attacker = p.Owner, Target = b.Id, Shield = true, Parry = false, X = px, Y = py, Z = pz });
-                                b.ShieldHp = Math.Max(0, b.ShieldHp - Math.Max(0, p.Damage * (p.Kind == "javelin" ? 1.5 : 1) - sh2.Resistance) * (1 - 0.08 * lvl2));
+                                double shWear = Math.Max(0, p.Damage * (p.Kind == "javelin" ? 1.5 : 1) - sh2.Resistance) * (1 - 0.08 * lvl2) * (IsShieldGuardian(b) ? 0.65 : 1.0);
+                                b.ShieldHp = Math.Max(0, b.ShieldHp - shWear);
                                 if (b.ShieldHp == 0) Events.Add(new ShieldBrokenEvent { Target = b.Id });
                                 return b;
                             }
@@ -1889,7 +2262,7 @@ namespace WarTable.Sim
                         if (c.IsMount) { DamageMount(b, raw5, DamageType.Pierce, by2v); return b; }
                         var part2 = HitPartOf(b, py, px, pz);
                         if (part2 == HitPart.Head) raw5 *= MissileHeadMult;
-                        Damage(b, raw5, DamageType.Pierce, by2v, part2, HitKind.Pierce, sb5, px, py, pz, forceAmbush: p.Ambushed);
+                        Damage(b, raw5, DamageType.Pierce, by2v, part2, HitKind.Pierce, sb5, px, py, pz, forceAmbush: p.Ambushed, highGround: p.HighGround);
                         return b;
                     }
                 }
@@ -1947,12 +2320,20 @@ namespace WarTable.Sim
             for (int team = 0; team <= 1; team++)
             {
                 int other = 1 - team;
-                double fielded = Initial[team] + Reserves[team].Count;
                 double left = Alive(team).FindAll(a => !a.Routed).Count + Reserves[team].Count;
                 double foes = Alive(other).FindAll(a => !a.Routed).Count + Reserves[other].Count;
-                double lost = 1 - left / Math.Max(1, fielded);
                 double odds = Math.Max(-1, Math.Min(1, (left - foes) / Math.Max(1, left + foes) * 2));
-                rest[team] = StartMorale[team] * (1 - lost * 0.9) + odds * 10;
+                if (Moba != null)
+                {
+                    int towerDiff = Moba.DestroyedTowers(other) - Moba.DestroyedTowers(team);
+                    rest[team] = 62.0 + odds * 14.0 + towerDiff * 4.5 + (Moba.Altar.Owner == team ? 8.0 : 0.0);
+                }
+                else
+                {
+                    double fielded = Initial[team] + Reserves[team].Count;
+                    double lost = 1 - left / Math.Max(1, fielded);
+                    rest[team] = StartMorale[team] * (1 - lost * 0.9) + odds * 10;
+                }
             }
             foreach (var a in Agents)
             {
@@ -1970,7 +2351,7 @@ namespace WarTable.Sim
                 else if (a.Routed && a.Morale > MoraleRally && a.SinceHit > 6)
                     a.Routed = false;
             }
-            if (Winner == null)
+            if (Winner == null && Moba == null)
             {
                 for (int team = 0; team <= 1; team++)
                 {
@@ -2211,6 +2592,7 @@ namespace WarTable.Sim
             double sp = 1 + BannerFor(a, BannerKind.Speed);
             if (Moba != null && Moba.Altar.Owner == a.Team) sp *= 1.14;
             if (Time <= a.HasteUntil) sp *= 1.30;
+            if (Time <= a.KillSurgeUntil) sp *= 1.32;
             return sp;
         }
 

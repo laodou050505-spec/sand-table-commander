@@ -64,6 +64,17 @@ namespace WarTable.Sim
         public double X, Z, Yaw;
     }
 
+    /// <summary>MOBA 沙盘战略点指指令类型。</summary>
+    public enum MobaOrderKind { None, AttackStruct, CaptureAltar, TakeRune, AmbushBush }
+
+    /// <summary>MOBA 沙盘点指战术任务（集火箭楼/主堡、争夺中央战旗、抢河道补给、潜伏指定草丛）。</summary>
+    public sealed class MobaTacticOrder
+    {
+        public MobaOrderKind Kind = MobaOrderKind.None;
+        public string TargetId = "";
+        public double X, Z;
+    }
+
     // ══════════════════════════════════════════════════════════════════
     // AI 主类
     // ══════════════════════════════════════════════════════════════════
@@ -108,6 +119,9 @@ namespace WarTable.Sim
         /// <summary>指挥官当前战术文字（用于 HUD）。</summary>
         public Dictionary<string, string>[] TacticMap;
 
+        /// <summary>MOBA 沙盘战术点指任务（玩家拖拽到箭楼/战旗/补给/草丛时写入）。</summary>
+        public Dictionary<string, MobaTacticOrder>[] MobaOrderMap;
+
         // ── 私有状态 ──────────────────────────────────────────────────
         /// <summary>每个 Agent 的 AI 记忆。</summary>
         readonly Dictionary<int, Brain> _brains = new();
@@ -146,6 +160,7 @@ namespace WarTable.Sim
             HoldFireMap    = new[] { MkPerGroup(() => false), MkPerGroup(() => false) };
             CurrentMap     = new[] { MkDefaultArrangement(), MkDefaultArrangement() };
             TacticMap      = new[] { MkPerGroup(() => ""), MkPerGroup(() => "") };
+            MobaOrderMap   = new[] { MkPerGroup(() => new MobaTacticOrder()), MkPerGroup(() => new MobaTacticOrder()) };
             _effective     = new[] { MkPerGroup(() => new GroupOrder()), MkPerGroup(() => new GroupOrder()) };
         }
 
@@ -166,12 +181,32 @@ namespace WarTable.Sim
         // 公共命令接口
         // ══════════════════════════════════════════════════════════════
 
+        /// <summary>清除指定编组的 MOBA 战术点指任务。</summary>
+        public void ClearMobaOrder(int team, List<string> groups)
+        {
+            foreach (var g in groups)
+                if (MobaOrderMap[team].TryGetValue(g, out var o)) { o.Kind = MobaOrderKind.None; o.TargetId = ""; o.X = 0; o.Z = 0; }
+        }
+
+        /// <summary>下达 MOBA 沙盘战术点指任务（攻塔/夺旗/抢补给/草丛埋伏），并切为 Auto 交由 MobaTick 绕墙推进。</summary>
+        public void SetMobaOrder(int team, List<string> groups, MobaOrderKind kind, string targetId, double x, double z)
+        {
+            _commandIn[team] = 0;
+            foreach (var g in groups)
+            {
+                MobaOrderMap[team][g] = new MobaTacticOrder { Kind = kind, TargetId = targetId, X = x, Z = z };
+                OrdersMap[team][g] = new GroupOrder { Order = Orders.Auto, X = x, Z = z, Yaw = 0 };
+                _effective[team][g] = new GroupOrder { Order = Orders.Auto, X = x, Z = z, Yaw = 0 };
+            }
+        }
+
         /// <summary>
         /// 给一组或多组下达命令（对应 TS setOrder）。
         /// </summary>
         public void SetOrder(int team, List<string> groups, string order, double x, double z, double yaw)
         {
             _commandIn[team] = 0;
+            ClearMobaOrder(team, groups);
             foreach (var g in groups)
             {
                 OrdersMap[team][g] = new GroupOrder { Order = order, X = x, Z = z, Yaw = yaw };
@@ -186,6 +221,7 @@ namespace WarTable.Sim
         public void MoveTo(int team, List<string> groups, double x, double z, double yaw)
         {
             _commandIn[team] = 0;
+            ClearMobaOrder(team, groups);
             double rx = Math.Cos(yaw), rz = -Math.Sin(yaw);
             for (int i = 0; i < groups.Count; i++)
             {
@@ -208,6 +244,7 @@ namespace WarTable.Sim
         public void Face(int team, List<string> groups, double yaw)
         {
             _commandIn[team] = 0;
+            ClearMobaOrder(team, groups);
             foreach (var g in groups)
             {
                 var members = Members(team, g);
@@ -225,6 +262,7 @@ namespace WarTable.Sim
         public void FaceEnemy(int team, List<string> groups)
         {
             _commandIn[team] = 0;
+            ClearMobaOrder(team, groups);
             foreach (var g in groups)
             {
                 var members = Members(team, g);
@@ -252,6 +290,7 @@ namespace WarTable.Sim
         public void Move10(int team, List<string> groups, double paces)
         {
             _commandIn[team] = 0;
+            ClearMobaOrder(team, groups);
             foreach (var g in groups)
             {
                 var members = Members(team, g);
@@ -997,8 +1036,8 @@ namespace WarTable.Sim
                     && Math.Abs(e.Y - a.Y) > 1.5) score += 20;
                 if (a.Troop.Role == Role.Cavalry)
                 {
-                    if (e.Troop.Role == Role.Archer)     score -= 12;
-                    if (e.Troop.Role == Role.Spear && !Agent.Mounted(e)) score += 25;
+                    if (e.Troop.Role == Role.Archer)     score -= (_battle.Moba != null ? 22 : 12);
+                    if (e.Troop.Role == Role.Spear && !Agent.Mounted(e)) score += (_battle.Moba != null ? 32 : 25);
                     if (e.Troop.Role == Role.HorseArcher && Agent.Mounted(e) && d > 12) score += 30;
                 }
                 if (a.Troop.Role == Role.Archer && wCls == WeaponClass.Bow)
@@ -1856,7 +1895,8 @@ namespace WarTable.Sim
             var w = Agent.WeaponOf(a);
             if (Defs.IsRanged(w.Cls) && a.Arrows > 0)
             {
-                if (dist <= 20.0)
+                double bowRange = a.Troop.Role == Role.Archer && a.Y >= 1.85 ? 25.0 : 20.0;
+                if (dist <= bowRange)
                 {
                     if (w.Cls == WeaponClass.Crossbow && !a.Loaded)
                     { if (Agent.CanAct(a)) a.Input.Attack = Dir.Up; return true; }
@@ -1901,13 +1941,100 @@ namespace WarTable.Sim
             return true;
         }
 
+        bool ExecuteMobaPlayerOrder(Agent a, MobaState moba, MobaTacticOrder mo, Agent? target, double targetDist, bool targetLos)
+        {
+            string grp = Groups.GroupOf(a.Troop.Role);
+            switch (mo.Kind)
+            {
+                case MobaOrderKind.AttackStruct:
+                {
+                    MobaStructure? st = null;
+                    foreach (var s in moba.Structures)
+                        if (s.Id == mo.TargetId) { st = s; break; }
+                    if (st == null || st.Destroyed) { mo.Kind = MobaOrderKind.None; return false; }
+                    if (target != null && targetLos && targetDist < 3.2) return false;
+                    return AttackOrApproachStruct(a, moba, st);
+                }
+                case MobaOrderKind.CaptureAltar:
+                {
+                    double ad = Dist2D(a.X, a.Z, moba.Altar.Cx, moba.Altar.Cz);
+                    if (moba.Altar.Owner == a.Team && (target == null || Dist2D(moba.Altar.Cx, moba.Altar.Cz, target.X, target.Z) > 10.0))
+                    {
+                        mo.Kind = MobaOrderKind.None;
+                        return false;
+                    }
+                    if (ad > 3.8)
+                    {
+                        if (target != null && targetLos && targetDist < 3.0) return false;
+                        if (Agent.Mounted(a)) SteerMobaRide(a, moba, moba.Altar.Cx, moba.Altar.Cz, 1.0);
+                        else SteerMobaFoot(a, moba, moba.Altar.Cx, moba.Altar.Cz);
+                        return true;
+                    }
+                    if (target != null && targetLos && targetDist < 8.5) return false;
+                    a.Input.MoveX = a.Input.MoveZ = 0;
+                    if (Agent.Mounted(a)) a.Input.Throttle = 0;
+                    if (Agent.HasShield(a) && ArrowsIncoming(a)) a.Input.Block = Dir.Up;
+                    return true;
+                }
+                case MobaOrderKind.TakeRune:
+                {
+                    MobaRune? rune = null;
+                    foreach (var r in moba.Runes)
+                        if (r.Id == mo.TargetId) { rune = r; break; }
+                    if (rune == null || !rune.Active) { mo.Kind = MobaOrderKind.None; return false; }
+                    if (target != null && targetLos && targetDist < 3.0) return false;
+                    if (Agent.Mounted(a)) SteerMobaRide(a, moba, rune.Cx, rune.Cz, 1.0);
+                    else SteerMobaFoot(a, moba, rune.Cx, rune.Cz);
+                    return true;
+                }
+                case MobaOrderKind.AmbushBush:
+                {
+                    MobaBushZone? bz = null;
+                    double bd = double.PositiveInfinity;
+                    foreach (var item in moba.Bushes)
+                    {
+                        double d = Dist2D(item.Cx, item.Cz, mo.X, mo.Z);
+                        if (d < bd) { bd = d; bz = item; }
+                    }
+                    if (bz == null) { mo.Kind = MobaOrderKind.None; return false; }
+                    if (target != null && targetLos && targetDist <= 9.5 && a.InBush)
+                    {
+                        // 敌人落入伏击圈：立即解除全组埋伏并破隐出击
+                        MobaOrderMap[a.Team][grp].Kind = MobaOrderKind.None;
+                        return false;
+                    }
+                    if (!bz.Contains(a.X, a.Z))
+                    {
+                        if (target != null && targetLos && targetDist < 2.6) return false;
+                        if (Agent.Mounted(a)) SteerMobaRide(a, moba, bz.Cx, bz.Cz, 1.0);
+                        else SteerMobaFoot(a, moba, bz.Cx, bz.Cz);
+                        return true;
+                    }
+                    if (Agent.Mounted(a)) a.Input.Throttle = 0;
+                    else a.Input.MoveX = a.Input.MoveZ = 0;
+                    a.Input.Face = Agent.YawTo(0, a.Team == 0 ? -1 : 1);
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        }
+
         bool MobaTick(Agent a, Brain b, GroupOrder order, Agent? target, double dt)
         {
             var moba = _battle.Moba!;
             double targetDist = target != null ? Dist2D(a.X, a.Z, target.X, target.Z) : double.PositiveInfinity;
             bool targetLos = target != null && moba.Nav.HasLineOfSight(a.X, a.Z, target.X, target.Z, 0.55);
 
-            // 1) 尊重玩家战场手动指令（移动与定点集结）
+            // 0) 优先响应玩家 MOBA 沙盘点指战术指令（集火箭楼 / 夺战旗 / 抢补给 / 草丛埋伏）
+            string grp = Groups.GroupOf(a.Troop.Role);
+            if (MobaOrderMap[a.Team].TryGetValue(grp, out var mOrder) && mOrder.Kind != MobaOrderKind.None)
+            {
+                if (ExecuteMobaPlayerOrder(a, moba, mOrder, target, targetDist, targetLos))
+                    return true;
+            }
+
+            // 1) 尊重玩家战场手动定点/列阵指令
             if (order.Order == Orders.Hold)
             {
                 double dO = Dist2D(a.X, a.Z, order.X, order.Z);
@@ -1923,18 +2050,45 @@ namespace WarTable.Sim
                 return false;
             }
 
-            // 2) 草丛刺客（双手剑 / 狂战士）：前期潜入河口草丛隐身蓄势，敌人迫近再破隐伏击
+            // 1.5) 长枪兵主动架枪反骑：15 码内检测到敌骑冲锋立即停步立枪迎击
+            if (!Agent.Mounted(a) && Agent.WeaponOf(a).Brace && a.Troop.Id is "kd_spearman" or "kd_halberdier" or "cl_pikeman")
+            {
+                Agent? horse = null;
+                double hd = 15.0;
+                foreach (var e in _battle.Grid.Near(a.X, a.Z, 15.5))
+                {
+                    if (!e.Alive || e.Gone || e.Team == a.Team || !Agent.Mounted(e)) continue;
+                    if (e.Mount!.Speed < 4.2) continue;
+                    double dx = a.X - e.X, dz = a.Z - e.Z;
+                    double d = Math.Sqrt(dx * dx + dz * dz);
+                    if (d > hd) continue;
+                    if (!moba.Nav.HasLineOfSight(a.X, a.Z, e.X, e.Z, 0.45)) continue;
+                    if (Math.Abs(Agent.AngleDiff(Agent.YawTo(dx, dz), e.Yaw)) > 0.72) continue;
+                    hd = d; horse = e;
+                }
+                if (horse != null)
+                {
+                    a.Input.MoveX = a.Input.MoveZ = 0;
+                    a.Input.Walk = true;
+                    a.Input.Face = Agent.YawTo(horse.X - a.X, horse.Z - a.Z);
+                    if (!a.Braced && Agent.CanAct(a) && Agent.SpeedOf(a) < 1.5) a.Input.Alt = true;
+                    return true;
+                }
+            }
+
+            // 2) 草丛刺客（双手剑 / 狂战士）：支持首轮及脱战多轮钻草破隐伏击
             bool isBushAssassin = a.Troop.Id is "kd_swordsman" or "cl_berserker";
-            if (isBushAssassin && !b.AmbushDone && _battle.Time < 22.0)
+            if (isBushAssassin && _battle.Time >= b.NextAmbushAllowedAt && (_battle.Time < 22.0 || (_battle.Time - a.LastCombatTime > 2.5 && (target == null || targetDist > 4.2))))
             {
                 if (a.InBush && target != null && targetLos && targetDist <= 12.0)
                 {
                     b.AmbushDone = true;
+                    b.NextAmbushAllowedAt = _battle.Time + 9.0;
                 }
                 else
                 {
                     MobaBushZone? bestBush = null;
-                    double bestBd = 34.0;
+                    double bestBd = _battle.Time < 22.0 ? 34.0 : 22.0;
                     foreach (var bz in moba.Bushes)
                     {
                         double bd = Dist2D(a.X, a.Z, bz.Cx, bz.Cz);
@@ -1944,7 +2098,7 @@ namespace WarTable.Sim
                     {
                         if (a.InBush)
                         {
-                            if (b.AmbushUntil < 0) b.AmbushUntil = _battle.Time + 2.0;
+                            if (b.AmbushUntil < 0) b.AmbushUntil = _battle.Time + 1.8;
                             if (_battle.Time < b.AmbushUntil)
                             {
                                 a.Input.MoveX = a.Input.MoveZ = 0;
@@ -1952,6 +2106,8 @@ namespace WarTable.Sim
                                 return true;
                             }
                             b.AmbushDone = true;
+                            b.AmbushUntil = -1.0;
+                            b.NextAmbushAllowedAt = _battle.Time + 9.0;
                         }
                         else
                         {
@@ -2010,22 +2166,23 @@ namespace WarTable.Sim
                 }
             }
 
-            // 5) 边路推塔协同：重锤拆塔 > 盾卫抗塔 > 弓手远程消耗 > 清线压塔
+            // 5) 边路推塔协同：重锤无视小兵专冲防御塔 > 盾卫率先顶入塔下抗塔 > 弓手高地远程压制 > 兵线清兵拆塔
             var goalSt = FindMobaGoalStruct(moba, a);
             if (goalSt != null)
             {
                 double sd = Dist2D(a.X, a.Z, goalSt.Cx, goalSt.Cz);
                 bool isSiegeBreaker = a.Troop.Id is "kd_hammer" or "cl_crusher";
-                if (isSiegeBreaker && sd <= 16.0 && (target == null || !targetLos || targetDist > 2.8))
+                if (isSiegeBreaker && sd <= 48.0 && (target == null || !targetLos || targetDist > 1.6))
                     return AttackOrApproachStruct(a, moba, goalSt);
 
                 bool isTankShield = a.Troop.Id is "kd_guard" or "cl_guardian";
-                if (isTankShield && sd <= 18.0 && (target == null || !targetLos || targetDist > 6.5))
+                if (isTankShield && sd <= 24.0 && (target == null || !targetLos || targetDist > 4.5))
                     return AttackOrApproachStruct(a, moba, goalSt);
 
                 if (a.Troop.Role == Role.Archer)
                 {
-                    if (target != null && targetLos && targetDist <= 22.0) return false;
+                    double archRange = a.Y >= 1.85 ? 25.0 : 22.0;
+                    if (target != null && targetLos && targetDist <= archRange) return false;
                     return AttackOrApproachStruct(a, moba, goalSt);
                 }
 
@@ -2070,6 +2227,7 @@ namespace WarTable.Sim
         public bool    ShotHigh;
         public bool    AmbushDone;
         public double  AmbushUntil = -1.0;
+        public double  NextAmbushAllowedAt = -1.0;
     }
 
     // ══════════════════════════════════════════════════════════════════

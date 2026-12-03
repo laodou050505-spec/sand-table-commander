@@ -182,6 +182,28 @@ namespace WarTable
             ["say.ourGeneralDown"] = ("我方主将阵亡！全军士气大跌", "Our general has fallen! Morale collapses"),
             ["say.theirGeneralDown"] = ("敌方主将阵亡！敌军士气大跌", "The enemy general has fallen! Their morale breaks"),
 
+            // ── MOBA 战术点指、大招与高光战报
+            ["say.mobaStruct"] = ("{0}：集火攻打【{1}】！", "{0}: Focus fire on [{1}]!"),
+            ["say.mobaStructQueued"] = ("{0}：开战后直取【{1}】！", "{0}: Target [{1}] on battle start!"),
+            ["say.mobaAltar"] = ("{0}：抢占中央战旗高台！", "{0}: Seize the Center War Banner!"),
+            ["say.mobaAltarQueued"] = ("{0}：开战后争夺中央战旗！", "{0}: Contest War Banner on start!"),
+            ["say.mobaRune"] = ("{0}：抢夺【{1}】补给营！", "{0}: Claim the [{1}] supply camp!"),
+            ["say.mobaRuneQueued"] = ("{0}：开战后奔赴【{1}】补给！", "{0}: Rush [{1}] supply on start!"),
+            ["say.mobaBush"] = ("{0}：潜入草丛设伏！", "{0}: Slip into the brush to ambush!"),
+            ["say.mobaBushQueued"] = ("{0}：开战后潜入草丛埋伏！", "{0}: Ambush in brush on start!"),
+            ["moba.altar"] = ("中央战旗", "War Banner"),
+            ["moba.rune.haste"] = ("战鼓疾风营", "War Drum Supply"),
+            ["moba.rune.shield"] = ("锻炉铁壁营", "Anvil Shield Supply"),
+            ["moba.bush"] = ("伏击草丛", "Ambush Brush"),
+            ["say.ultCast"] = ("✦ 天剑破界！天罚光柱轰击战场！", "✦ SKYBLADE STRIKE! Celestial judgment falls!"),
+            ["say.ultNotReady"] = ("天剑充能中（{0}%）：推塔、夺旗、伏击可加速蓄能", "Skyblade charging ({0}%): take towers/banners/ambushes to charge"),
+            ["say.towerDown"] = ("【{0}】已被摧毁！", "[{0}] has been destroyed!"),
+            ["say.keepExposed"] = ("防线已破！【{0}】加固解除，可全力强攻！", "Line breached! [{0}] reinforcement broken — storm the keep!"),
+            ["say.altarTaken"] = ("{0}夺取了中央战旗！全军战力飙升并周期增援", "{0} seized the War Banner! Surge active & reinforcements coming"),
+            ["say.runeTaken"] = ("{0}抢占了【{1}】！", "{0} secured the [{1}]!"),
+            ["say.ambush"] = ("⚡ 草丛破隐致命伏击！", "⚡ Deadly ambush from the brush!"),
+            ["say.waveSiege"] = ("第 {0} 波重锤攻城兵线已自双方主堡发兵！", "Wave {0} siege line marched from both keeps!"),
+
             // ── 结算
             ["result.victory"] = ("胜利", "Victory"),
             ["result.defeat"] = ("战败", "Defeat"),

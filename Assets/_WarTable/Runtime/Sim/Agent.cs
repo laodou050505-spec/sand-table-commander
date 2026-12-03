@@ -301,6 +301,16 @@ namespace WarTable.Sim
         public int MobaLane;
         /// <summary>草丛潜行后的破隐伏击一击窗口截止时间（离草/蓄力瞬间仍在 1.8s 内则第一击触发 1.6x 暴击）。</summary>
         public double AmbushReadyUntil = -1.0;
+        /// <summary>重锤震地破甲状态截止时间（期间护甲削弱 45%）。</summary>
+        public double ArmorShredUntil = -1.0;
+        /// <summary>长枪架枪反骑定身状态截止时间（期间移速与坐骑速度归零）。</summary>
+        public double RootedUntil = -1.0;
+        /// <summary>重锤震地破甲技能冷却截止时间。</summary>
+        public double SlamCooldownUntil = -1.0;
+        /// <summary>盾卫嘲讽抗塔护盾冷却截止时间。</summary>
+        public double TauntCooldownUntil = -1.0;
+        /// <summary>刺客破隐或击杀后获得的疾速斩杀窗口截止时间。</summary>
+        public double KillSurgeUntil = -1.0;
 
         // ── AI.cs 使用的静态转发方法（委托给 AgentOps）────────────────
         // AI.cs 后台代理写成了 Agent.Mounted(f) 形式；在此提供转发以避免修改 AI.cs。

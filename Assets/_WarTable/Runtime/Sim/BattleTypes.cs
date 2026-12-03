@@ -35,6 +35,8 @@ namespace WarTable.Sim
         public bool Taken;
         /// <summary>是否在草丛破隐伏击状态下射出（命中时触发 AmbushEvent）。</summary>
         public bool Ambushed;
+        /// <summary>是否从高地/台地射出（命中时附带破甲与 HighGroundVolleyEvent）。</summary>
+        public bool HighGround;
     }
 
     // ── BattleEvent 判别联合 ────────────────────────────────────────
@@ -105,5 +107,52 @@ namespace WarTable.Sim
     {
         public int AttackerId, TargetId;
         public double Damage, X, Y, Z;
+    }
+    /// <summary>MOBA 周期性主堡出兵波次事件。</summary>
+    public sealed class WaveSpawnEvent : BattleEvent
+    {
+        public int WaveNumber;
+        public bool HasSiege;
+    }
+    /// <summary>重锤手震地破甲重击事件（削减范围内敌军护甲并重创防御塔）。</summary>
+    public sealed class HammerSlamEvent : BattleEvent
+    {
+        public int AttackerId;
+        public double X, Y, Z, Radius;
+        public int HitCount;
+        public bool HitStructure;
+    }
+    /// <summary>盾卫稳拉箭楼仇恨、开启抗塔护盾事件。</summary>
+    public sealed class TowerTauntEvent : BattleEvent
+    {
+        public int GuardianId;
+        public string StructureId = "";
+        public double X, Y, Z;
+    }
+    /// <summary>长枪兵架枪反骑定身事件。</summary>
+    public sealed class SpearRootEvent : BattleEvent
+    {
+        public int SpearmanId, RiderId;
+        public double X, Y, Z;
+    }
+    /// <summary>弓手高地/台地破甲齐射命中事件。</summary>
+    public sealed class HighGroundVolleyEvent : BattleEvent
+    {
+        public int ArcherId, TargetId;
+        public double Damage, X, Y, Z;
+    }
+    /// <summary>指挥官军功天剑破界大招释放事件。</summary>
+    public sealed class CommanderUltimateEvent : BattleEvent
+    {
+        public int Team;
+        public double X, Z, Radius;
+        public int HitCount;
+        public bool HitStructure;
+    }
+    /// <summary>某方一路外塔与高地塔全破、核心主堡加固正式解除警报事件。</summary>
+    public sealed class KeepUnshieldedEvent : BattleEvent
+    {
+        public int Team;
+        public double X, Z;
     }
 }
