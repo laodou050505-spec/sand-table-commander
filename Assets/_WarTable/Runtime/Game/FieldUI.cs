@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using WarTable.Command;
+using WarTable.Sim;
 
 namespace WarTable.Game
 {
@@ -20,27 +21,37 @@ namespace WarTable.Game
         public BattleView view;
         public Transform board;
 
-        class Part { public GameObject go; public Mesh mesh; public MeshRenderer r; public bool used; }
+        class Part
+        {
+            public GameObject go; public Mesh mesh; public MeshRenderer r; public bool used;
+            public int geomKind; public float g0, g1, g2, g3, g4;
+        }
         readonly Dictionary<string, Part> parts = new();
         readonly Dictionary<string, (float t, string kind)> pulses = new();
         readonly List<Vector3> vs = new(); readonly List<Vector2> us = new(); readonly List<int> ts = new();
         Texture2D soft;
         MaterialPropertyBlock mpb;
         static readonly int ColorId = Shader.PropertyToID("_BaseColor"), MapId = Shader.PropertyToID("_BaseMap");
-        static readonly Color Bone = new(0.93f, 0.89f, 0.8f), Gold = new(1f, 0.8f, 0.36f), Blood = new(0.85f, 0.16f, 0.1f), Slate = new(0.55f, 0.68f, 0.85f);
-        const int Seg = 48, LineSeg = 16;
+        static readonly Color Bone = new(0.93f, 0.89f, 0.8f), Gold = new(1f, 0.8f, 0.36f), Blood = new(0.85f, 0.16f, 0.1f), Slate = new(0.55f, 0.68f, 0.85f),
+            Cyan = new(0.28f, 0.86f, 0.96f), Emerald = new(0.32f, 0.86f, 0.42f);
+        const int Seg = 28, LineSeg = 10;
         const float Lift = 0.35f;   // 码
 
         void Init()
         {
             if (soft) return;
             mpb = new MaterialPropertyBlock();
-            // 横向柔边：uv.x 0→1 是从内沿到外沿（线是从一侧到另一侧），中间最实
-            soft = new Texture2D(64, 2, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "FieldSoft" };
-            for (int x = 0; x < 64; x++)
+            // 双轨柔光能量芯缘（128×4：锐利亮金细芯线 + 两侧丝滑柔光辉晕）
+            soft = new Texture2D(128, 4, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "FieldSoft" };
+            for (int x = 0; x < 128; x++)
             {
-                float a = Mathf.Pow(Mathf.Sin(Mathf.PI * (x + 0.5f) / 64f), 1.2f);
-                for (int y = 0; y < 2; y++) soft.SetPixel(x, y, new Color(1, 1, 1, a));
+                float u = (x + 0.5f) / 128f;
+                float glow = Mathf.Pow(Mathf.Sin(Mathf.PI * u), 1.45f) * 0.55f;
+                float core = Mathf.Exp(-Mathf.Pow((u - 0.5f) * 6.8f, 2f)) * 0.72f;
+                float edgeRim = (Mathf.Exp(-Mathf.Pow((u - 0.16f) * 14f, 2f)) + Mathf.Exp(-Mathf.Pow((u - 0.84f) * 14f, 2f))) * 0.25f;
+                float a = Mathf.Clamp01(glow + core + edgeRim);
+                float tint = Mathf.Clamp01(0.86f + core * 0.2f);
+                for (int y = 0; y < 4; y++) soft.SetPixel(x, y, new Color(tint, tint, 1f, a));
             }
             soft.Apply();
         }
@@ -60,8 +71,26 @@ namespace WarTable.Game
             public bool ring; public double rx, rz;
         }
         public Focus focus;
-        /// <summary>捏住帅旗的进度 0–1（WarGame 给）：满了开战。</summary>
+        /// <summary>捏住帅旗的进度 0–1（WarGame 给）：满了开战或触发天剑。</summary>
         public float standardHold;
+
+        /// <summary>方案 A 战略台拖放瞄准预览（天剑冲击圈、左台直派军团光圈箭头或援军空降区）。</summary>
+        public struct DeckAimPreview
+        {
+            public bool active;
+            public bool isUlt;
+            public bool isSquad;
+            public double x, z;
+            public bool hasAnchor;
+            public double ax, az;
+            public bool isHostileTarget;
+            public bool isGoldTarget;
+            public double targetRadius;
+        }
+        public DeckAimPreview deckAim;
+        /// <summary>当前光标落于沙盘的模拟坐标（用于箭塔射程警戒阈值判定）与分路空降预览(-1西/+1东/0无)。</summary>
+        public P2? cursorPoint;
+        public int previewLane;
 
         float denyT = -9f;
         /// <summary>这一下不行（没选部队就点敌军、布阵时冲敌）：被看着的那支部队光环闪一下暗红。</summary>
@@ -125,7 +154,17 @@ namespace WarTable.Game
                 if (f.team == BattleCommand.Me)
                 {
                     var it = cmd.Intent(f.group);
-                    if (it.HasValue) Arrow("a" + key, ux, uz, -(float)it.Value.x, (float)it.Value.z, r, it.Value.kind == "attack" ? Blood : Gold, it.Value.kind == "aim" ? (f.selected ? 0.8f : 0.5f) : f.selected ? 0.95f : 0.72f, t);
+                    if (it.HasValue)
+                    {
+                        Color ic = it.Value.kind switch
+                        {
+                            "attack" or "struct" => Blood,
+                            "rune" => Cyan,
+                            "bush" => Emerald,
+                            _ => Gold,
+                        };
+                        Arrow("a" + key, ux, uz, -(float)it.Value.x, (float)it.Value.z, r, ic, it.Value.kind == "aim" ? (f.selected ? 0.8f : 0.5f) : f.selected ? 0.95f : 0.72f, t);
+                    }
                     float a = f.selected ? 0.8f + 0.12f * Mathf.Sin(t * 4f) : f.hover ? 0.6f : focused ? 0.45f + 0.3f * Mathf.Sin(t * 4f) : 0.22f;
                     Ring(key, ux, uz, r, f.selected ? 0.9f : 0.6f, f.selected ? Gold : Bone, a);
                     if (pulses.TryGetValue(f.group, out var pl))
@@ -152,19 +191,125 @@ namespace WarTable.Game
                     Ring(key, ux, uz, r * (1f + 0.15f * flash), f.hover ? 0.9f + 0.6f * flash : 0.5f, Blood, f.hover ? Mathf.Max(anySel ? 0.9f : 0.45f, flash) : 0.2f);
                 }
             }
+            // 轻 RTS 战略资源据点地面归属高亮圈 + 巨神预警圈 + 敌塔射程圈
+            if (cmd.Moba != null)
+            {
+                var moba = cmd.Moba;
+                for (int i = 0; i < moba.CapturePoints.Count; i++)
+                {
+                    var cp = moba.CapturePoints[i];
+                    Color cpc = cp.Owner == 0 ? Cyan : cp.Owner == 1 ? Blood : Gold;
+                    float cpAlpha = (cp.Owner >= 0 || System.Math.Abs(cp.Progress) > 0.05)
+                        ? 0.48f + 0.18f * Mathf.Sin(t * 2.8f + i)
+                        : 0.28f;
+                    Ring("mobaCp_" + cp.Id, -(float)cp.Cx, (float)cp.Cz, (float)cp.Radius + 0.25f, 0.58f, cpc, cpAlpha);
+                }
+
+                // 巨神重砸蓄力红橙预警圈（外边界告警圈 + 倒计时收紧内圈，引导玩家天剑打断）
+                if (moba.ColossusChanneling)
+                {
+                    float rem = Mathf.Max(0f, (float)(moba.ColossusImpactTime - cmd.BattleTime));
+                    float total = Mathf.Max(0.1f, (float)(moba.ColossusImpactTime - moba.ColossusLastCastAt));
+                    float u = 1f - Mathf.Clamp01(rem / total);
+                    float cx = -(float)moba.ColossusTargetX;
+                    float cz = (float)moba.ColossusTargetZ;
+                    float r = (float)moba.ColossusRadius;
+                    float pulse = 0.65f + 0.35f * Mathf.Sin(t * 11f);
+                    Ring("colossusWarnOuter", cx, cz, r, 0.82f, new Color(1.0f, 0.18f, 0.10f), 0.85f * pulse);
+                    Ring("colossusWarnInner", cx, cz, Mathf.Max(1.2f, r * (1f - u * 0.88f)), 0.72f, new Color(1.0f, 0.58f, 0.12f), 0.92f);
+                }
+
+                // 敌方箭塔射程警戒圈（仅在己方接近或悬停拖兵意图靠近时浮现，避免满屏画圈花哨）
+                bool activeCursor = cursorPoint.HasValue;
+                bool playerIntent = anySel || cmd.HoverTarget != null || deckAim.active || cmd.Pinch.DragPreview.HasValue;
+                foreach (var st in moba.Structures)
+                {
+                    if (st.Destroyed || st.Team != BattleCommand.Foe || st.IsCrystal) continue;
+                    double r = st.Range;
+                    bool allyIn = cmd.HasOwnAgentWithin(st.Cx, st.Cz, r + 2.5);
+                    bool cursorNear = activeCursor && playerIntent
+                        && ((cursorPoint!.Value.x - st.Cx) * (cursorPoint.Value.x - st.Cx) + (cursorPoint.Value.z - st.Cz) * (cursorPoint.Value.z - st.Cz)) <= (r + 6.5) * (r + 6.5);
+                    bool allyNear = anySel && cmd.HasOwnAgentWithin(st.Cx, st.Cz, r + 6.5);
+                    if (!allyIn && !cursorNear && !allyNear) continue;
+
+                    Color tc = allyIn ? new Color(1.0f, 0.24f, 0.16f) : new Color(0.95f, 0.44f, 0.22f);
+                    float ta = allyIn ? (0.42f + 0.16f * Mathf.Sin(t * 6f)) : 0.28f;
+                    Ring("towerRange_" + st.Id, -(float)st.Cx, (float)st.Cz, (float)r, 0.42f, tc, ta);
+                }
+
+                // 右台悬停或切换分路时，在沙盘对应半场精确亮起空降落点双环
+                if (!deckAim.active && previewLane != 0)
+                {
+                    int lane = previewLane < 0 ? -1 : 1;
+                    MobaStructure? anchor = null;
+                    foreach (var st in moba.Structures)
+                    {
+                        if (st.Destroyed || st.Team != BattleCommand.Me || st.IsCrystal || st.Lane != lane) continue;
+                        if (anchor == null || st.Tier < anchor.Tier) anchor = st;
+                    }
+                    double sx, sz;
+                    if (anchor != null) { sx = anchor.Cx; sz = anchor.Cz + 5.0; }
+                    else { var kp = moba.KeepOf(BattleCommand.Me); sx = (kp?.Cx ?? 0.0) + (lane < 0 ? 7.5 : -7.5); sz = (kp?.Cz ?? 49.0) - 8.0; }
+                    Ring("previewDropOuter", -(float)sx, (float)sz, 5.2f + 0.45f * Mathf.Sin(t * 5f), 0.75f, Cyan, 0.80f);
+                    Ring("previewDropInner", -(float)sx, (float)sz, 2.8f, 0.55f, Emerald, 0.86f);
+                }
+            }
+            if (deckAim.active)
+            {
+                float dux = -(float)deckAim.x, duz = (float)deckAim.z;
+                if (deckAim.isUlt)
+                {
+                    Ring("deckUltOuter", dux, duz, 12.5f, 1.35f, Gold, 0.85f + 0.12f * Mathf.Sin(t * 7f));
+                    Ring("deckUltInner", dux, duz, 5.8f + 0.6f * Mathf.Sin(t * 6f), 1.0f, Blood, 0.88f);
+                }
+                else if (deckAim.isSquad)
+                {
+                    Color sc = deckAim.isHostileTarget ? Blood : deckAim.isGoldTarget ? Gold : Cyan;
+                    float rad = deckAim.targetRadius > 0.5 ? (float)deckAim.targetRadius : 4.2f;
+                    Ring("deckSquadRing", dux, duz, rad, 1.0f, sc, 0.92f);
+                    if (deckAim.hasAnchor)
+                    {
+                        float aux = -(float)deckAim.ax, auz = (float)deckAim.az;
+                        Arrow("deckSquadArrow", aux, auz, dux, duz, 3.6f, sc, 0.92f, t);
+                    }
+                }
+                else
+                {
+                    Ring("deckDropCursor", dux, duz, 4.8f, 0.9f, Cyan, 0.85f);
+                    if (deckAim.hasAnchor)
+                    {
+                        float aux = -(float)deckAim.ax, auz = (float)deckAim.az;
+                        Ring("deckDropAnchor", aux, auz, 6.2f + 0.5f * Mathf.Sin(t * 5f), 1.05f, Emerald, 0.92f);
+                        Arrow("deckDropArrow", aux, auz, dux, duz, 6.2f, Emerald, 0.88f, t);
+                    }
+                }
+            }
             var line = cmd.PreviewLine;
-            // 11-07：捏住一支部队拖动——从它脚下拉一支箭头到手的落点；落在敌军上箭头变朱红、那支敌军光环亮起，否则终点一个金圈
+            // 11-07：捏住一支部队拖动——支持直接指派敌军或 MOBA 箭楼/战旗/补给/草丛
             var drag = cmd.Pinch.DragPreview;
             if (drag.HasValue)
             {
                 var gp = drag.Value.unit.group; var dg = gp == Grp.Arch ? WarTable.Sim.Groups.Arch : gp == Grp.Cav ? WarTable.Sim.Groups.Cav : gp == Grp.Ha ? WarTable.Sim.Groups.Ha : WarTable.Sim.Groups.Inf;
                 var (rx0, rz0, rr0) = cmd.Ring(dg);
-                var end = drag.Value.end; var foe = cmd.DragFoe;
+                var end = drag.Value.end; var foe = cmd.DragFoe; var mt = cmd.DragMobaTarget;
                 if (foe != null)
                 {
                     var (fx, fz, fr) = cmd.Ring(foe, BattleCommand.Foe);
                     Arrow("drag", -(float)rx0, (float)rz0, -(float)fx, (float)fz, (float)rr0, Blood, 0.95f, t);
                     Ring("dragFoe", -(float)fx, (float)fz, (float)fr * (1.05f + 0.06f * Mathf.Sin(t * 8f)), 1.1f, Blood, 0.95f);
+                }
+                else if (mt.HasValue)
+                {
+                    var mv = mt.Value;
+                    Color mc = mv.kind switch
+                    {
+                        MobaOrderKind.AttackStruct => Blood,
+                        MobaOrderKind.CaptureAltar => Gold,
+                        MobaOrderKind.TakeRune => Cyan,
+                        _ => Emerald,
+                    };
+                    Arrow("drag", -(float)rx0, (float)rz0, -(float)mv.x, (float)mv.z, (float)rr0, mc, 0.95f, t);
+                    Ring("dragMoba", -(float)mv.x, (float)mv.z, (float)mv.radius * (1.05f + 0.08f * Mathf.Sin(t * 7f)), 1.05f, mc, 0.95f);
                 }
                 else
                 {
@@ -180,13 +325,14 @@ namespace WarTable.Game
                 Ring("tutRing", -(float)focus.rx, (float)focus.rz, 6f, 1.1f, Gold, 0.95f);
                 Ring("tutRing2", -(float)focus.rx, (float)focus.rz, 6f * (1f + 0.5f * k), 0.6f, Gold, 0.7f * (1f - k));
             }
-            if (deploying && standard)
+            bool stdUltReady = !deploying && cmd.Moba != null && cmd.Moba.Merit[0] >= MobaState.UltimateCost;
+            if ((deploying || stdUltReady) && standard)
             {
                 bool look = cmd.HoverTarget is { kind: TargetKind.Standard };
                 var lp = board.InverseTransformPoint(standard.position) / BoardMap.Yard;
                 float br = 0.5f + 0.5f * Mathf.Sin(t * 2.6f);
                 Ring("std", lp.x, lp.z, look ? 4.2f : 3.6f + 0.5f * br, 0.8f, Gold, look ? 0.9f : 0.3f + 0.3f * br);
-                // 11-09 防误触：帅旗要捏住停 0.7 秒才开战——捏住时帅旗脚下一道金弧随进度画满
+                // 11-09 防误触：帅旗要捏住停 0.7 秒才开战（或满功放天剑）——捏住时帅旗脚下一道金弧随进度画满
                 if (standardHold > 0f)
                 {
                     Ring("stdHoldBg", lp.x, lp.z, 6f, 1.4f, Bone, 0.35f);
@@ -207,6 +353,9 @@ namespace WarTable.Game
         {
             foreach (var p in parts.Values) { if (p.go) Destroy(p.go); if (p.mesh) Destroy(p.mesh); }
             parts.Clear(); pulses.Clear();
+            deckAim = default;
+            cursorPoint = null;
+            previewLane = 0;
         }
 
         // ------------------------------------------------------------ 网格
@@ -217,8 +366,23 @@ namespace WarTable.Game
             return pos + up * (Lift * BoardMap.Yard);
         }
 
+        bool SameGeom(string key, int kind, float a, float b, float c, float d, float e, Color col, float alpha)
+        {
+            if (!parts.TryGetValue(key, out var p)) return false;
+            if (p.geomKind != kind) return false;
+            if (Mathf.Abs(p.g0 - a) > 0.03f || Mathf.Abs(p.g1 - b) > 0.03f || Mathf.Abs(p.g2 - c) > 0.03f
+                || Mathf.Abs(p.g3 - d) > 0.03f || Mathf.Abs(p.g4 - e) > 0.03f)
+                return false;
+            mpb.SetTexture(MapId, soft);
+            mpb.SetColor(ColorId, new Color(col.r, col.g, col.b, alpha));
+            p.r.SetPropertyBlock(mpb);
+            p.used = true;
+            return true;
+        }
+
         void Ring(string key, float ux, float uz, float r, float w, Color c, float a, float frac = 1f)
         {
+            if (SameGeom(key, 1, ux, uz, r, w, frac, c, a)) return;
             vs.Clear(); us.Clear();
             for (int i = 0; i <= Seg; i++)
             {
@@ -230,7 +394,7 @@ namespace WarTable.Game
                 }
             }
             Strip(Seg);
-            Commit(key, c, a);
+            Commit(key, c, a, 1, ux, uz, r, w, frac);
         }
 
         /// <summary>划线预览：沿线一条贴地金带（宽 0.8 码）+ 线中点前方一个朝向箭头。</summary>
@@ -290,6 +454,8 @@ namespace WarTable.Game
         {
             var p0 = new Vector2(x0, z0); var p1 = new Vector2(x1, z1); var d = p1 - p0; float len = d.magnitude;
             if (len < startGap + 6f) return;
+            float pulseA = a * (0.85f + 0.15f * Mathf.Sin(t * 5f));
+            if (SameGeom(key, 2, x0, z0, x1, z1, startGap, c, pulseA)) return;
             d /= len; var side = new Vector2(-d.y, d.x);
             var s0 = p0 + d * startGap; var tip = p1 - d * 2f; var neck = tip - d * 3.2f;
             float shaft = (neck - s0).magnitude; int n = Mathf.Max(2, Mathf.CeilToInt(shaft / 2.5f));
@@ -303,7 +469,7 @@ namespace WarTable.Game
             int bi = vs.Count;
             foreach (var q in new[] { tip, neck + side * 2.8f, neck - side * 2.8f }) { vs.Add(OnGround(q.x, q.y)); us.Add(new Vector2(0.5f, 0.5f)); }
             ts.AddRange(new[] { bi, bi + 1, bi + 2 });
-            Commit(key, c, a * (0.85f + 0.15f * Mathf.Sin(t * 5f)));
+            Commit(key, c, pulseA, 2, x0, z0, x1, z1, startGap);
         }
 
         void Strip(int seg)
@@ -316,7 +482,7 @@ namespace WarTable.Game
             }
         }
 
-        void Commit(string key, Color c, float a)
+        void Commit(string key, Color c, float a, int kind = 0, float g0 = 0f, float g1 = 0f, float g2 = 0f, float g3 = 0f, float g4 = 0f)
         {
             if (!parts.TryGetValue(key, out var p))
             {
@@ -329,9 +495,12 @@ namespace WarTable.Game
                 r.sharedMaterial = mat; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
                 p = parts[key] = new Part { go = go, mesh = mesh, r = r };
             }
-            if (p.mesh.vertexCount != vs.Count) p.mesh.Clear();
-            p.mesh.SetVertices(vs); p.mesh.SetUVs(0, us); p.mesh.SetTriangles(ts, 0);
+            bool topoChanged = p.mesh.vertexCount != vs.Count || p.geomKind != kind || (int)p.mesh.GetIndexCount(0) != ts.Count;
+            if (topoChanged) p.mesh.Clear();
+            p.mesh.SetVertices(vs); p.mesh.SetUVs(0, us);
+            if (topoChanged) p.mesh.SetTriangles(ts, 0);
             p.mesh.RecalculateBounds();
+            p.geomKind = kind; p.g0 = g0; p.g1 = g1; p.g2 = g2; p.g3 = g3; p.g4 = g4;
             mpb.SetTexture(MapId, soft);
             mpb.SetColor(ColorId, new Color(c.r, c.g, c.b, a));
             p.r.SetPropertyBlock(mpb);

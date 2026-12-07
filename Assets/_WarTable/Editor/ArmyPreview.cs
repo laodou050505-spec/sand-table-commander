@@ -44,8 +44,8 @@ namespace WarTable.EditorTools
                 group.SetParent(root.transform, false);
                 foreach (var s in Troops.LineSlots(b))
                 {
-                    float x = s.x + ((float)rnd.NextDouble() - 0.5f) * 0.25f, z = s.y + ((float)rnd.NextDouble() - 0.5f) * 0.25f;
-                    // 落在实际地形网格上（不是高度函数：网格三角面和函数之间有几毫米差），整个棋子顺着坡面摆——像真微缩模型放在坡上
+                    float x = s.x + ((float)rnd.NextDouble() - 0.5f) * 0.25f;
+                    float z = s.y + ((float)rnd.NextDouble() - 0.5f) * 0.25f;
                     var (pos, up) = Ground(x, z);
                     // 我军面朝 −z（朝敌人），敌军面朝 +z；手摆的棋子略有歪斜
                     float yaw = (d.team == 0 ? 180f : 0f) + ModelYaw + ((float)rnd.NextDouble() - 0.5f) * 10f;

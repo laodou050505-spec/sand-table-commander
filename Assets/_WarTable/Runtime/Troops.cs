@@ -37,15 +37,29 @@ namespace WarTable
             public Block(string troop, int count, float x, float z) { this.troop = troop; this.count = count; this.x = x; this.z = z; }
         }
 
-        /// <summary>开局布阵（码，原型坐标）。敌军是我军的中心对称。</summary>
+        /// <summary>1.4× 扩容 MOBA 双路推塔 + 中央野区对称开局布阵（码，模拟原型坐标：西路 +X、东路 −X、中央野区 0）。</summary>
         public static readonly Block[] Opening =
         {
-            new("kd_spearman", 6, -20, 14), new("kd_guard", 5, -7, 14), new("kd_footman", 5, 7, 14), new("kd_halberdier", 5, 20, 14),
-            new("kd_swordsman", 3, -6, 20), new("kd_hammer", 3, 6, 20), new("kd_archer", 4, -8, 26), new("kd_crossbow", 3, 10, 26),
-            new("kd_knight", 7, 28, 18),
-            new("cl_skirmisher", 6, 20, -14), new("cl_guardian", 5, 7, -14), new("cl_warrior", 5, -7, -14), new("cl_pikeman", 5, -20, -14),
-            new("cl_berserker", 3, 6, -20), new("cl_crusher", 3, -6, -20), new("cl_hunter", 6, 0, -26),
-            new("cl_wolfrider", 5, -28, -18), new("cl_wolfarcher", 4, 28, -18),
+            // 蓝方（Team 0, 南侧 +Z）
+            new("kd_guard",      5,  40.5f, 25.5f),
+            new("kd_hammer",     3,  43.5f, 29.0f),
+            new("kd_archer",     4,  38.5f, 29.8f),
+            new("kd_swordsman",  3,  17.0f, 26.5f),
+            new("kd_halberdier", 5,   0.0f, 28.5f),
+            new("kd_knight",     7, -15.5f, 27.0f),
+            new("kd_spearman",   6, -40.5f, 25.5f),
+            new("kd_footman",    5, -37.5f, 29.0f),
+            new("kd_crossbow",   3, -43.5f, 31.0f),
+            // 红方（Team 1, 北侧 −Z，180° 中心对称）
+            new("cl_guardian",   5, -40.5f,-25.5f),
+            new("cl_crusher",    3, -43.5f,-29.0f),
+            new("cl_hunter",     6, -38.5f,-29.8f),
+            new("cl_berserker",  3, -17.0f,-26.5f),
+            new("cl_warrior",    5,   0.0f,-28.5f),
+            new("cl_wolfrider",  5,  15.5f,-27.0f),
+            new("cl_wolfarcher", 4, -11.0f,-32.0f),
+            new("cl_pikeman",    5,  40.5f,-25.5f),
+            new("cl_skirmisher", 6,  38.0f,-29.5f),
         };
 
         /// <summary>

@@ -15,17 +15,17 @@ namespace WarTable.Game
         public MRInput mr;
         public Transform editorEye;
         public GameAudio sound;
-        [Tooltip("离封面多远（米，玩家视线更远处）")] public float distance = 8.5f;
-        [Tooltip("整台机甲的高度（米）")] public float height = 9.5f;
-        [Tooltip("左右偏移（米，正值 = 玩家右手边）")] public float sideOffset = 0.6f;
-        [Tooltip("转身多少度（略侧身更有压迫感）")] public float yaw = 15f;
+        [Tooltip("离封面多远（米，玩家视线更远处）")] public float distance = 13.5f;
+        [Tooltip("整台机甲的高度（米）")] public float height = 8.6f;
+        [Tooltip("左右偏移（米，正值 = 玩家右手边）")] public float sideOffset = 2.0f;
+        [Tooltip("转身多少度（略侧身更有压迫感）")] public float yaw = 18f;
         [Tooltip("两次大动作之间的间隔（秒）")] public float powerMin = 12f, powerMax = 16f;
         public Transform model;
         public Animator animator;
         public Light keyLight, rimLight, fillLight;
         public Renderer[] glowRenderers;
-        public float keyIntensity = 160f, rimIntensity = 110f, fillIntensity = 45f;
-        [ColorUsage(false, true)] public Color glowColor = new(0.35f, 1.3f, 1.6f);
+        public float keyIntensity = 180f, rimIntensity = 135f, fillIntensity = 58f;
+        [ColorUsage(false, true)] public Color glowColor = new(0.45f, 1.55f, 1.95f);
 
         const float FootOffset = -0.5f;
         float t0, nextPower; bool boomed, anchored; float lastFloor = float.NaN, headFloor;
@@ -79,6 +79,34 @@ namespace WarTable.Game
             model.localScale = Vector3.one * height;
             if (animator && Time.time > nextPower) { animator.SetTrigger(PowerId); nextPower = Time.time + Random.Range(powerMin, powerMax) + 7f; }
             Apply(Time.time - t0);
+        }
+
+        /// <summary>在编辑器无头截图或静态展示时，直接按玩家视线还原运行时远景机甲位置、朝向与全部专用灯光。</summary>
+        public void PreviewAt(Vector3 eyePos, Vector3 eyeForward)
+        {
+            if (!model) return;
+            var f = eyeForward; f.y = 0f;
+            var rot = Quaternion.LookRotation(f.sqrMagnitude > 1e-4f ? f.normalized : Vector3.forward, Vector3.up);
+            var p = eyePos + rot * new Vector3(sideOffset, 0f, 0.8f + distance);
+            float floor = eyePos.y - 1.25f;
+            p.y = floor - FootOffset * height;
+            model.gameObject.SetActive(true);
+            model.position = p;
+            model.rotation = rot * Quaternion.Euler(0f, 180f + yaw, 0f) * Quaternion.Euler(0f, 90f, 0f);
+            model.localScale = Vector3.one * height;
+            float k = height / 5.2f, kk = k * k;
+            if (keyLight) { keyLight.range = 16f * k; keyLight.intensity = keyIntensity * kk; }
+            if (rimLight) { rimLight.range = 16f * k; rimLight.intensity = rimIntensity * kk; }
+            if (fillLight) { fillLight.range = 16f * k; fillLight.intensity = fillIntensity * kk; }
+            if (glowRenderers != null)
+            {
+                mpb ??= new MaterialPropertyBlock();
+                foreach (var r in glowRenderers)
+                {
+                    if (!r) continue;
+                    r.GetPropertyBlock(mpb); mpb.SetColor(EmissionId, glowColor); r.SetPropertyBlock(mpb);
+                }
+            }
         }
 
         /// <summary>入场的节奏：0–0.6 s 全黑，0.6–1.4 s 观察窗亮起（一声闷响），1.0–3.2 s 灯光推亮。</summary>

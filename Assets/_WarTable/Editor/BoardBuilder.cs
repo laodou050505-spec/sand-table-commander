@@ -41,7 +41,9 @@ namespace WarTable.EditorTools
             root.transform.localScale = Vector3.one * BoardMap.BoardScale;
             BuildTerrain(root.transform);
             BuildWater(root.transform);
-            BuildFrame(root.transform);
+            FloatingIslandBuilder.BuildIslandBase(root.transform);
+            FloatingIslandBuilder.BuildWaterfalls(root.transform);
+            MobaArenaBuilder.Build(root.transform);
             ScatterBuilder.Build(root.transform);
             BuildPreview();
             EditorSceneManager.MarkSceneDirty(root.scene);
@@ -79,16 +81,17 @@ namespace WarTable.EditorTools
         }
 
         /// <summary>
-        /// 统一的材质规矩（用户：模型不要像蒙了一层雾、反光不要太强）：关边缘光；普通材质高光上限 0.05，
-        /// 金属（铜、金、铁）保留一点但收窄；暗部压深一点（不泛灰）。在每个材质创建 / 更新的最后执行，重建时不会被覆盖回去。
+        /// 欧美风格化微缩手办材质标准：保留明快向上的轮廓边缘光、柔顺清漆光泽与清透冷紫蓝暗面，消灭泥灰死黑。
         /// </summary>
         public static void Look(Material m)
         {
-            bool metal = m.name.Contains("Brass") || m.name.Contains("Gold") || m.name.Contains("Iron");
-            m.SetFloat("_RimStrength", 0f);
-            m.SetFloat("_Gloss", Mathf.Min(m.GetFloat("_Gloss"), metal ? 0.4f : 0.05f));
-            m.SetFloat("_GlossSize", metal ? 56f : 40f);
-            m.SetColor("_ShadowColor", new Color(0.34f, 0.35f, 0.42f));
+            bool metal = m.name.Contains("Brass") || m.name.Contains("Gold") || m.name.Contains("Iron") || m.name.Contains("Rim");
+            m.SetFloat("_RimStrength", metal ? 0.48f : 0.28f);
+            m.SetFloat("_RimPower", metal ? 2.4f : 2.8f);
+            m.SetColor("_RimColor", metal ? new Color(1.0f, 0.90f, 0.56f) : new Color(0.95f, 0.97f, 1.0f));
+            m.SetFloat("_Gloss", Mathf.Max(m.GetFloat("_Gloss"), metal ? 0.45f : 0.16f));
+            m.SetFloat("_GlossSize", metal ? 56f : 32f);
+            m.SetColor("_ShadowColor", new Color(0.36f, 0.40f, 0.58f));
         }
 
         static Mesh SaveMesh(Mesh m, string name)
@@ -114,7 +117,7 @@ namespace WarTable.EditorTools
 
         // ---------------------------------------------------------------- 地形
 
-        const int N = 180;   // 每格约 5.6 mm（起伏都很缓，草地细节靠贴图；240 格时地形一张就 14 万面）
+        const int N = 220;   // 1.4× 扩容地图保持细腻网格密度（约 12 万面）
 
         static void BuildTerrain(Transform root)
         {
@@ -147,20 +150,37 @@ namespace WarTable.EditorTools
             m.RecalculateBounds();
             var mat = Mat("M_Terrain", "WarTable/TerrainSplat", mm =>
             {
-                // 草地用细颗粒草皮（grass_turf / dry_turf）：用户嫌长草丝的静电草贴图“毛茸茸”；没有新图时退回旧图
-                string grass = Tex("grass_turf") ? "grass_turf" : "grass_flock", dryT = Tex("dry_turf") ? "dry_turf" : "dry_grass_flock";
-                foreach (var (prop, tex, tint) in new[] { ("_GrassTex", grass, "_GrassColor"), ("_DryTex", dryT, "_DryColor"), ("_DirtTex", "dirt_path", "_DirtColor"), ("_RockTex", "rock_face", "_RockColor"), ("_SandTex", "river_bed", "_SandColor") })
+                // 优先采用秋日暖金石板奇幻手绘新版贴图；未就绪时无缝回退旧贴图
+                string grass = Tex("Stylized/stylized_autumn_grass") ? "Stylized/stylized_autumn_grass" : (Tex("grass_turf") ? "grass_turf" : "grass_flock");
+                string dryT = Tex("Stylized/stylized_autumn_dry") ? "Stylized/stylized_autumn_dry" : (Tex("dry_turf") ? "dry_turf" : "dry_grass_flock");
+                string dirtT = Tex("Stylized/stylized_flagstone_road") ? "Stylized/stylized_flagstone_road" : "dirt_path";
+                string rockT = Tex("Stylized/stylized_cliff_rock") ? "Stylized/stylized_cliff_rock" : "rock_face";
+                string sandT = Tex("Stylized/stylized_river_bed") ? "Stylized/stylized_river_bed" : "river_bed";
+                foreach (var (prop, tex, tint) in new[] { ("_GrassTex", grass, "_GrassColor"), ("_DryTex", dryT, "_DryColor"), ("_DirtTex", dirtT, "_DirtColor"), ("_RockTex", rockT, "_RockColor"), ("_SandTex", sandT, "_SandColor") })
                 {
                     var t = Tex(tex);
                     mm.SetTexture(prop, t);
-                    // 有照片贴图时颜色只做轻微校色（照片本身已经是对的颜色），没有贴图时用纯色
                     if (t) mm.SetColor(tint, new Color(1f, 1f, 1f));
                 }
-                if (grass == "grass_turf") { mm.SetColor("_GrassColor", new Color(0.66f, 0.74f, 0.56f)); mm.SetColor("_GrassColor2", new Color(0.84f, 0.8f, 0.56f)); }
-                else if (Tex("grass_flock")) { mm.SetColor("_GrassColor", new Color(0.92f, 0.95f, 0.85f)); mm.SetColor("_GrassColor2", new Color(1.08f, 1.0f, 0.72f)); }
-                // 干草皮照片偏沙黄：压一点饱和、偏橄榄
-                mm.SetColor("_DryColor", dryT == "dry_turf" ? new Color(0.9f, 0.9f, 0.72f) : new Color(1f, 0.93f, 0.8f));
-                mm.SetFloat("_Tile", 7f);
+                if (grass.StartsWith("Stylized/"))
+                {
+                    mm.SetColor("_GrassColor", new Color(0.64f, 0.78f, 0.56f));
+                    mm.SetColor("_GrassColor2", new Color(0.84f, 0.80f, 0.58f));
+                    mm.SetColor("_DryColor", new Color(0.88f, 0.74f, 0.50f));
+                    mm.SetColor("_DirtColor", new Color(0.92f, 0.88f, 0.82f));
+                    mm.SetColor("_RockColor", new Color(0.90f, 0.92f, 0.98f));
+                    mm.SetColor("_SandColor", new Color(0.94f, 0.90f, 0.82f));
+                    mm.SetFloat("_Tile", 6.8f);
+                    mm.SetFloat("_RockTile", 8.2f);
+                    mm.SetFloat("_BlendSharp", 4.0f);
+                }
+                else
+                {
+                    if (grass == "grass_turf") { mm.SetColor("_GrassColor", new Color(0.66f, 0.74f, 0.56f)); mm.SetColor("_GrassColor2", new Color(0.84f, 0.8f, 0.56f)); }
+                    else if (Tex("grass_flock")) { mm.SetColor("_GrassColor", new Color(0.92f, 0.95f, 0.85f)); mm.SetColor("_GrassColor2", new Color(1.08f, 1.0f, 0.72f)); }
+                    mm.SetColor("_DryColor", dryT == "dry_turf" ? new Color(0.9f, 0.9f, 0.72f) : new Color(1f, 0.93f, 0.8f));
+                    mm.SetFloat("_Tile", 7f);
+                }
                 mm.SetFloat("_ShadeSoft", 0.9f);
             });
             Obj("Terrain", root, SaveMesh(m, "Terrain"), mat, true);
@@ -262,11 +282,11 @@ namespace WarTable.EditorTools
             var fr = Obj("Frame", root, SaveMesh(m, "Frame"), wood, true);
             fr.GetComponent<MeshRenderer>().sharedMaterials = new[] { wood, carve };
 
-            // 铜包角：外角两块竖板 + 顶面一块角片
+            // 鎏金包角：明快暖亮金烤漆，凸显欧美奇幻桌面品质
             var brass = Mat("M_Brass", "WarTable/MiniLit", mm =>
             {
-                mm.SetColor("_BaseColor", new Color(0.78f, 0.6f, 0.3f));
-                mm.SetFloat("_Gloss", 0.8f); mm.SetFloat("_GlossSize", 64f); mm.SetFloat("_RimStrength", 0.35f);
+                mm.SetColor("_BaseColor", new Color(0.96f, 0.76f, 0.34f));
+                mm.SetFloat("_Gloss", 0.72f); mm.SetFloat("_GlossSize", 64f); mm.SetFloat("_RimStrength", 0.48f);
             });
             var corners = new GameObject("BrassCorners").transform;
             corners.SetParent(root, false);
@@ -282,26 +302,26 @@ namespace WarTable.EditorTools
         }
 
         /// <summary>
-        /// 边框的两个材质。11-16 用户：所有场景、视觉都往深空那种西方科幻奇幻风格靠，不要之前的风格 →
-        /// 原来的胡桃木 + 雕花带换成“铁甲框”：发黑的炮铜装甲板（拼缝 + 铆钉）+ 黄铜压条夹着的菱形钉饰带（Tools/make_iron_frame.py）。
-        /// 材质资源的名字没改（M_FrameWalnut / M_FrameCarving，场景里引用着），内容换了。新贴图缺了就退回旧的木纹 / 雕花。
+        /// 欧美卡通奇幻沙盘展示托盘：深邃曜石蓝灰石座（Diorama Plinth）+ 亮金雕饰带 + 厚实暖金包角，凸显收藏级微缩战场质感。
         /// </summary>
         public static (Material main, Material band) FrameMats()
         {
-            var plate = Tex("iron_plate"); var trim = Tex("rivet_trim", false);
+            var trim = Tex("carved_trim", false);
             var wood = Mat("M_FrameWalnut", "WarTable/MiniLit", mm =>
             {
-                var t = plate ? plate : Tex("walnut_wood");
-                mm.SetTexture("_BaseMap", t);
-                mm.SetColor("_BaseColor", plate ? new Color(1.25f, 1.25f, 1.3f) : t ? new Color(1.12f, 1.14f, 1.2f) : new Color(0.36f, 0.22f, 0.14f));
-                mm.SetFloat("_Gloss", plate ? 0.6f : 0.35f); mm.SetFloat("_GlossSize", plate ? 72f : 48f); mm.SetFloat("_RimStrength", plate ? 0.3f : 0.15f);
+                mm.SetTexture("_BaseMap", Texture2D.whiteTexture);
+                mm.SetColor("_BaseColor", new Color(0.16f, 0.19f, 0.25f));
+                mm.SetColor("_ShadowColor", new Color(0.08f, 0.10f, 0.16f));
+                mm.SetColor("_RimColor", new Color(0.62f, 0.74f, 0.92f));
+                mm.SetFloat("_Gloss", 0.26f); mm.SetFloat("_GlossSize", 48f); mm.SetFloat("_RimStrength", 0.30f);
             });
             var carve = Mat("M_FrameCarving", "WarTable/MiniLit", mm =>
             {
-                var t = trim ? trim : Tex("carved_trim", false);
+                var t = trim ? trim : Tex("rivet_trim", false);
                 mm.SetTexture("_BaseMap", t);
-                mm.SetColor("_BaseColor", trim ? new Color(1.2f, 1.18f, 1.15f) : t ? new Color(1.15f, 1.12f, 1.12f) : new Color(0.32f, 0.2f, 0.13f));
-                mm.SetFloat("_Gloss", trim ? 0.55f : 0.3f); mm.SetFloat("_GlossSize", trim ? 64f : 40f);
+                mm.SetColor("_BaseColor", new Color(1.12f, 0.90f, 0.44f));
+                mm.SetColor("_RimColor", new Color(1.0f, 0.92f, 0.60f));
+                mm.SetFloat("_Gloss", 0.62f); mm.SetFloat("_GlossSize", 58f); mm.SetFloat("_RimStrength", 0.45f);
             });
             return (wood, carve);
         }
@@ -373,31 +393,25 @@ namespace WarTable.EditorTools
         {
             var p = new GameObject(Preview);
             p.tag = "EditorOnly";
-            var desk = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            Object.DestroyImmediate(desk.GetComponent<Collider>());
-            desk.name = "Desk";
-            desk.transform.SetParent(p.transform, false);
-            desk.transform.localPosition = new Vector3(0, TableY * BoardMap.BoardScale - 0.02f, 0.12f);
-            desk.transform.localScale = new Vector3(2.3f, 0.04f, 1.75f);
-            desk.GetComponent<MeshRenderer>().sharedMaterial = Mat("M_PreviewDesk", "WarTable/MiniLit", mm =>
-            {
-                mm.SetColor("_BaseColor", new Color(0.5f, 0.42f, 0.34f)); mm.SetFloat("_Gloss", 0.05f);
-            });
+            // 取消老旧灰平板桌面 Desk，改为立体浮岛环绕晴空渐变天穹 + 28 朵卡通云海 + 5 座卫星小浮岛
+            FloatingIslandBuilder.BuildSkyAndClouds(p.transform);
+
             // 主光是游戏的一部分（不能放在 EditorOnly 的预览节点下，否则打包后头显里没有主光）；
             // 放在场景顶层，不挂沙盘（封面阶段沙盘藏起来时兵符也要有光），TrayRig 摆沙盘时跟着沙盘转
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.25f;
-            sun.color = new Color(1f, 0.96f, 0.9f);
+            sun.intensity = 1.42f;
+            sun.color = new Color(1.0f, 0.91f, 0.72f);
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.8f;
-            sun.shadowBias = 0.02f; sun.shadowNormalBias = 0.2f;
-            // 光从玩家身后左上方照过来：朝向玩家的棋子正面是亮的
-            sun.transform.rotation = Quaternion.LookRotation(new Vector3(-0.45f, -0.78f, -0.55f));
+            sun.shadowStrength = 0.88f;
+            sun.shadowBias = 0.005f;
+            sun.shadowNormalBias = 0.02f;
+            // 约 30° 低角黄金午后侧斜阳光，打出欧美卡通长投影与山脊峭壁明暗冷暖立体感
+            sun.transform.rotation = Quaternion.LookRotation(new Vector3(-0.76f, -0.50f, -0.42f));
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.62f, 0.66f, 0.72f);
-            RenderSettings.ambientEquatorColor = new Color(0.55f, 0.52f, 0.48f);
-            RenderSettings.ambientGroundColor = new Color(0.32f, 0.27f, 0.22f);
+            RenderSettings.ambientSkyColor = new Color(0.54f, 0.76f, 0.98f);
+            RenderSettings.ambientEquatorColor = new Color(0.68f, 0.64f, 0.56f);
+            RenderSettings.ambientGroundColor = new Color(0.32f, 0.34f, 0.44f);
         }
     }
 }

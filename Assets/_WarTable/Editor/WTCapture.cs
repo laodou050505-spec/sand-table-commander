@@ -5,13 +5,14 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using WarTable.Campaign;
 using WarTable.Game;
+using WarTable.Sim;
 
 namespace WarTable.EditorTools
 {
     /// <summary>编辑器截图：临时相机渲染到 PNG。默认机位 = 坐在桌前的玩家（眼睛离桌面约 42 cm、离沙盘中心约 62 cm）。</summary>
     public static class WTCapture
     {
-        public static readonly Vector3 SeatEye = new Vector3(0f, 0.46f, 0.84f);
+        public static readonly Vector3 SeatEye = new Vector3(0f, 0.62f, 1.18f);
 
         public static string Shot(string path, Vector3 pos, Vector3 lookAt, float fov = 50f, int w = 1600, int h = 1000, Color? bg = null)
         {
@@ -23,11 +24,12 @@ namespace WarTable.EditorTools
                 cam.transform.rotation = Quaternion.LookRotation(lookAt - pos);
                 cam.fieldOfView = fov;
                 cam.nearClipPlane = 0.01f;
-                cam.farClipPlane = 20f;
+                cam.farClipPlane = 80f;
                 cam.clearFlags = CameraClearFlags.SolidColor;
-                cam.backgroundColor = bg ?? new Color(0.78f, 0.76f, 0.72f);
+                cam.backgroundColor = bg ?? new Color(0.48f, 0.76f, 0.96f);
                 var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { antiAliasing = 8 };
                 cam.targetTexture = rt;
+                cam.Render(); // 先预热一帧确保新激活物体 Shader 变体与纹理完成 GPU 上传
                 cam.Render();
                 RenderTexture.active = rt;
                 var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
@@ -59,7 +61,7 @@ namespace WarTable.EditorTools
             var board = GameObject.Find(BoardBuilder.Root);
             var preview = GameObject.Find(BoardBuilder.Preview);
 
-            // 1. 封面主界面（重甲英雄 + 背后机甲 + 立体标题 + 拼贴菜单）
+            // 1. 封面主界面（重甲英雄 + 远景压阵机甲 + 立体标题 + 拼贴菜单）
             if (cover)
             {
                 if (board) board.SetActive(false);
@@ -68,29 +70,83 @@ namespace WarTable.EditorTools
                 if (mc) mc.PoseIntro(10f);
                 var cPos = cover.transform.position;
                 var cFwd = cover.transform.forward;
+                var eyePos = cPos + cFwd * 0.88f + Vector3.up * 0.04f;
+                // EditMode 模拟运行时：将背后巨型机甲退移至远景侧后方并点亮专用灯光，绝不遮挡前面菜单
+                var tb = cover.GetComponentInChildren<TitanBackdrop>(true);
+                Vector3? oldTPos = null; Quaternion? oldTRot = null; Vector3? oldTScale = null;
+                if (tb && tb.model)
+                {
+                    oldTPos = tb.model.localPosition; oldTRot = tb.model.localRotation; oldTScale = tb.model.localScale;
+                    tb.PreviewAt(eyePos, -cFwd);
+                }
                 // 封面本地 +Z 朝玩家
                 Shot(Path.Combine(outDir, "01_cover.png"),
-                    cPos + cFwd * 0.88f + Vector3.up * 0.04f,
+                    eyePos,
                     cPos + Vector3.up * 0.02f,
-                    54f, 1600, 1000, new Color(0.08f, 0.09f, 0.12f));
+                    54f, 1600, 1000, new Color(0.10f, 0.13f, 0.19f));
+                if (tb && tb.model && oldTPos.HasValue)
+                {
+                    tb.model.localPosition = oldTPos.Value;
+                    tb.model.localRotation = oldTRot.Value;
+                    tb.model.localScale = oldTScale.Value;
+                }
                 cover.SetActive(false);
             }
 
             if (board)
             {
                 board.SetActive(true);
+                var blook = board.GetComponent<BoardLook>();
+                if (blook) blook.Apply();
                 if (preview) preview.SetActive(true);
                 var eraLook = board.GetComponentInChildren<EraLook>(true);
                 var applyEra = typeof(EraLook).GetMethod("Apply", BindingFlags.Instance | BindingFlags.NonPublic);
 
-                // 2. 中古（剑盾）沙盘全景
+                // 2. 中古（剑盾）欧美卡通主战场全景 & 近景特写
                 Settings.EraOverride = -1;
                 Settings.Era = 0;
                 if (eraLook && applyEra != null) applyEra.Invoke(eraLook, new object[] { 0 });
                 var armPrev = board.transform.Find(ArmyPreview.Root);
-                if (!armPrev) { ArmyPreview.Build(); armPrev = board.transform.Find(ArmyPreview.Root); }
+                if (armPrev) Object.DestroyImmediate(armPrev.gameObject);
+                ArmyPreview.Build();
+                armPrev = board.transform.Find(ArmyPreview.Root);
                 if (armPrev) armPrev.gameObject.SetActive(true);
+                // EditMode 下手动步进一帧粒子模拟，让骑士火盆焰烟、瀑布白沫与秋日落叶直接显现
+                foreach (var ps in board.GetComponentsInChildren<ParticleSystem>(true))
+                {
+                    if (ps.gameObject.activeInHierarchy) ps.Simulate(1.1f, true, true);
+                }
                 Seat(Path.Combine(outDir, "02_board_medieval.png"), 54f);
+
+                // 45° 立体生态浮岛奇观全景：完整展现 1.4× 超大主岛岩壁、青蓝魔晶、双悬空飞瀑与环绕卫星小浮岛
+                var panoPos = new Vector3(1.34f, 0.60f, 1.92f);
+                var panoLook = new Vector3(0f, -0.14f, -0.02f);
+                Shot(Path.Combine(outDir, "02c_island_panorama.png"), panoPos, panoLook, 52f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
+
+                // 中古卡通主战场近景（斜俯视角聚焦西路弩炮箭楼、石砌矮墙、战鼓补给营、Bush_A 灌木与中央战旗高台）
+                var medClosePos = board.transform.TransformPoint(new Vector3(-0.48f, 0.22f, 0.34f));
+                var medCloseLook = board.transform.TransformPoint(new Vector3(-0.22f, 0.04f, -0.02f));
+                Shot(Path.Combine(outDir, "02b_medieval_closeup.png"), medClosePos, medCloseLook, 50f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
+
+                // 2f. MOBA 真实模拟高潮战况全景（防御塔常驻血条 + 鎏金盾徽 + 火焰弩箭 + 兵线团战 + HUD 战略栏）
+                if (armPrev) armPrev.gameObject.SetActive(false);
+                CaptureMobaLiveBattle(board.transform, outDir);
+                CaptureMobaGameplayHud(board.transform, outDir);
+
+                // 2d. 欧美卡通标杆切片超清特写 + 2e. 活体奔跑与剑斧硬撼交锋动态实拍（临时隐藏大军阵列）
+                CaptureHeroSliceShowcase(board.transform, outDir);
+                CaptureLiveCombatAction(board.transform, outDir);
+                if (armPrev) armPrev.gameObject.SetActive(true);
+
+                // 2c. 4A 桌顶高空破界大招实机定格展示（魔法阵 + 天剑光柱 + 冲击波 + 碎晶）
+                var skyTmp = new GameObject("__TempSkyUlt").AddComponent<SkyUltimateSpectacle>();
+                skyTmp.PreviewStaticAt(board.transform, 0.42f, true, new Vector3(-0.04f, 0f, 0.04f));
+                Shot(Path.Combine(outDir, "06_sky_ultimate_4a.png"),
+                    SeatEye + new Vector3(0f, -0.02f, 0.16f),
+                    board.transform.TransformPoint(new Vector3(-0.02f, 0.14f, 0.02f)),
+                    58f, 1600, 1000, new Color(0.12f, 0.16f, 0.24f));
+                skyTmp.HideAndReset();
+                Object.DestroyImmediate(skyTmp.gameObject);
 
                 // 3. 深空（战役主打）沙盘全景 + 4. 深空兵种近景特写
                 Settings.Era = 4;
@@ -100,9 +156,9 @@ namespace WarTable.EditorTools
                 Seat(Path.Combine(outDir, "03_board_space.png"), 54f);
 
                 // 兵种近景：贴近我军前排与骑兵/机甲
-                var closePos = board.transform.TransformPoint(new Vector3(0.18f, 0.14f, 0.42f));
-                var closeLook = board.transform.TransformPoint(new Vector3(-0.02f, 0.04f, 0.16f));
-                Shot(Path.Combine(outDir, "04_troops_closeup.png"), closePos, closeLook, 40f, 1600, 1000, new Color(0.12f, 0.13f, 0.16f));
+                var closePos = board.transform.TransformPoint(new Vector3(0.24f, 0.16f, 0.54f));
+                var closeLook = board.transform.TransformPoint(new Vector3(0.02f, 0.04f, 0.25f));
+                Shot(Path.Combine(outDir, "04_troops_closeup.png"), closePos, closeLook, 42f, 1600, 1000, new Color(0.12f, 0.13f, 0.16f));
                 if (spacePreview) Object.DestroyImmediate(spacePreview);
 
                 // 5. 战役作战地图（西式奇幻纸质军事地图 + 航线 + 编成表）
@@ -128,6 +184,314 @@ namespace WarTable.EditorTools
             Debug.Log("[WTCapture] 风格总览截图完成 → " + outDir);
         }
 
+        static void CaptureHeroSliceShowcase(Transform board, string outDir)
+        {
+            var showcaseRoot = new GameObject("__HeroSliceShowcase");
+            showcaseRoot.transform.SetParent(board, false);
+            try
+            {
+                // 把新版蓝方队长 kd_guard 与新版红方领主 cl_guardian 摆在右侧开阔草坡与石路旁（四分之三正面向玩家相机），视线延长线上正好完整带出山丘上的新版哨塔城堡 Watchtower_Ruin
+                var specs = new[]
+                {
+                    (id: "kd_guard", x: -22.0f, z: 4.8f, yaw: -25f, poseT: 0.22f, scale: 1.32f),
+                    (id: "cl_guardian", x: -26.8f, z: 2.6f, yaw: 30f, poseT: 0.35f, scale: 1.32f),
+                };
+                foreach (var sp in specs)
+                {
+                    var pf = AssetDatabase.LoadAssetAtPath<GameObject>($"{DemoFigures.PrefabDir}/{sp.id}.prefab");
+                    if (!pf) continue;
+                    var (pos, up) = ArmyPreview.Ground(sp.x, sp.z);
+                    var go = (GameObject)PrefabUtility.InstantiatePrefab(pf, showcaseRoot.transform);
+                    DemoFigures.Pose(go, sp.id, sp.poseT);
+                    var ik = go.GetComponentInChildren<FigureHandIK>(true);
+                    if (ik)
+                    {
+                        var rig = go.GetComponent<FigureRig>();
+                        ik.Init(rig ? rig.figure : go.transform);
+                        ik.Apply(0.016f, rig ? rig.figure : go.transform, go.transform.forward, false, null, 0f);
+                    }
+                    go.transform.localPosition = pos;
+                    go.transform.localRotation = Quaternion.FromToRotation(Vector3.up, up) * Quaternion.Euler(0, sp.yaw, 0);
+                    go.transform.localScale = Vector3.one * sp.scale;
+                }
+                ArmyPreview.ReleaseGround();
+
+                // 贴近双英雄特写（略抬机位确保两英雄双脚全露，避开中路补给营，延长视线完整带出箭楼、灌木、圣崖哨塔与燃烧火盆）
+                var camPos = board.TransformPoint(new Vector3(-0.185f, 0.115f, 0.205f));
+                var lookAt = board.TransformPoint(new Vector3(-0.245f, 0.040f, -0.02f));
+                Shot(Path.Combine(outDir, "07_hero_slice_showcase.png"), camPos, lookAt, 44f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(showcaseRoot);
+            }
+        }
+
+        static void CaptureLiveCombatAction(Transform board, string outDir)
+        {
+            var root = new GameObject("__LiveCombatShowcase");
+            root.transform.SetParent(board, false);
+            try
+            {
+                // 在战场中央暖米石板广场展示两组无底座英雄动态：
+                // 左侧双雄全速奔跑冲锋（Tripo_run），右侧双雄持剑斧高位凌空猛劈硬撼（Tripo_slash：左蛮右骑外展武器与面容，盾牌收于外后侧）
+                var actors = new[]
+                {
+                    (id: "kd_guard",    x:  5.8f, z: 26.2f, yaw: -75f, clip: "Tripo_run",   t: 0.24f, scale: 1.38f),
+                    (id: "cl_guardian", x:  0.8f, z: 26.2f, yaw:  95f, clip: "Tripo_run",   t: 0.42f, scale: 1.38f),
+                    (id: "cl_guardian", x: -3.4f, z: 24.4f, yaw: -58f, clip: "Tripo_slash", t: 0.24f, scale: 1.42f),
+                    (id: "kd_guard",    x: -7.2f, z: 24.4f, yaw:  58f, clip: "Tripo_slash", t: 0.24f, scale: 1.42f),
+                };
+
+                Vector3 clashPos = Vector3.zero;
+                int clashCount = 0;
+                foreach (var ac in actors)
+                {
+                    var pf = AssetDatabase.LoadAssetAtPath<GameObject>($"{DemoFigures.PrefabDir}/{ac.id}.prefab");
+                    if (!pf) continue;
+                    var (pos, up) = ArmyPreview.Ground(ac.x, ac.z);
+                    var go = (GameObject)PrefabUtility.InstantiatePrefab(pf, root.transform);
+                    go.transform.localPosition = pos;
+                    go.transform.localRotation = Quaternion.FromToRotation(Vector3.up, up) * Quaternion.Euler(0, ac.yaw, 0);
+                    go.transform.localScale = Vector3.one * ac.scale;
+
+                    var fig = go.transform.Find("Figure");
+                    if (fig) fig.rotation = Quaternion.FromToRotation(fig.up, board.up) * fig.rotation;
+
+                    var rig = go.GetComponent<FigureRig>();
+                    if (rig && rig.rider)
+                    {
+                        var clip = rig.rider.Get(ac.clip) ?? DemoFigures.Clip("troops", ac.id, ac.clip) ?? DemoFigures.Clip("troops", ac.id, "Ready1H");
+                        if (clip) clip.SampleAnimation(rig.rider.gameObject, ac.t * Mathf.Max(0.1f, clip.length));
+                        var ik = rig.rider.GetComponent<FigureHandIK>();
+                        if (ik)
+                        {
+                            ik.Init(fig ? fig : go.transform);
+                            ik.Apply(0.016f, fig ? fig : go.transform, go.transform.forward, false, null, 0f);
+                        }
+                    }
+
+                    if (ac.clip == "Tripo_slash")
+                    {
+                        clashPos += pos;
+                        clashCount++;
+                    }
+                }
+                ArmyPreview.ReleaseGround();
+
+                // 在右侧剑斧交锋点缀柔和透明火星四溅粒子特效（避免硬边几何球体）
+                if (clashCount > 0)
+                {
+                    var spGo = new GameObject("ClashSpark");
+                    spGo.transform.SetParent(root.transform, false);
+                    spGo.transform.localPosition = clashPos / clashCount + new Vector3(0f, 0.018f, 0.004f);
+
+                    var puff = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_WarTable/Art/Generated/SoftPuff.png");
+                    var sparkMat = new Material(Shader.Find("WarTable/SoftParticle"));
+                    if (puff) sparkMat.SetTexture("_MainTex", puff);
+                    sparkMat.SetColor("_BaseColor", Color.white);
+                    sparkMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    sparkMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+
+                    var ps = spGo.AddComponent<ParticleSystem>();
+                    var main = ps.main;
+                    main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+                    main.simulationSpace = ParticleSystemSimulationSpace.Local;
+                    main.startLifetime = new ParticleSystem.MinMaxCurve(0.28f, 0.42f);
+                    main.startSpeed = new ParticleSystem.MinMaxCurve(0.022f, 0.055f);
+                    main.startSize = new ParticleSystem.MinMaxCurve(0.0014f, 0.0038f);
+                    main.startColor = new ParticleSystem.MinMaxGradient(
+                        new Color(1f, 0.94f, 0.55f, 0.95f),
+                        new Color(1f, 0.45f, 0.12f, 0.95f));
+                    main.maxParticles = 32;
+
+                    var sh = ps.shape;
+                    sh.shapeType = ParticleSystemShapeType.Sphere;
+                    sh.radius = 0.002f;
+
+                    var em = ps.emission;
+                    em.rateOverTime = 0f;
+                    em.SetBursts(new[] { new ParticleSystem.Burst(0f, 22) });
+
+                    var col = ps.colorOverLifetime;
+                    col.enabled = true;
+                    var grad = new Gradient();
+                    grad.SetKeys(
+                        new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(1f, 0.55f, 0.15f), 1f) },
+                        new[] { new GradientAlphaKey(0.95f, 0f), new GradientAlphaKey(0f, 1f) });
+                    col.color = grad;
+
+                    var psRenderer = spGo.GetComponent<ParticleSystemRenderer>();
+                    psRenderer.sharedMaterial = sparkMat;
+                    psRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    psRenderer.receiveShadows = false;
+
+                    ps.Simulate(0.14f, true, true);
+                }
+
+                // 相机设在南高地开阔广场正上方近距斜角：无障碍近看 4 名无底座英雄全姿冲锋拼杀，背后映衬石墙垛口、中央战旗高台与氏族要塞主堡
+                var camPos = board.TransformPoint(new Vector3(-0.015f, 0.088f, 0.375f));
+                var lookAt = board.TransformPoint(new Vector3(-0.015f, 0.030f, 0.180f));
+                Shot(Path.Combine(outDir, "08_live_combat_action.png"), camPos, lookAt, 46f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        static void CaptureMobaLiveBattle(Transform board, string outDir)
+        {
+            var view = Object.FindFirstObjectByType<BattleView>(FindObjectsInactive.Include);
+            if (!view)
+            {
+                Debug.LogWarning("[WTCapture] 未找到 BattleView，跳过 09_moba_battle_live.png 拍摄");
+                return;
+            }
+            var oldEra = Settings.Era;
+            try
+            {
+                Settings.Era = 0;
+                var terrain = new BoardTerrain(BoardMap.Half);
+                var plan = Deploy.DefaultPlan(Scenario.DefaultArmies, terrain, 48.0);
+                var (battle, _) = Scenario.SetupBattle(Scenario.DefaultArmies, null, seed: 7, distance: 48.0, plan: plan, terrain: terrain);
+                var ai = new WarTable.Sim.AI(battle);
+                var allGroups = new System.Collections.Generic.List<string>(Groups.All);
+                ai.SetOrder(0, allGroups, Orders.Auto, 0, 0, 0);
+                ai.SetOrder(1, allGroups, Orders.Auto, 0, 0, 0);
+
+                view.Build(battle, board);
+                const float dt = 1f / 30f;
+                int towerShotsSeen = 0;
+
+                // 步进至约 18~28 秒，确保双路箭楼巨弩发射火焰弩箭、战旗高台激烈争夺且有充足同屏交火
+                for (int step = 0; step < 900; step++)
+                {
+                    ai.Update(dt);
+                    battle.Step(dt);
+                    view.Sync(dt, battle.Events);
+
+                    bool shotThisStep = false;
+                    foreach (var ev in battle.Events)
+                        if (ev is TowerShotEvent) { towerShotsSeen++; shotThisStep = true; }
+
+                    if (battle.Time >= 18.0 && (shotThisStep || battle.Time >= 26.0))
+                        break;
+                }
+
+                var camPos = board.TransformPoint(new Vector3(0.10f, 0.46f, 0.56f));
+                var lookAt = board.TransformPoint(new Vector3(-0.04f, 0.02f, -0.04f));
+                if (battle.Moba != null && view.mobaView)
+                {
+                    var eyeGo = new GameObject("__TmpMobaEye");
+                    eyeGo.transform.position = camPos;
+                    view.mobaView.ApplySnapshot(battle.Moba, eyeGo.transform);
+                    Object.DestroyImmediate(eyeGo);
+                }
+
+                foreach (var ps in board.GetComponentsInChildren<ParticleSystem>(true))
+                    if (ps.gameObject.activeInHierarchy) ps.Simulate(0.35f, true, false);
+
+                Shot(Path.Combine(outDir, "09_moba_battle_live.png"), camPos, lookAt, 56f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
+                Debug.Log($"[WTCapture] MOBA 实时策略战况已拍 t={battle.Time:F2}s, 塔炮发射={towerShotsSeen}");
+            }
+            finally
+            {
+                view.Clear();
+                if (view.mobaView) view.mobaView.ResetArena();
+                Settings.Era = oldEra;
+            }
+        }
+
+        static void CaptureMobaGameplayHud(Transform board, string outDir)
+        {
+            var view = Object.FindFirstObjectByType<BattleView>(FindObjectsInactive.Include);
+            var wg = Object.FindFirstObjectByType<WarGame>(FindObjectsInactive.Include);
+            if (!view || !wg) return;
+
+            var oldEra = Settings.Era;
+            var createdHud = false;
+            var hud = wg.hud ? wg.hud : Object.FindFirstObjectByType<BattleHUD>(FindObjectsInactive.Include);
+            if (!hud)
+            {
+                hud = new GameObject("__TmpBattleHUD").AddComponent<BattleHUD>();
+                hud.game = wg;
+                createdHud = true;
+            }
+            var sky = wg.skyUltimate ? wg.skyUltimate : Object.FindFirstObjectByType<SkyUltimateSpectacle>(FindObjectsInactive.Include);
+            bool createdSky = false;
+            if (!sky) { sky = new GameObject("__TmpSky").AddComponent<SkyUltimateSpectacle>(); createdSky = true; }
+
+            var eyeGo = new GameObject("__TmpHudEye");
+            try
+            {
+                Settings.Era = 0;
+                var terrain = new BoardTerrain(BoardMap.Half);
+                var plan = Deploy.DefaultPlan(Scenario.DefaultArmies, terrain, 48.0);
+                var (battle, _) = Scenario.SetupBattle(Scenario.DefaultArmies, null, seed: 7, distance: 48.0, plan: plan, terrain: terrain);
+                var ai = new WarTable.Sim.AI(battle);
+                var cmd = new WarTable.Command.BattleCommand(battle, ai, plan.Blocks, () => battle.Deploying = false);
+                cmd.Exec("fight");
+
+                // 给蓝方配齐高光战况：军功 100 满能天剑就绪、多支部队点指不同 MOBA 目标、拆毁一座塔
+                var redW1 = battle.Moba!.Structures.Find(s => s.Id == "tower_1_w1")!;
+                var mtStruct = cmd.MobaTargetAt(new WarTable.Command.P2(redW1.Cx, redW1.Cz));
+                var mtAltar = cmd.MobaTargetAt(new WarTable.Command.P2(battle.Moba.Altar.Cx, battle.Moba.Altar.Cz));
+                if (mtStruct.HasValue) cmd.ExecMobaOrder(Groups.Inf, mtStruct.Value);
+                if (mtAltar.HasValue) cmd.ExecMobaOrder(Groups.Cav, mtAltar.Value);
+
+                view.Build(battle, board);
+                const float dt = 1f / 30f;
+                for (int i = 0; i < 660; i++)
+                {
+                    ai.Update(dt);
+                    battle.Step(dt);
+                    view.Sync(dt, battle.Events);
+                }
+                battle.Moba.AddMerit(0, 100.0);
+                cmd.Say(Loc.T("say.ultCast"), true);
+
+                var camPos = new Vector3(0f, 0.56f, 1.08f);
+                var lookAt = board.TransformPoint(new Vector3(0f, 0.05f, -0.06f));
+                eyeGo.transform.position = camPos;
+                eyeGo.transform.LookAt(lookAt);
+
+                if (view.mobaView) view.mobaView.ApplySnapshot(battle.Moba, eyeGo.transform);
+                if (wg.field)
+                {
+                    wg.field.board = board;
+                    wg.field.view = view;
+                    wg.field.Tick(cmd, false, null);
+                }
+
+                // 叠加天剑高空魔法阵+光柱实景展示（偏向东翼高地前，与居中战略 HUD 错落映衬不互相遮挡）
+                sky.PreviewStaticAt(board, 0.42f, true, new Vector3(-0.34f, 0.015f, -0.18f));
+
+                hud.game = wg;
+                hud.CaptureOverride = (battle, cmd, (float)battle.Time, false);
+                hud.CaptureRefreshNow(eyeGo.transform);
+
+                foreach (var ps in board.GetComponentsInChildren<ParticleSystem>(true))
+                    if (ps.gameObject.activeInHierarchy) ps.Simulate(0.35f, true, false);
+
+                Shot(Path.Combine(outDir, "10_moba_gameplay_hud.png"), camPos, lookAt, 56f, 1600, 1000, new Color(0.48f, 0.76f, 0.96f));
+                Debug.Log($"[WTCapture] MOBA 战略 HUD + 战术点指 + 天剑高光已拍 t={battle.Time:F2}s");
+            }
+            finally
+            {
+                hud.CaptureOverride = null;
+                if (hud && !createdHud) hud.gameObject.SetActive(false);
+                if (createdHud && hud) Object.DestroyImmediate(hud.gameObject);
+                sky.HideAndReset();
+                if (createdSky && sky) Object.DestroyImmediate(sky.gameObject);
+                if (wg.field) wg.field.HideAll();
+                Object.DestroyImmediate(eyeGo);
+                view.Clear();
+                if (view.mobaView) view.mobaView.ResetArena();
+                Settings.Era = oldEra;
+            }
+        }
+
         static GameObject BuildEraPreview(Transform board, string eraFolder)
         {
             var root = new GameObject("__EraPreview_" + eraFolder);
@@ -142,7 +506,8 @@ namespace WarTable.EditorTools
                 if (!pf) continue;
                 foreach (var s in Troops.LineSlots(b))
                 {
-                    float x = s.x + ((float)rnd.NextDouble() - 0.5f) * 0.25f, z = s.y + ((float)rnd.NextDouble() - 0.5f) * 0.25f;
+                    float x = s.x + ((float)rnd.NextDouble() - 0.5f) * 0.25f;
+                    float z = s.y + ((float)rnd.NextDouble() - 0.5f) * 0.25f;
                     var (pos, up) = ArmyPreview.Ground(x, z);
                     float yaw = (d.team == 0 ? 180f : 0f) + ((float)rnd.NextDouble() - 0.5f) * 10f;
                     var go = (GameObject)PrefabUtility.InstantiatePrefab(pf, root.transform);

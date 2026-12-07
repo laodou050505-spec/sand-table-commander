@@ -48,6 +48,7 @@ namespace WarTable.Game
         {
             public GameObject go;
             public MeshRenderer r;
+            public Material instMat;
             public Transform attachTo;
             public Vector3 worldPos;
             public Quaternion worldRot;
@@ -90,8 +91,16 @@ namespace WarTable.Game
         readonly List<CustomInst> customInsts = new();
 
         Mesh ringMesh, pillarMesh, orbMesh;
+        Material starMat, pillarMagicMat;
+        Texture2D slashTrailTex, starGlowTex, softBandTex, pillarNoiseTex;
+        readonly List<Material> ownedMaterials = new();
         MaterialPropertyBlock mpb;
         bool inited;
+
+        static readonly int OuterColorId = Shader.PropertyToID("_OuterColor");
+        static readonly int CoreColorId = Shader.PropertyToID("_CoreColor");
+        static readonly int EdgeColorId = Shader.PropertyToID("_EdgeColor");
+        static readonly int DissolveId = Shader.PropertyToID("_Dissolve");
 
         void Awake()
         {
@@ -102,6 +111,15 @@ namespace WarTable.Game
         void OnDestroy()
         {
             if (Instance == this) Instance = null;
+            if (slashTrailTex) DestroyImmediate(slashTrailTex);
+            if (starGlowTex) DestroyImmediate(starGlowTex);
+            if (softBandTex) DestroyImmediate(softBandTex);
+            if (pillarNoiseTex) DestroyImmediate(pillarNoiseTex);
+            if (pillarMagicMat) DestroyImmediate(pillarMagicMat);
+            if (starMat) DestroyImmediate(starMat);
+            foreach (var m in ownedMaterials)
+                if (m) DestroyImmediate(m);
+            ownedMaterials.Clear();
         }
 
         void EnsureInit()
@@ -109,26 +127,147 @@ namespace WarTable.Game
             if (inited) return;
             inited = true;
             mpb = new MaterialPropertyBlock();
-            var sh = Shader.Find("WarTable/CoverUnlit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            slashTrailTex = CreateSlashTrailTex();
+            starGlowTex = CreateStarGlowTex();
+            softBandTex = CreateSoftBandTex();
+            var sh = Shader.Find("WarTable/SoftParticle") ?? Shader.Find("WarTable/CoverUnlit") ?? Shader.Find("Universal Render Pipeline/Unlit");
             if (!trailMat)
             {
-                trailMat = new Material(sh) { name = "M_SocketTrail", renderQueue = 3120 };
+                trailMat = new Material(sh) { name = "M_SocketTrail", renderQueue = 3120, enableInstancing = true };
                 trailMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                trailMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One); // 风格化亮光叠加
+                trailMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
                 trailMat.SetFloat("_Cull", 0f);
-                trailMat.SetTexture(BaseMapId, Texture2D.whiteTexture);
+                if (trailMat.HasProperty(BaseMapId)) trailMat.SetTexture(BaseMapId, slashTrailTex);
+                if (trailMat.HasProperty("_MainTex")) trailMat.SetTexture("_MainTex", slashTrailTex);
+                if (trailMat.HasProperty(BaseColorId)) trailMat.SetColor(BaseColorId, Color.white);
             }
             if (!glowMat)
             {
-                glowMat = new Material(sh) { name = "M_SocketGlow", renderQueue = 3125 };
+                glowMat = new Material(sh) { name = "M_SocketGlow", renderQueue = 3125, enableInstancing = true };
                 glowMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
                 glowMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
                 glowMat.SetFloat("_Cull", 0f);
-                glowMat.SetTexture(BaseMapId, Texture2D.whiteTexture);
+                if (glowMat.HasProperty(BaseMapId)) glowMat.SetTexture(BaseMapId, softBandTex);
+                if (glowMat.HasProperty("_MainTex")) glowMat.SetTexture("_MainTex", softBandTex);
+                if (glowMat.HasProperty(BaseColorId)) glowMat.SetColor(BaseColorId, Color.white);
             }
-            ringMesh = BuildRingMesh(28, 0.62f, 1.0f);
-            pillarMesh = BuildPillarMesh(20);
-            orbMesh = BuildOctaOrbMesh();
+            starMat = new Material(sh) { name = "M_SocketStar", renderQueue = 3128, enableInstancing = true };
+            starMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            starMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+            starMat.SetFloat("_Cull", 0f);
+            if (starMat.HasProperty(BaseMapId)) starMat.SetTexture(BaseMapId, starGlowTex);
+            if (starMat.HasProperty("_MainTex")) starMat.SetTexture("_MainTex", starGlowTex);
+            if (starMat.HasProperty(BaseColorId)) starMat.SetColor(BaseColorId, Color.white);
+
+            pillarNoiseTex = CreatePillarNoiseTex(128);
+            var shMagic = Shader.Find("WarTable/MagicVfx") ?? sh;
+            pillarMagicMat = new Material(shMagic) { name = "M_SocketPillarMagic", renderQueue = 3130, enableInstancing = true };
+            if (pillarMagicMat.HasProperty("_MainTex")) pillarMagicMat.SetTexture("_MainTex", softBandTex);
+            if (pillarMagicMat.HasProperty(BaseMapId)) pillarMagicMat.SetTexture(BaseMapId, softBandTex);
+            if (pillarMagicMat.HasProperty("_NoiseTex")) pillarMagicMat.SetTexture("_NoiseTex", pillarNoiseTex);
+            if (pillarMagicMat.HasProperty("_ScrollSpeed")) pillarMagicMat.SetVector("_ScrollSpeed", new Vector4(0.18f, -1.6f, -0.28f, -2.1f));
+            if (pillarMagicMat.HasProperty("_Distort")) pillarMagicMat.SetFloat("_Distort", 0.14f);
+            if (pillarMagicMat.HasProperty("_FresnelPower")) pillarMagicMat.SetFloat("_FresnelPower", 2.4f);
+            if (pillarMagicMat.HasProperty("_VFade")) pillarMagicMat.SetVector("_VFade", new Vector4(0.14f, 0.58f, 0f, 0f));
+            if (pillarMagicMat.HasProperty("_CorePower")) pillarMagicMat.SetFloat("_CorePower", 2.0f);
+            if (pillarMagicMat.HasProperty("_Intensity")) pillarMagicMat.SetFloat("_Intensity", 1.25f);
+            if (pillarMagicMat.HasProperty("_Dissolve")) pillarMagicMat.SetFloat("_Dissolve", 0f);
+            if (pillarMagicMat.HasProperty("_DissolveSoft")) pillarMagicMat.SetFloat("_DissolveSoft", 0.18f);
+            if (pillarMagicMat.HasProperty("_EdgeGlow")) pillarMagicMat.SetFloat("_EdgeGlow", 1.6f);
+            if (pillarMagicMat.HasProperty("_SrcBlend")) pillarMagicMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            if (pillarMagicMat.HasProperty("_DstBlend")) pillarMagicMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+            if (pillarMagicMat.HasProperty("_Cull")) pillarMagicMat.SetFloat("_Cull", 0f);
+
+            ringMesh = BuildRingMesh(28, 0.56f, 1.0f);
+            pillarMesh = BuildPillarMesh(24, 6);
+            orbMesh = BuildCrossStarMesh();
+        }
+
+        static Texture2D CreatePillarNoiseTex(int s)
+        {
+            var tex = new Texture2D(s, s, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear, name = "SocketPillarNoise" };
+            var px = new Color[s * s];
+            for (int y = 0; y < s; y++)
+            {
+                float v = y / (float)s * Mathf.PI * 2f;
+                for (int x = 0; x < s; x++)
+                {
+                    float u = x / (float)s * Mathf.PI * 2f;
+                    float n = 0.5f + 0.25f * Mathf.Sin(u * 2f + Mathf.Cos(v * 2f)) + 0.15f * Mathf.Cos(v * 3f - Mathf.Sin(u * 3f)) + 0.10f * Mathf.Sin(u * 5f + v * 4f);
+                    float c = Mathf.Clamp01(n);
+                    px[y * s + x] = new Color(c, c, c, c);
+                }
+            }
+            tex.SetPixels(px); tex.Apply(false, true);
+            return tex;
+        }
+
+        static Texture2D CreateSoftBandTex()
+        {
+            var tex = new Texture2D(128, 128, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear, name = "SoftBandTex" };
+            for (int y = 0; y < 128; y++)
+            {
+                float v = y / 127f;
+                float edgeBand = Mathf.Pow(Mathf.Sin(v * Mathf.PI), 1.35f) * 0.65f + Mathf.Exp(-Mathf.Pow((v - 0.72f) * 5.6f, 2f)) * 0.65f;
+                for (int x = 0; x < 128; x++)
+                {
+                    float u = x / 127f;
+                    float fineWave = 0.78f + 0.22f * Mathf.Sin(u * Mathf.PI * 10f + v * 6.283f);
+                    float a = Mathf.Clamp01(edgeBand * fineWave);
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            }
+            tex.Apply();
+            return tex;
+        }
+
+        static Texture2D CreateSlashTrailTex()
+        {
+            var tex = new Texture2D(256, 128, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "SlashTrailTex" };
+            for (int y = 0; y < 128; y++)
+            {
+                float v = y / 127f; // 0=柄基部, 1=刀尖
+                // 刃缘白热高光 + 柔和内衬过渡
+                float bladeCore = Mathf.Exp(-Mathf.Pow((v - 0.88f) * 9.2f, 2f));
+                float subEdge = Mathf.Exp(-Mathf.Pow((v - 0.68f) * 14f, 2f)) * 0.42f;
+                float bodyGrad = Mathf.Pow(Mathf.Clamp01(v), 1.35f) * Mathf.Clamp01((1f - v) * 15f);
+                float vy = Mathf.Clamp01(bladeCore * 0.96f + subEdge + bodyGrad * 0.48f);
+                for (int x = 0; x < 256; x++)
+                {
+                    float u = x / 255f; // 0=尾迹末端, 1=刀锋前缘
+                    float windStreaks = 0.75f + 0.25f * Mathf.Sin(v * 26f - u * 12f) * Mathf.Sin(v * 14f + u * 8f);
+                    float ux = Mathf.Pow(u, 1.7f) * Mathf.Clamp01((1f - u) * 18f);
+                    float a = Mathf.Clamp01(ux * vy * windStreaks);
+                    float whiteHot = Mathf.Clamp01(0.84f + bladeCore * 0.22f);
+                    tex.SetPixel(x, y, new Color(whiteHot, whiteHot, 1f, a));
+                }
+            }
+            tex.Apply();
+            return tex;
+        }
+
+        static Texture2D CreateStarGlowTex()
+        {
+            var tex = new Texture2D(256, 256, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "StarGlowTex" };
+            for (int y = 0; y < 256; y++)
+            {
+                float ny = (y - 127.5f) / 127.5f;
+                for (int x = 0; x < 256; x++)
+                {
+                    float nx = (x - 127.5f) / 127.5f;
+                    float r = Mathf.Sqrt(nx * nx + ny * ny);
+                    float core = Mathf.Pow(Mathf.Clamp01(1f - r), 2.3f);
+                    float d1 = (nx + ny) * 0.7071f;
+                    float d2 = (nx - ny) * 0.7071f;
+                    float spikeH = Mathf.Exp(-Mathf.Abs(ny) * 13.5f) * Mathf.Clamp01(1f - Mathf.Abs(nx));
+                    float spikeV = Mathf.Exp(-Mathf.Abs(nx) * 13.5f) * Mathf.Clamp01(1f - Mathf.Abs(ny));
+                    float spikeD = (Mathf.Exp(-Mathf.Abs(d1) * 17f) + Mathf.Exp(-Mathf.Abs(d2) * 17f)) * Mathf.Clamp01(1f - r * 1.15f) * 0.65f;
+                    float a = Mathf.Clamp01(core * 0.90f + (spikeH + spikeV) * 0.72f + spikeD);
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            }
+            tex.Apply();
+            return tex;
         }
 
         // ------------------------------------------------------------ 公共发射接口
@@ -219,15 +358,19 @@ namespace WarTable.Game
             SpawnRing(m.position, m.rotation, team == 0 ? BlueSlash : RedSlash, 0.22f, 0.004f * scale, 0.026f * scale);
         }
 
-        /// <summary>在目标胸口（Socket_Chest）触发风格化受击爆发。</summary>
+        /// <summary>在目标胸口（Socket_Chest）触发风格化受击爆发（面向相机展开十字星芒冲击环）。</summary>
         public void PlayChestHit(FigureRig targetRig, int attackerTeam, float scale = 1f)
         {
             if (!targetRig) return;
             EnsureInit();
             var c = targetRig.GetSocket(SocketId.Chest);
             var col = attackerTeam == 0 ? BlueEdge : RedEdge;
-            SpawnRing(c.position, Quaternion.LookRotation(Vector3.up, Vector3.forward), col, 0.26f, 0.005f * scale, 0.032f * scale);
-            SpawnOrb(c, Color.white, 0.14f, 0.006f * scale, 0.016f * scale);
+            var eyeCam = FlyCam.On && FlyCam.Cam ? FlyCam.Cam : Camera.main;
+            Quaternion ringRot = eyeCam
+                ? Quaternion.FromToRotation(Vector3.up, (eyeCam.transform.position - c.position).normalized)
+                : Quaternion.identity;
+            SpawnRing(c.position, ringRot, col, 0.24f, 0.005f * scale, 0.030f * scale);
+            SpawnOrb(c, Color.white, 0.14f, 0.006f * scale, 0.017f * scale);
         }
 
         /// <summary>
@@ -271,6 +414,7 @@ namespace WarTable.Game
         readonly List<int> deadTrailKeys = new();
         readonly List<Vector3> tVerts = new(64);
         readonly List<Vector2> tUvs = new(64);
+        readonly List<Color32> tCols = new(64);
         readonly List<int> tTris = new(128);
 
         void LateUpdate()
@@ -325,15 +469,26 @@ namespace WarTable.Game
                     continue;
                 }
 
-                tVerts.Clear(); tUvs.Clear(); tTris.Clear();
+                tVerts.Clear(); tUvs.Clear(); tCols.Clear(); tTris.Clear();
                 int n = tr.samples.Count;
+                Color baseCol = tr.color;
+                float fadeMul = Mathf.Clamp01(tr.fade);
                 for (int i = 0; i < n; i++)
                 {
                     float u = i / (float)(n - 1);
+                    float life = Mathf.Clamp01(1f - tr.samples[i].age / sampleLife) * fadeMul;
                     tVerts.Add(tr.samples[i].b);
                     tVerts.Add(tr.samples[i].t);
                     tUvs.Add(new Vector2(u, 0f));
                     tUvs.Add(new Vector2(u, 1f));
+                    byte rBase = (byte)Mathf.RoundToInt(baseCol.r * 255f);
+                    byte gBase = (byte)Mathf.RoundToInt(baseCol.g * 255f);
+                    byte bBase = (byte)Mathf.RoundToInt(baseCol.b * 255f);
+                    byte rTip = (byte)Mathf.RoundToInt(Mathf.Lerp(baseCol.r, 1f, 0.42f) * 255f);
+                    byte gTip = (byte)Mathf.RoundToInt(Mathf.Lerp(baseCol.g, 1f, 0.42f) * 255f);
+                    byte bTip = (byte)Mathf.RoundToInt(Mathf.Lerp(baseCol.b, 1f, 0.42f) * 255f);
+                    tCols.Add(new Color32(rBase, gBase, bBase, (byte)Mathf.RoundToInt(baseCol.a * life * 0.40f * 255f)));
+                    tCols.Add(new Color32(rTip, gTip, bTip, (byte)Mathf.RoundToInt(baseCol.a * life * 255f)));
                     if (i < n - 1)
                     {
                         int k = i * 2;
@@ -344,11 +499,12 @@ namespace WarTable.Game
                 tr.mesh.Clear();
                 tr.mesh.SetVertices(tVerts);
                 tr.mesh.SetUVs(0, tUvs);
+                tr.mesh.SetColors(tCols);
                 tr.mesh.SetTriangles(tTris, 0);
                 tr.mesh.RecalculateBounds();
 
-                var col = tr.color;
-                col.a *= Mathf.Clamp01(tr.fade);
+                var col = baseCol;
+                col.a = fadeMul;
                 tr.r.GetPropertyBlock(mpb);
                 mpb.SetColor(BaseColorId, col);
                 tr.r.SetPropertyBlock(mpb);
@@ -383,9 +539,20 @@ namespace WarTable.Game
                 if (b.isPillar)
                 {
                     float r = Mathf.Lerp(b.s0, b.s1, ease);
-                    float h = (0.28f + 0.14f * ease) * (b.s1 / 0.058f);
+                    float h = (0.135f + 0.035f * ease) * (b.s1 / 0.058f);
                     b.go.transform.localScale = new Vector3(r, h, r);
                     b.go.transform.Rotate(0f, dt * 110f, 0f, Space.Self);
+
+                    float alpha = (1f - u) * (u < 0.16f ? u / 0.16f : 1f);
+                    if (b.instMat)
+                    {
+                        b.instMat.SetColor(OuterColorId, b.color);
+                        b.instMat.SetColor(CoreColorId, Color.Lerp(b.color, Color.white, 0.72f));
+                        b.instMat.SetColor(EdgeColorId, Color.Lerp(b.color, new Color(1f, 0.88f, 0.45f, 1f), 0.5f));
+                        b.instMat.SetFloat(DissolveId, Mathf.Pow(u, 1.25f));
+                        b.instMat.SetColor(BaseColorId, new Color(1f, 1f, 1f, alpha));
+                    }
+                    continue;
                 }
                 else
                 {
@@ -471,16 +638,26 @@ namespace WarTable.Game
             return new MeleeTrailInst { go = go, mesh = mesh, r = r };
         }
 
-        BurstInst CreateBurst(string tag, Mesh mesh, bool pillar)
+        BurstInst CreateBurst(string tag, Mesh mesh, bool pillar, Material overrideMat = null)
         {
             var go = new GameObject("Vfx_" + tag);
             go.transform.SetParent(transform, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = go.AddComponent<MeshRenderer>();
-            r.sharedMaterial = glowMat;
+            Material instMat = null;
+            if (pillar && pillarMagicMat)
+            {
+                instMat = new Material(pillarMagicMat) { name = "M_SocketPillarInst" };
+                ownedMaterials.Add(instMat);
+                r.sharedMaterial = instMat;
+            }
+            else
+            {
+                r.sharedMaterial = overrideMat ? overrideMat : glowMat;
+            }
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             r.receiveShadows = false;
-            return new BurstInst { go = go, r = r, isPillar = pillar };
+            return new BurstInst { go = go, r = r, instMat = instMat, isPillar = pillar };
         }
 
         void ReturnBurst(BurstInst b)
@@ -500,7 +677,7 @@ namespace WarTable.Game
 
         void SpawnOrb(Transform attach, Color col, float dur, float s0, float s1, Vector3? fallbackPos = null)
         {
-            var b = orbPool.Count > 0 ? orbPool.Pop() : CreateBurst("Orb", orbMesh, false);
+            var b = orbPool.Count > 0 ? orbPool.Pop() : CreateBurst("Orb", orbMesh, false, starMat);
             b.attachTo = attach; b.worldPos = attach ? attach.position : (fallbackPos ?? Vector3.zero);
             b.worldRot = Quaternion.identity; b.color = col;
             b.age = 0f; b.dur = dur; b.s0 = s0; b.s1 = s1;
@@ -515,7 +692,7 @@ namespace WarTable.Game
             {
                 var go = new GameObject("Vfx_Proj"); go.transform.SetParent(transform, false);
                 go.AddComponent<MeshFilter>().sharedMesh = orbMesh;
-                var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = glowMat;
+                var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = starMat ? starMat : glowMat;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 p = new ProjInst { go = go, r = r };
             }
@@ -549,13 +726,14 @@ namespace WarTable.Game
         static Mesh BuildRingMesh(int seg, float inner, float outer)
         {
             var m = new Mesh { name = "VfxRing" };
-            var v = new Vector3[(seg + 1) * 2]; var u = new Vector2[(seg + 1) * 2]; var t = new int[seg * 6];
+            var v = new Vector3[(seg + 1) * 2]; var u = new Vector2[(seg + 1) * 2]; var c = new Color[(seg + 1) * 2]; var t = new int[seg * 6];
             for (int i = 0; i <= seg; i++)
             {
                 float a = i * Mathf.PI * 2f / seg, cs = Mathf.Cos(a), sn = Mathf.Sin(a);
                 v[i * 2] = new Vector3(cs * inner, 0f, sn * inner);
                 v[i * 2 + 1] = new Vector3(cs * outer, 0f, sn * outer);
                 u[i * 2] = new Vector2((float)i / seg, 0f); u[i * 2 + 1] = new Vector2((float)i / seg, 1f);
+                c[i * 2] = Color.white; c[i * 2 + 1] = Color.white;
                 if (i < seg)
                 {
                     int k = i * 2, ti = i * 6;
@@ -563,44 +741,73 @@ namespace WarTable.Game
                     t[ti + 3] = k + 1; t[ti + 4] = k + 2; t[ti + 5] = k + 3;
                 }
             }
-            m.vertices = v; m.uv = u; m.triangles = t; m.RecalculateNormals(); m.RecalculateBounds();
+            m.vertices = v; m.uv = u; m.colors = c; m.triangles = t; m.RecalculateNormals(); m.RecalculateBounds();
             return m;
         }
 
-        static Mesh BuildPillarMesh(int seg)
+        /// <summary>底部微敞、中腰收束、顶部自然收尖的多段平滑星尘流光柱网格。</summary>
+        static Mesh BuildPillarMesh(int seg, int rings)
         {
             var m = new Mesh { name = "VfxPillar" };
-            var v = new Vector3[(seg + 1) * 2]; var u = new Vector2[(seg + 1) * 2]; var t = new int[seg * 6];
-            for (int i = 0; i <= seg; i++)
+            int cols = seg + 1;
+            int rows = rings + 1;
+            var v = new Vector3[cols * rows];
+            var u = new Vector2[cols * rows];
+            var c = new Color[cols * rows];
+            var t = new int[seg * rings * 6];
+            for (int r = 0; r <= rings; r++)
             {
-                float a = i * Mathf.PI * 2f / seg, cs = Mathf.Cos(a), sn = Mathf.Sin(a);
-                v[i * 2] = new Vector3(cs, 0f, sn);
-                v[i * 2 + 1] = new Vector3(cs * 0.72f, 1f, sn * 0.72f);
-                u[i * 2] = new Vector2((float)i / seg, 0f); u[i * 2 + 1] = new Vector2((float)i / seg, 1f);
-                if (i < seg)
+                float fy = r / (float)rings;
+                // 底部 r=1.0 -> 中腰 0.62 -> 顶部收尖 0.35
+                float rad = Mathf.Lerp(1.0f, 0.35f, Mathf.Pow(fy, 0.72f)) * (1f - 0.14f * Mathf.Sin(fy * Mathf.PI));
+                for (int i = 0; i <= seg; i++)
                 {
-                    int k = i * 2, ti = i * 6;
-                    t[ti] = k; t[ti + 1] = k + 1; t[ti + 2] = k + 2;
-                    t[ti + 3] = k + 1; t[ti + 4] = k + 3; t[ti + 5] = k + 2;
+                    float a = i * Mathf.PI * 2f / seg;
+                    int idx = r * cols + i;
+                    v[idx] = new Vector3(Mathf.Cos(a) * rad, fy, Mathf.Sin(a) * rad);
+                    u[idx] = new Vector2(i / (float)seg, fy);
+                    c[idx] = Color.white;
                 }
             }
-            m.vertices = v; m.uv = u; m.triangles = t; m.RecalculateNormals(); m.RecalculateBounds();
+            int ti = 0;
+            for (int r = 0; r < rings; r++)
+                for (int i = 0; i < seg; i++)
+                {
+                    int k = r * cols + i;
+                    t[ti++] = k; t[ti++] = k + 1; t[ti++] = k + cols;
+                    t[ti++] = k + 1; t[ti++] = k + cols + 1; t[ti++] = k + cols;
+                }
+            m.vertices = v; m.uv = u; m.colors = c; m.triangles = t;
+            m.RecalculateNormals(); m.RecalculateBounds();
             return m;
         }
 
-        static Mesh BuildOctaOrbMesh()
+        static Mesh BuildCrossStarMesh()
         {
-            var m = new Mesh { name = "VfxOrb" };
+            var m = new Mesh { name = "VfxCrossStar" };
             m.vertices = new[]
             {
-                new Vector3(0, 1, 0), new Vector3(0, -1, 0),
-                new Vector3(1, 0, 0), new Vector3(-1, 0, 0),
-                new Vector3(0, 0, 1), new Vector3(0, 0, -1)
+                // XY 面
+                new Vector3(-1f, -1f, 0f), new Vector3(1f, -1f, 0f), new Vector3(1f, 1f, 0f), new Vector3(-1f, 1f, 0f),
+                // ZY 面
+                new Vector3(0f, -1f, -1f), new Vector3(0f, -1f, 1f), new Vector3(0f, 1f, 1f), new Vector3(0f, 1f, -1f),
+                // XZ 面
+                new Vector3(-1f, 0f, -1f), new Vector3(1f, 0f, -1f), new Vector3(1f, 0f, 1f), new Vector3(-1f, 0f, 1f)
             };
+            m.uv = new[]
+            {
+                new Vector2(0,0), new Vector2(1,0), new Vector2(1,1), new Vector2(0,1),
+                new Vector2(0,0), new Vector2(1,0), new Vector2(1,1), new Vector2(0,1),
+                new Vector2(0,0), new Vector2(1,0), new Vector2(1,1), new Vector2(0,1)
+            };
+            var cols = new Color[12];
+            for (int i = 0; i < 12; i++) cols[i] = Color.white;
+            m.colors = cols;
             m.triangles = new[]
             {
-                0, 4, 2,  0, 2, 5,  0, 5, 3,  0, 3, 4,
-                1, 2, 4,  1, 5, 2,  1, 3, 5,  1, 4, 3
+                0,1,2, 0,2,3,
+                4,5,6, 4,6,7,
+                8,9,10, 8,10,11
             };
             m.RecalculateNormals(); m.RecalculateBounds();
             return m;

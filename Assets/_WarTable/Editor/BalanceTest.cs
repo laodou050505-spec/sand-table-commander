@@ -80,7 +80,7 @@ namespace WarTable.EditorTools
                 int w = 0; double T = 0, al = 0;
                 for (int seed = 1; seed <= n; seed++)
                 {
-                    Terrain terrain = board ? new BoardTerrain(40) : Scenario.MakeTerrain("open", seed, "xs");
+                    Terrain terrain = board ? new BoardTerrain(BoardMap.Half) : Scenario.MakeTerrain("open", seed, "xs");
                     var plan = Deploy.DefaultPlan((Scenario.DefaultArmies.Team0, Scenario.DefaultArmies.Team1), board ? terrain : Scenario.MakeTerrain("open", seed, "xs"), 34);
                     var (battle, _) = Scenario.SetupBattle(Scenario.DefaultArmies, null, seed, 34, double.PositiveInfinity, "open", "xs", plan, board ? terrain : null);
                     battle.Deploying = false;

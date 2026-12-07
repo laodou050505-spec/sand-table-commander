@@ -32,12 +32,16 @@ namespace WarTable.Sim
         double WadeFactor(double x, double z);
         /// <summary>该坐标是否可通行。</summary>
         bool Passable(double x, double z);
-        /// <summary>攻城墙（siege 功能已删除，始终为 null）。</summary>
+        /// <summary>攻城立体可通行性（考虑城墙、城门开合、骑兵禁止登墙与爬梯状态）。</summary>
+        bool Passable(double x, double z, double y, bool mounted, bool climbing);
+        /// <summary>攻城立体高程（含城头走道与登城石阶坡道）。</summary>
+        double HeightAt(double x, double z, double curY, bool mounted);
+        /// <summary>攻城墙。</summary>
         Wall? Wall { get; }
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
-    // Wall — 空壳定义（攻城已删除，保留以兼容检查 terrain.wall 的代码）
+    // Wall — 攻城城墙物理定义
     // ═══════════════════════════════════════════════════════════════════════════
 
     /// <summary>
@@ -48,20 +52,29 @@ namespace WarTable.Sim
     {
         /// <summary>墙体中心线 Z 坐标（世界空间）。</summary>
         public double Z;
-        /// <summary>墙厚（米）。</summary>
+        /// <summary>墙厚（码）。</summary>
         public double Thick;
-        /// <summary>墙顶走道高度（米）。</summary>
+        /// <summary>城墙底座所在的地面基准高度（码）。</summary>
+        public double BaseY = 0;
+        /// <summary>城墙墙身相对底座的高度（码）。</summary>
         public double Height;
-        /// <summary>城门宽度（米）。</summary>
+        /// <summary>城顶走道绝对高度（码）。</summary>
+        public double TopY => BaseY + Height;
+        /// <summary>城门半宽（码）。</summary>
         public double Gate;
         /// <summary>城门当前是否关闭。</summary>
         public bool GateClosed = true;
+        /// <summary>城门当前生命值与最大生命值。</summary>
+        public double GateHp = 500;
+        public double GateMaxHp = 500;
         /// <summary>防守方站在 +Z 侧（Inside = −1）还是 −Z 侧（Inside = 1）。</summary>
         public double Inside;
-        /// <summary>爬梯坡道 X 位置列表。</summary>
+        /// <summary>爬梯/登城坡道 X 位置列表。</summary>
         public double[] Ramps = Array.Empty<double>();
-        /// <summary>爬梯坡道长度（米）。</summary>
+        /// <summary>登城坡道长度（码）。</summary>
         public double RampLen;
+        /// <summary>城外云梯 X 位置列表。</summary>
+        public double[] Ladders = Array.Empty<double>();
         /// <summary>墙体半长（沿 X 轴，双向 ±HalfLength）。</summary>
         public double HalfLength;
     }
@@ -122,8 +135,8 @@ namespace WarTable.Sim
         /// <summary>水池列表。</summary>
         public List<Pond> Ponds { get; } = new();
 
-        /// <summary>攻城墙（siege 已删除，始终为 null）。</summary>
-        public Wall? Wall => null;
+        /// <summary>攻城墙（子类可重写以启用立体攻城战）。</summary>
+        public virtual Wall? Wall => null;
 
         /// <summary>战场半宽（码）。</summary>
         public double Half { get; private set; }
@@ -339,9 +352,85 @@ namespace WarTable.Sim
         }
 
         /// <summary>
-        /// 是否可通行（siege 功能删除后，始终返回 true）。
-        /// 对应 TS passable()，已移除 onLadder / y0 参数。
+        /// 该坐标是否可通行（不带高程上下文时按当前地面高度判断）。
         /// </summary>
-        public bool Passable(double x, double z) => true;
+        public bool Passable(double x, double z)
+            => Passable(x, z, HillHeight(x, z), false, false);
+
+        /// <summary>
+        /// 攻城立体可通行性：阻挡城墙砖体与关闭状态的城门；骑兵禁登城墙与坡道；爬梯或城头状态可通行。
+        /// </summary>
+        public virtual bool Passable(double x, double z, double y, bool mounted, bool climbing)
+        {
+            var w = Wall;
+            if (w == null) return true;
+            double hl = w.HalfLength > 0 ? w.HalfLength : Half;
+            if (Math.Abs(x) > hl) return true;
+
+            double halfThick = w.Thick * 0.5;
+            double dz = z - w.Z;
+
+            if (Math.Abs(x) < w.Gate)
+            {
+                if (!w.GateClosed || y >= w.TopY - 1.5) return true;
+                return Math.Abs(dz) >= halfThick - 0.35;
+            }
+
+            if (Math.Abs(dz) <= halfThick)
+            {
+                if (mounted) return false;
+                if (climbing || y >= w.TopY - 1.5) return true;
+                double inner = dz * w.Inside;
+                return inner >= halfThick - 1.6 && OnAnyRamp(w, x);
+            }
+
+            if (mounted)
+            {
+                double inner = dz * w.Inside;
+                if (inner > halfThick && inner <= halfThick + w.RampLen && OnAnyRamp(w, x))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// 攻城立体高程（含城头走道、城门上方廊道与城内登城斜坡）。
+        /// </summary>
+        public virtual double HeightAt(double x, double z, double curY, bool mounted)
+        {
+            double g = HillHeight(x, z);
+            var w = Wall;
+            if (w == null || mounted) return g;
+
+            double hl = w.HalfLength > 0 ? w.HalfLength : Half;
+            if (Math.Abs(x) > hl) return g;
+
+            double halfThick = w.Thick * 0.5;
+            double dz = z - w.Z;
+            double inner = dz * w.Inside;
+
+            if (Math.Abs(dz) <= halfThick)
+            {
+                if (curY >= w.TopY - 2.2) return w.TopY;
+                if (Math.Abs(x) < w.Gate && !w.GateClosed) return g;
+                if (inner >= halfThick - 1.8 && OnAnyRamp(w, x) && curY >= w.BaseY + w.Height * 0.55)
+                    return w.TopY;
+                return g;
+            }
+
+            if (inner > halfThick && inner <= halfThick + w.RampLen && OnAnyRamp(w, x))
+            {
+                double t = Math.Clamp(1.0 - (inner - halfThick) / w.RampLen, 0.0, 1.0);
+                return g + (w.TopY - g) * t;
+            }
+            return g;
+        }
+
+        private static bool OnAnyRamp(Wall w, double x)
+        {
+            foreach (var rx in w.Ramps)
+                if (Math.Abs(x - rx) <= 1.8) return true;
+            return false;
+        }
     }
 }

@@ -39,6 +39,8 @@ namespace WarTable.Game
         public event System.Action<Action> OnPick;
         /// <summary>打开 / 关上暂停菜单（WarGame 据此暂停战场）。</summary>
         public event System.Action<bool> OnToggle;
+        /// <summary>拦截 Esc 键（返回 true 表示已被其他交互状态消费，不打开暂停菜单）。</summary>
+        public System.Func<bool> OnEscapeOverride;
 
         /// <summary>只在布阵、交战时出现。</summary>
         public bool Available;
@@ -64,15 +66,27 @@ namespace WarTable.Game
             if (button) button.gameObject.SetActive(false);
         }
 
-        Transform Eye => mr && mr.Active ? mr.cam.transform : editorEye;
+        Transform Eye => mr && mr.Active ? mr.cam.transform : (FlyCam.On && FlyCam.Cam ? FlyCam.Cam.transform : editorEye);
 
         public void Close() { if (Open) { Open = false; OnToggle?.Invoke(false); } if (panel) panel.gameObject.SetActive(false); }
 
-        void Toggle()
+        float ComputeBelow(Transform eye)
+        {
+            if (!(mr && mr.Active) && FlyCam.On)
+                return ViewClear.DesktopCenterBelow(eye, follow.distance, 0.01f);
+            return ViewClear.Below(eye, follow.distance, 0.16f, 0.15f, 0.12f, 0.08f);   // 11-17 拼贴版式：上到月轮顶 +0.16，下到碎纸片底 −0.15
+        }
+
+        public void Toggle()
         {
             Open = !Open;
             if (Open) { follow.Reset(); lastHover = -1; foreach (var it in items) it.hover = 0f; }
             if (panel) panel.gameObject.SetActive(Open);
+            if (Open && panel && Eye is { } eye)
+            {
+                follow.below = ComputeBelow(eye);
+                follow.Tick(panel, eye, false, 0f);
+            }
             if (sound) sound.Cue(Open ? "page" : "press");
             OnToggle?.Invoke(Open);
         }
@@ -89,10 +103,11 @@ namespace WarTable.Game
                 return;
             }
             var eye = Eye; if (!eye) return;
-            if (button && !button.gameObject.activeSelf) button.gameObject.SetActive(true);
+            bool xrOn = mr && mr.Active;
+            if (button && button.gameObject.activeSelf != xrOn) button.gameObject.SetActive(xrOn);
 
-            // 暂停键：贴在沙盘木框左前角上（11-05 用户：不要在显眼的地方）
-            if (button && board)
+            // 暂停键：仅在 XR 模式下贴于沙盘木框左前角，桌面端直接按 [Esc] 暂停以免白云中飘孤立灰按钮
+            if (xrOn && button && board)
             {
                 float s = board.lossyScale.x;
                 float hx = (BoardMap.HalfX * BoardMap.Yard + 0.05f), hz = (BoardMap.HalfZ * BoardMap.Yard + 0.05f);
@@ -104,23 +119,30 @@ namespace WarTable.Game
 
             Ray? gaze = null; bool pinch = false;
             if (mr && mr.Active) { gaze = mr.Gaze; pinch = mr.Left.pinch || mr.Right.pinch; }
-            else if (Camera.main && Mouse.current != null) { gaze = FlyCam.View(Camera.main).ScreenPointToRay(Mouse.current.position.ReadValue()); pinch = Mouse.current.leftButton.isPressed; }
+            else if (Mouse.current != null && FlyCam.View(Camera.main) is { } mCam)
+            {
+                gaze = mCam.ScreenPointToRay(Mouse.current.position.ReadValue());
+                pinch = Mouse.current.leftButton.isPressed;
+            }
 
             // 11-16 用户：不要限定成眼睛必须盯着 → 手指着也行（头到指尖的连线），逐条试，第一条碰到的算数
             rays.Clear(); if (mr && mr.Active) mr.Pointers(rays); else if (gaze.HasValue) rays.Add(gaze.Value);
             btnHover = false;
             if (button) foreach (var ray in rays) if (HitSphere(ray, button.position, btnSize * 0.75f)) { btnHover = true; break; }
             int hover = -1;
-            if (Open && gaze.HasValue && press < 0f)
+            if (Open)
             {
-                // 11-09：菜单不和沙盘叠在一起——下沿抬到沙盘轮廓之上（最高到眼睛上方 8 cm，手还点得到）
-                follow.below = ViewClear.Below(eye, follow.distance, 0.16f, 0.15f, 0.12f, 0.08f);   // 11-17 拼贴版式：上到月轮顶 +0.16，下到碎纸片底 −0.15
-                follow.Tick(panel, eye, false, dt);
-                foreach (var ray in rays)
+                // 桌面俯视相机沿视轴居中，XR 端保持 ViewClear 上方避让沙盘
+                follow.below = ComputeBelow(eye);
+                follow.Tick(panel, eye, press >= 0f || lastHover >= 0, dt);
+                if (gaze.HasValue && press < 0f)
                 {
-                    float best = float.MaxValue;
-                    for (int i = 0; i < items.Length; i++) if (Hit(items[i], ray, out float d) && d < best) { best = d; hover = i; }
-                    if (hover >= 0) break;
+                    foreach (var ray in rays)
+                    {
+                        float best = float.MaxValue;
+                        for (int i = 0; i < items.Length; i++) if (Hit(items[i], ray, out float d) && d < best) { best = d; hover = i; }
+                        if (hover >= 0) break;
+                    }
                 }
             }
             if (Open && press < 0f)
@@ -148,7 +170,10 @@ namespace WarTable.Game
             else if (tap && hover >= 0) { pressed = hover; press = 0f; if (sound) sound.Cue("press"); }
             if (btnTouch || touch >= 0) owned = true;
             btnTouchWas = btnTouch; lastTouch = touch;
-            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) Toggle();
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                if (OnEscapeOverride == null || !OnEscapeOverride()) Toggle();
+            }
 
             // 按下：往里压 0.1 s 生效，再弹回
             float down = 0f;
@@ -193,7 +218,7 @@ namespace WarTable.Game
         {
             d = 0f; var t = it.root;
             if (!t || !t.gameObject.activeInHierarchy) return false;
-            Vector3 o = t.InverseTransformPoint(r.origin), v = t.InverseTransformDirection(r.direction);
+            Vector3 o = t.InverseTransformPoint(r.origin), v = t.InverseTransformVector(r.direction);
             if (Mathf.Abs(v.z) < 1e-5f) return false;
             float k = -o.z / v.z;
             if (k <= 0f) return false;

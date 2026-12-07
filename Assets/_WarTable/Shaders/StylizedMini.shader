@@ -27,6 +27,10 @@ Shader "WarTable/StylizedMini"
         _Cutoff ("透明裁切", Range(0, 1)) = 0
         [HDR] _EmissionColor ("自发光", Color) = (0, 0, 0, 1)
         _EmissionMap ("自发光遮罩", 2D) = "white" {}
+        _WorldTint ("世界色调（状态染色：潜行/破甲/定身）", Color) = (1, 1, 1, 1)
+        _MetalBoost ("金属甲片高光增强", Range(0, 1.5)) = 0.65
+        _MicroRelief ("微浮雕凹凸增强", Range(0, 1)) = 0.35
+        _OutlineHint ("暗边描线压实", Range(0, 0.5)) = 0.14
         _Flash ("受击闪白", Range(0, 1)) = 0
         _Alpha ("透明度", Range(0, 1)) = 1
         [Enum(UnityEngine.Rendering.CullMode)] _Cull ("剔除", Float) = 2
@@ -46,10 +50,11 @@ Shader "WarTable/StylizedMini"
 
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
-            half4 _BaseColor, _ShadowColor, _WarmLightTint, _DryBrushColor, _RimColor, _EmissionColor;
+            half4 _BaseColor, _ShadowColor, _WarmLightTint, _DryBrushColor, _RimColor, _EmissionColor, _WorldTint;
             half _UseVertexColor, _RampThreshold, _RampSmooth, _Gloss, _GlossSize;
             half _DryBrushStrength, _GradLow, _GradHigh, _ModelHeight, _RimPower, _RimStrength, _Ambient;
-            half _Cutoff, _Flash, _Alpha;
+            half _MetalBoost, _MicroRelief, _OutlineHint;
+            half _Cutoff, _Flash, _Alpha, _Cull;
         CBUFFER_END
         ENDHLSL
 
@@ -62,11 +67,12 @@ Shader "WarTable/StylizedMini"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma shader_feature_local _ALPHATEST_ON
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
-            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
+            #include "WarTableFogOfWar.hlsl"
 
             struct Attributes
             {
@@ -114,48 +120,90 @@ Shader "WarTable/StylizedMini"
             half4 frag(Varyings i, half facing : VFACE) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
-                half4 tex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv) * _BaseColor * i.color;
+                half4 rawTex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv);
+                half4 tex = rawTex * _BaseColor * i.color;
                 half tc = _ToyContrast > 0 ? _ToyContrast : 1.05;
                 tex.rgb = saturate((tex.rgb - 0.45) * tc + 0.45);
+                #if defined(_ALPHATEST_ON)
                 if (_Cutoff > 0) clip(tex.a - _Cutoff);
+                #endif
 
-                float3 n = normalize(i.normalWS) * (facing > 0 ? 1.0 : -1.0);
+                float3 nGeo = normalize(i.normalWS) * (facing > 0 ? 1.0 : -1.0);
                 float3 v = normalize(GetWorldSpaceViewDir(i.positionWS));
+
+                // 0. 屏幕空间微浮雕法线扰动（仅利用漫反射明度导数与位置导数，零额外贴图内存立体浮现甲片铆钉与衣褶）
+                half texLuma = dot(rawTex.rgb, half3(0.299h, 0.587h, 0.114h));
+                float3 dPdx = ddx(i.positionWS);
+                float3 dPdy = ddy(i.positionWS);
+                float dLdx = ddx(texLuma);
+                float dLdy = ddy(texLuma);
+                float3 r1 = cross(dPdy, nGeo);
+                float3 r2 = cross(nGeo, dPdx);
+                float det = dot(dPdx, r1);
+                float3 surfGrad = sign(det) * (dLdx * r1 + dLdy * r2);
+                float gradScale = 1.0 / (max(abs(det), 1e-6) * 0.25 + 1.0);
+                float3 n = normalize(nGeo - clamp(surfGrad * gradScale, -0.45, 0.45) * _MicroRelief);
+
+                // 智能区分支柱金属（银钢、金饰、青铜）与手涂布料/皮肤
+                half maxC = max(tex.r, max(tex.g, tex.b));
+                half minC = min(tex.r, min(tex.g, tex.b));
+                half chroma = maxC - minC;
+                half silverMask = (1.0 - smoothstep(0.06h, 0.20h, chroma)) * smoothstep(0.24h, 0.52h, texLuma);
+                half goldMask = smoothstep(0.18h, 0.45h, chroma) * smoothstep(0.42h, 0.68h, tex.r) * smoothstep(0.28h, 0.55h, tex.g) * (1.0 - smoothstep(0.26h, 0.42h, tex.b));
+                half metalMask = saturate(max(silverMask, goldMask) * _MetalBoost);
+
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
 
-                // 1. 风格化手涂 Ramp 阴影（暖阳亮面 + 柔和冷紫蓝暗面，杜绝脏黑）
+                // 1. 风格化手涂 Ramp 阴影（暖阳亮面 + 柔和冷紫蓝暗面，金属区域暗面对比略深以凸显质感）
                 half ndl = dot(n, main.direction) * 0.5 + 0.5;
                 half ramp = smoothstep(_RampThreshold - _RampSmooth * 0.5, _RampThreshold + _RampSmooth * 0.5, ndl);
                 ramp *= lerp(0.32, 1.0, main.shadowAttenuation);
-                half3 lightTone = lerp(_ShadowColor.rgb, _WarmLightTint.rgb, ramp);
+                half3 metalShadow = _ShadowColor.rgb * half3(0.76, 0.80, 0.92);
+                half3 shTint = lerp(_ShadowColor.rgb, metalShadow, metalMask * 0.7);
+                half3 lightTone = lerp(shTint, _WarmLightTint.rgb, ramp);
                 half3 col = tex.rgb * lightTone * main.color;
 
                 // 2. 自上而下手办明暗渐变（头肩更亮、脚底沉稳）
                 half gradK = saturate(i.localY / max(0.05, _ModelHeight));
                 col *= lerp(_GradLow, _GradHigh, gradK);
 
-                // 3. 柔和清漆高光 + 朝上棱角干扫（Dry-Brush 桌游手办涂装感）
+                // 3. 金属与清漆双层高光 + 晴空伪环境反射 + 朝上棱角干扫
                 float3 h = normalize(main.direction + v);
-                half spec = pow(saturate(dot(n, h)), _GlossSize) * _Gloss * (0.45 + 0.55 * ramp);
+                half ndh = saturate(dot(n, h));
+                half baseSpec = _Gloss > 0.001h ? pow(ndh, _GlossSize) * _Gloss : 0;
+                half metalSpec = pow(ndh, max(16.0h, _GlossSize * 1.45h)) * (0.28h + 0.42h * metalMask) * metalMask;
+                half3 specTint = lerp(main.color, lerp(main.color, tex.rgb * 1.35h, 0.55h), metalMask);
+                half specVal = (baseSpec + metalSpec) * (0.45h + 0.55h * ramp);
+
+                // 晴空天光向上伪环境反射（金属甲片朝向天空自动泛起亮银/暖金天光光泽）
+                float3 rVec = reflect(-v, n);
+                half skyRef = smoothstep(-0.15h, 0.85h, rVec.y) * metalMask;
+                half3 skyEnvCol = lerp(half3(0.72, 0.84, 0.98), half3(1.0, 0.88, 0.62), goldMask);
+                col += specTint * specVal + skyEnvCol * skyRef * tex.rgb * 0.42h;
+
                 half upBrush = pow(saturate(n.y), 2.5) * _DryBrushStrength * (0.5 + 0.5 * ramp);
-                col += main.color * spec + _DryBrushColor.rgb * upBrush * tex.rgb;
+                col += _DryBrushColor.rgb * upBrush * tex.rgb;
 
                 // 4. 环境球补光
                 half4 g = _ToyGrade.w > 0 ? _ToyGrade : half4(1, 1, 1, 1);
                 col += tex.rgb * SampleSH(n) * _Ambient * g.y;
 
-                // 5. 清晰轮廓边缘光（在桌面和 MR 透视里让棋子剪影锐利跳脱）
-                half fres = 1.0 - saturate(dot(n, v));
+                // 5. 极微掠射角暗边描线压实 + 清晰轮廓边缘光（兼顾雕像感与立体分离度）
+                half fres = 1.0 - saturate(dot(nGeo, v));
+                col *= 1.0 - smoothstep(0.68h, 0.96h, fres) * _OutlineHint * (1.0 - metalMask * 0.5h);
                 half rimMask = pow(fres, _RimPower) * (0.45 + 0.55 * saturate(n.y * 0.5 + 0.5));
-                col += _RimColor.rgb * rimMask * _RimStrength * g.x;
+                col += _RimColor.rgb * rimMask * (_RimStrength + 0.14h * metalMask) * g.x;
 
                 // 全局饱和度/亮度微调
                 half luma = dot(col, half3(0.3, 0.59, 0.11));
                 col = max(0, lerp(luma.xxx, col, g.z)) * g.w;
 
-                // 6. 自发光与受击闪白
-                col += SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, i.uv).rgb * _EmissionColor.rgb;
-                col = lerp(col, half3(1.0, 0.96, 0.88), _Flash);
+                // 6. 状态世界染色 + 自发光 + 受击闪白
+                col *= _WorldTint.rgb;
+                if (max(_EmissionColor.r, max(_EmissionColor.g, _EmissionColor.b)) > 0.001h)
+                    col += SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, i.uv).rgb * _EmissionColor.rgb;
+                col = lerp(col, half3(1.0, 0.95, 0.82), _Flash);
+                col = ApplyWarTableFogOfWar(col, i.positionWS, 0.0h);
                 col = MixFog(col, i.fog);
                 return half4(col, tex.a * _Alpha);
             }

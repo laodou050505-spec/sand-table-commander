@@ -29,19 +29,78 @@ namespace WarTable.EditorTools
             if (props)
                 foreach (Transform t in props)
                 {
-                    if (!t.name.StartsWith("Campfire")) continue;
-                    var b = Bounds(t);
-                    var p = board.InverseTransformPoint(new Vector3(b.center.x, b.min.y + b.size.y * 0.35f, b.center.z));
-                    Smoke(root, p, smokeMat);
-                    Flame(root, p, fireMat);
-                    fires++;
+                    if (t.name.StartsWith("Campfire"))
+                    {
+                        var b = Bounds(t);
+                        var p = board.InverseTransformPoint(new Vector3(b.center.x, b.min.y + b.size.y * 0.35f, b.center.z));
+                        Smoke(root, p, smokeMat);
+                        Flame(root, p, fireMat);
+                        fires++;
+                    }
+                    else if (t.name.StartsWith("KnightStatue_Brazier"))
+                    {
+                        var b = Bounds(t);
+                        // 雕像火盆凸出基座正前方，用高亮度大号火苗粒子渲染在火盆中心之上
+                        Vector3 worldBrazier = b.center + t.forward * (Mathf.Min(b.extents.x, b.extents.z) * 0.56f);
+                        worldBrazier.y = b.min.y + b.size.y * 0.28f;
+                        var p = board.InverseTransformPoint(worldBrazier);
+                        Smoke(root, p, smokeMat, 0.85f);
+                        Flame(root, p, fireMat, 1.75f);
+                        fires++;
+                    }
+                    else if (t.name.StartsWith("Kingdom_Gatehouse") || t.name.StartsWith("Clan_Stronghold"))
+                    {
+                        var b = Bounds(t);
+                        // 城门与要塞门前两侧火盆燃起明亮暖火
+                        float span = Mathf.Max(b.extents.x, b.extents.z) * 0.44f;
+                        float fwd = Mathf.Min(b.extents.x, b.extents.z) * 0.52f;
+                        float y = b.min.y + b.size.y * 0.22f;
+                        foreach (float s in new[] { -1f, 1f })
+                        {
+                            Vector3 wb = new Vector3(b.center.x, y, b.center.z) + t.forward * fwd + t.right * (s * span);
+                            var p = board.InverseTransformPoint(wb);
+                            Smoke(root, p, smokeMat, 0.72f);
+                            Flame(root, p, fireMat, 1.45f);
+                            fires++;
+                        }
+                    }
                 }
 
-            // 鸟群：对岸树林上空、村庄上空、战场高空各一群（码 → 本地米）
+            // 点亮 MOBA 水晶高台或城防两侧石雕烽火盆
+            var moba = board.Find(MobaArenaBuilder.Root);
+            if (moba)
+            {
+                foreach (var t in moba.GetComponentsInChildren<Transform>(true))
+                {
+                    if (!t.name.StartsWith("MobaBrazier")) continue;
+                    var p = board.InverseTransformPoint(t.TransformPoint(new Vector3(0f, 1.40f * BoardMap.Yard, 0f)));
+                    Smoke(root, p, smokeMat, 0.75f);
+                    Flame(root, p, fireMat, 1.45f);
+                    fires++;
+                }
+            }
+            var siege = board.Find(SiegeWallBuilder.Root);
+            if (siege)
+            {
+                foreach (Transform child in siege)
+                {
+                    if (!child.name.StartsWith("GateBrazier")) continue;
+                    var p = board.InverseTransformPoint(child.TransformPoint(new Vector3(0f, 1.40f * BoardMap.Yard, 0f)));
+                    Smoke(root, p, smokeMat, 0.78f);
+                    Flame(root, p, fireMat, 1.55f);
+                    fires++;
+                }
+            }
+
+            // 飘落金橙秋叶粒子（柔和缓缓掠过秋日沙盘）
+            AutumnLeaves(root, smokeMat);
+
+            // 鸟群：对岸树林上空、村庄上空、战场高空、前崖瀑布云海上空各一群（码 → 本地米）
             Flock(root, new Vector3(53, 0, -22), 6, 0.10f, 0.20f, 5);
             Flock(root, new Vector3(-50, 0, 8), 4, 0.08f, 0.17f, 9);
             Flock(root, new Vector3(4, 0, -6), 5, 0.26f, 0.34f, 13);
-            Debug.Log($"[Ambient] 篝火 {fires}，鸟群 3");
+            Flock(root, new Vector3(44, 0, 46), 4, 0.11f, 0.18f, 17);
+            Debug.Log($"[Ambient] 篝火 {fires}，鸟群 4");
         }
 
         /// <summary>
@@ -109,13 +168,13 @@ namespace WarTable.EditorTools
             return ps;
         }
 
-        static void Smoke(Transform root, Vector3 p, Material mat)
+        static void Smoke(Transform root, Vector3 p, Material mat, float sizeMul = 1f)
         {
             var ps = NewPS(root, "Smoke", p, mat);
             var main = ps.main;
             main.startLifetime = new ParticleSystem.MinMaxCurve(5f, 7f);
             main.startSpeed = new ParticleSystem.MinMaxCurve(0.005f, 0.008f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.003f, 0.005f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.003f * sizeMul, 0.005f * sizeMul);
             main.startRotation = new ParticleSystem.MinMaxCurve(0, Mathf.PI * 2);
             main.startColor = new Color(0.62f, 0.6f, 0.58f, 0.38f);
             main.maxParticles = 40;
@@ -132,22 +191,59 @@ namespace WarTable.EditorTools
             var rot = ps.rotationOverLifetime; rot.enabled = true; rot.z = new ParticleSystem.MinMaxCurve(-0.4f, 0.4f);
         }
 
-        static void Flame(Transform root, Vector3 p, Material mat)
+        static void Flame(Transform root, Vector3 p, Material mat, float sizeMul = 1f)
         {
             var ps = NewPS(root, "Flame", p, mat);
             var main = ps.main;
             main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.6f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(0.004f, 0.007f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.0018f, 0.0028f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.004f * sizeMul, 0.007f * sizeMul);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.0018f * sizeMul, 0.0028f * sizeMul);
             main.startColor = new Color(1f, 0.62f, 0.2f, 0.9f);
-            main.maxParticles = 20;
-            var em = ps.emission; em.rateOverTime = 22f;
+            main.maxParticles = 24;
+            var em = ps.emission; em.rateOverTime = 24f;
             var sz = ps.sizeOverLifetime; sz.enabled = true; sz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0, 1, 1, 0.2f));
             var col = ps.colorOverLifetime; col.enabled = true;
             var g = new Gradient();
-            g.SetKeys(new[] { new GradientColorKey(new Color(1f, 0.85f, 0.4f), 0), new GradientColorKey(new Color(0.9f, 0.25f, 0.08f), 1) },
-                      new[] { new GradientAlphaKey(0.9f, 0), new GradientAlphaKey(0, 1) });
+            g.SetKeys(new[] { new GradientColorKey(new Color(1f, 0.88f, 0.42f), 0), new GradientColorKey(new Color(0.95f, 0.28f, 0.08f), 1) },
+                      new[] { new GradientAlphaKey(0.92f, 0), new GradientAlphaKey(0, 1) });
             col.color = g;
+        }
+
+        /// <summary>秋日飘落红金枫叶粒子，增添立体微缩童话空气感。</summary>
+        static void AutumnLeaves(Transform root, Material mat)
+        {
+            var go = new GameObject("AutumnLeaves");
+            go.transform.SetParent(root, false);
+            go.transform.localPosition = new Vector3(0f, 0.14f, 0f);
+            go.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            var ps = go.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+            main.playOnAwake = true;
+            main.prewarm = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(5f, 8f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.006f, 0.012f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.0030f, 0.0048f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.maxParticles = 28;
+            main.startColor = new ParticleSystem.MinMaxGradient(new Color(0.98f, 0.62f, 0.16f, 0.92f), new Color(0.88f, 0.26f, 0.12f, 0.92f));
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(0.95f, 0.80f, 0.04f);
+            var em = ps.emission; em.rateOverTime = 3.5f;
+            var vel = ps.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.Local;
+            vel.x = new ParticleSystem.MinMaxCurve(-0.008f, 0.012f);
+            vel.y = new ParticleSystem.MinMaxCurve(-0.004f, 0.004f);
+            vel.z = new ParticleSystem.MinMaxCurve(0f, 0f);
+            var rot = ps.rotationOverLifetime; rot.enabled = true; rot.z = new ParticleSystem.MinMaxCurve(-2f, 2f);
+            var col = ps.colorOverLifetime; col.enabled = true;
+            var g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                      new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.95f, 0.15f), new GradientAlphaKey(0.9f, 0.75f), new GradientAlphaKey(0f, 1f) });
+            col.color = g;
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
         }
 
         /// <summary>64×64 柔和圆点（中心不透明、边缘渐隐），烟和火苗共用。</summary>

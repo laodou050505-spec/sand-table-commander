@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 using WarTable.XR;
 using WarTable;
 
@@ -89,9 +90,150 @@ namespace WarTable.Game
             foreach (var it in items) if (it.root) { it.rest = it.root.localPosition; it.restScale = it.root.localScale; }
         }
 
+        Transform mobaSummaryGo;
+        Text mobaSummaryText;
+        string mobaSummaryStr = "";
+
+        /// <summary>设置 MOBA 模式专属战绩总结（在下沿展示守塔/破塔/断巨神/耗时）。</summary>
+        public void SetMobaSummary(int keptTowers, int totalTowers, int brokenTowers, int foeTowers, int bossInterrupts, float fightSec)
+        {
+            bool zh = Loc.Current == Loc.Lang.Zh;
+            int sec = Mathf.Max(0, Mathf.RoundToInt(fightSec));
+            mobaSummaryStr = zh
+                ? $"守塔 {keptTowers}/{totalTowers}  ·  破塔 {brokenTowers}/{foeTowers}  ·  断巨神 {bossInterrupts} 次  ·  耗时 {sec / 60:00}:{sec % 60:00}"
+                : $"Kept {keptTowers}/{totalTowers}  ·  Broken {brokenTowers}/{foeTowers}  ·  Boss Stun {bossInterrupts}  ·  {sec / 60:00}:{sec % 60:00}";
+            EnsureMobaSummaryUI();
+            if (mobaSummaryGo) mobaSummaryGo.gameObject.SetActive(true);
+            if (mobaSummaryText) mobaSummaryText.text = mobaSummaryStr;
+        }
+
+        void EnsureMobaSummaryUI()
+        {
+            if (mobaSummaryGo) return;
+            var go = new GameObject("MobaSummaryBar");
+            go.transform.SetParent(transform, false);
+            var canvas = go.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.sortingOrder = 65;
+            var rt = go.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(860f, 114f);
+            rt.localPosition = new Vector3(0f, -0.222f, 0.012f);
+            rt.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            rt.localScale = Vector3.one * 0.00043f;
+
+            var uiMat = BattleHUD.CreateUIMaterial(false);
+            var uiFont = BattleHUD.LoadUIFont();
+
+            var borderGo = new GameObject("Border");
+            var brt = borderGo.AddComponent<RectTransform>();
+            brt.SetParent(rt, false);
+            brt.sizeDelta = new Vector2(860f, 114f);
+            var bImg = borderGo.AddComponent<Image>();
+            bImg.color = new Color(0.89f, 0.74f, 0.44f, 0.96f);
+            bImg.material = uiMat;
+            bImg.raycastTarget = false;
+
+            var bgGo = new GameObject("Bg");
+            var bgrt = bgGo.AddComponent<RectTransform>();
+            bgrt.SetParent(rt, false);
+            bgrt.sizeDelta = new Vector2(852f, 106f);
+            var bgImg = bgGo.AddComponent<Image>();
+            bgImg.color = new Color(0.06f, 0.088f, 0.155f, 0.95f);
+            bgImg.material = uiMat;
+            bgImg.raycastTarget = false;
+
+            var txtGo = new GameObject("Text");
+            var trt = txtGo.AddComponent<RectTransform>();
+            trt.SetParent(rt, false);
+            trt.sizeDelta = new Vector2(824f, 96f);
+            var txt = txtGo.AddComponent<Text>();
+            txt.font = uiFont;
+            txt.fontSize = 21;
+            txt.lineSpacing = 1.15f;
+            txt.supportRichText = true;
+            txt.color = new Color(0.97f, 0.94f, 0.86f, 1f);
+            txt.alignment = TextAnchor.MiddleCenter;
+            txt.material = uiMat;
+            txt.raycastTarget = false;
+            txt.resizeTextForBestFit = true;
+            txt.resizeTextMinSize = 14;
+            txt.resizeTextMaxSize = 22;
+
+            mobaSummaryGo = go.transform;
+            mobaSummaryText = txt;
+        }
+
+        /// <summary>基于 MobaState 双边账本生成 3 行轻 RTS 排位战后复盘卡（评级 + 经济/科技/占点/战魂币明细 + 一句话复盘建议）。</summary>
+        public void SetMobaReport(WarTable.Sim.MobaState moba, bool won, float fightSec, int soulCoinsEarned = 0)
+        {
+            if (moba == null) return;
+            int keptTowers = moba.AliveTowers(0);
+            int brokenTowers = moba.DestroyedTowers(1);
+            int bossInterrupts = moba.TeamStats != null && moba.TeamStats.Length > 0 ? moba.TeamStats[0].ColossusInterrupts : 0;
+            var s0 = moba.TeamStats != null && moba.TeamStats.Length > 0 ? moba.TeamStats[0] : null;
+            var s1 = moba.TeamStats != null && moba.TeamStats.Length > 1 ? moba.TeamStats[1] : null;
+            var eco0 = moba.Economy != null && moba.Economy.Length > 0 ? moba.Economy[0] : null;
+            EnsureMobaSummaryUI();
+            if (mobaSummaryGo) mobaSummaryGo.gameObject.SetActive(true);
+            if (!mobaSummaryText) return;
+
+            int sec = Mathf.Max(0, Mathf.FloorToInt(fightSec));
+            bool zh = Loc.Current == Loc.Lang.Zh;
+            int tier0 = Mathf.Max(s0?.TechTierReached ?? 1, eco0?.TechTier ?? 1);
+            string rank;
+            if (won)
+                rank = (keptTowers >= 3 && (bossInterrupts >= 1 || fightSec <= 600f)) ? "S+"
+                     : (keptTowers >= 3 || (keptTowers >= 2 && (bossInterrupts >= 1 || tier0 >= 3))) ? "S"
+                     : keptTowers >= 2 ? "A" : "B";
+            else
+                rank = (brokenTowers >= 2 || bossInterrupts >= 1) ? "B" : "C";
+
+            int k0 = s0?.Kills ?? 0, k1 = s1?.Kills ?? 0;
+            int cp0 = s0?.CapturePointsTaken ?? 0, cp1 = s1?.CapturePointsTaken ?? 0;
+            int trained0 = s0?.UnitsTrained ?? eco0?.UnitsTrained ?? 0;
+            int earned0 = Mathf.RoundToInt((float)(s0?.GoldEarned ?? eco0?.TotalGoldEarned ?? 0.0));
+            int u0 = s0?.UltimatesCast ?? 0;
+
+            string l1 = zh
+                ? $"<color=#ffd65a><b>战局评级 [{rank}]</b></color> · 守塔 {keptTowers}/4 · 破塔 {brokenTowers}/4 · 科技 T{tier0} · 断巨神 {bossInterrupts}次 · {sec / 60:00}:{sec % 60:00}"
+                : $"<color=#ffd65a><b>RANK [{rank}]</b></color> · Kept {keptTowers}/4 · Broken {brokenTowers}/4 · Tech T{tier0} · Stun {bossInterrupts} · {sec / 60:00}:{sec % 60:00}";
+            string coinTag = soulCoinsEarned > 0 ? (zh ? $" ｜ 战魂币 <color=#ffd65a>+{soulCoinsEarned}</color>" : $" | Coins +{soulCoinsEarned}") : "";
+            string l2 = zh
+                ? $"击杀 蓝{k0} vs 红{k1} ｜ 夺据点 {cp0}:{cp1} ｜ 自主造兵 {trained0}次 ｜ 累计军费 {earned0} ｜ 天剑 {u0}次{coinTag}"
+                : $"Kills {k0}:{k1} | Captures {cp0}:{cp1} | Trained {trained0} | Gold {earned0} | Skyblade {u0}{coinTag}";
+
+            string l3;
+            if (zh)
+            {
+                if (won && tier0 >= 3 && bossInterrupts > 0)
+                    l3 = "<color=#7be8ff>高光复盘：三阶重装成型兼顾天剑打断巨神，运营与微操俱佳！</color>";
+                else if (won && cp0 >= cp1 + 2)
+                    l3 = "<color=#7be8ff>高光复盘：三据点视野与经济滚起优势，兵种克制平推破堡！</color>";
+                else if (won)
+                    l3 = "<color=#7be8ff>高光复盘：控雾伏击与精准拆塔解除敌堡护盾，果断锁定胜局！</color>";
+                else if (tier0 < 2 && fightSec >= 150f)
+                    l3 = "<color=#ffae70>复盘建议：中期留意用 [E] 或中台右翼升本至 T2/T3 解锁重锤重骑与重弩！</color>";
+                else if (cp0 == 0)
+                    l3 = "<color=#ffae70>复盘建议：开局派高机动奇兵探散迷雾并抢占圣泉/矿脉/伐木场提升军费！</color>";
+                else if (bossInterrupts == 0 && fightSec >= 130f)
+                    l3 = "<color=#ffae70>复盘建议：留意巨神觉醒核心/红圈，满100功留天剑[G]打断返+40功+80金！</color>";
+                else
+                    l3 = "<color=#ffae70>复盘建议：入草自动[潜]伏后可按[H]切主动包抄，避免盲目在低人口时孤军冲塔。</color>";
+            }
+            else
+            {
+                l3 = won
+                    ? "<color=#7be8ff>Highlight: Superior economy, scouting, and decisive lane siege won the match!</color>"
+                    : "<color=#ffae70>Tip: Capture resource points, upgrade Tech [E], toggle Stances [H] & train troops!</color>";
+            }
+
+            mobaSummaryText.text = KeyHint.Strip($"{l1}\n{l2}\n{l3}");
+        }
+
         /// <summary>打完一局：摆到玩家眼前，播入场。</summary>
         public void Show(bool won, int stars, int survivors, int total, int routed, int foeTotal, bool alt = false)
         {
+            if (mobaSummaryGo) mobaSummaryGo.gameObject.SetActive(false);
             this.survivors = survivors; this.total = total; this.routed = routed; this.foeTotal = foeTotal; starsWon = stars;
             gameObject.SetActive(true);
             bool zh = Loc.Current == Loc.Lang.Zh;
@@ -113,7 +255,7 @@ namespace WarTable.Game
         readonly System.Collections.Generic.List<Ray> rays = new();
         public void Hide() => gameObject.SetActive(false);
 
-        Transform Eye => mr && mr.Active ? mr.cam.transform : editorEye;
+        Transform Eye => mr && mr.Active ? mr.cam.transform : (FlyCam.On && FlyCam.Cam ? FlyCam.Cam.transform : editorEye);
 
         void Place()
         {
@@ -129,6 +271,8 @@ namespace WarTable.Game
         {
             var eye = Eye;
             if (!eye) return below;
+            if (!(mr && mr.Active) && FlyCam.On)
+                return ViewClear.DesktopCenterBelow(eye, distance, 0.045f);
             float halfH = 0.12f, halfW = 0.15f;
             var rs = GetComponentsInChildren<Renderer>(true);
             if (rs.Length > 0)
@@ -188,7 +332,11 @@ namespace WarTable.Game
             // 菜单
             Ray? gaze = null; bool pinch = false;
             if (mr && mr.Active) { gaze = mr.Gaze; pinch = mr.Left.pinch || mr.Right.pinch; }
-            else if (Camera.main && Mouse.current != null) { gaze = FlyCam.View(Camera.main).ScreenPointToRay(Mouse.current.position.ReadValue()); pinch = Mouse.current.leftButton.isPressed; }
+            else if (Mouse.current != null && FlyCam.View(Camera.main) is { } mCam)
+            {
+                gaze = mCam.ScreenPointToRay(Mouse.current.position.ReadValue());
+                pinch = Mouse.current.leftButton.isPressed;
+            }
             bool ready = x >= MenuAt + MenuGap * items.Length;
             int hover = -1;
             if (gaze.HasValue && ready && press < 0f)
@@ -267,7 +415,7 @@ namespace WarTable.Game
         {
             d = 0f; var t = it.root;
             if (!t || !t.gameObject.activeInHierarchy) return false;
-            Vector3 o = t.InverseTransformPoint(r.origin), v = t.InverseTransformDirection(r.direction);
+            Vector3 o = t.InverseTransformPoint(r.origin), v = t.InverseTransformVector(r.direction);
             if (Mathf.Abs(v.z) < 1e-5f) return false;
             float k = -o.z / v.z;
             if (k <= 0f) return false;

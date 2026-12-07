@@ -78,16 +78,67 @@ namespace WarTable.EditorTools
             if (!terrain.TryGetComponent<MeshCollider>(out var col)) col = terrain.AddComponent<MeshCollider>();
             col.sharedMesh = terrain.GetComponent<MeshFilter>().sharedMesh;
             view.terrainCollider = col;
+            view.gateView = board.GetComponentInChildren<SiegeGateView>(true);
+            view.mobaView = board.GetComponentInChildren<MobaArenaView>(true);
             // 11-11：时代的场景差异（哥特 = 焦灰荒原、布景压暗偏冷）
             {
                 var el = terrain.GetComponent<EraLook>() ?? terrain.AddComponent<EraLook>();
-                el.terrain = terrain.GetComponent<Renderer>(); el.ashTex = BoardBuilder.Tex("ash_turf"); el.moonTex = BoardBuilder.Tex("moon_turf");   // 11-12 未来：月壤
+                el.terrain = terrain.GetComponent<Renderer>();
+                el.autumnGrassTex = BoardBuilder.Tex("Stylized/stylized_autumn_grass");
+                el.autumnDryTex = BoardBuilder.Tex("Stylized/stylized_autumn_dry");
+                el.autumnRoadTex = BoardBuilder.Tex("Stylized/stylized_flagstone_road");
+                el.autumnRockTex = BoardBuilder.Tex("Stylized/stylized_cliff_rock");
+                el.autumnSandTex = BoardBuilder.Tex("Stylized/stylized_river_bed");
+                el.ashTex = BoardBuilder.Tex("ash_turf"); el.moonTex = BoardBuilder.Tex("moon_turf");   // 11-12 未来：月壤
                 el.moonDry = BoardBuilder.Tex("moon_basalt"); el.moonRoad = BoardBuilder.Tex("moon_road"); el.moonSand = BoardBuilder.Tex("moon_gravel");
                 el.modTex = BoardBuilder.Tex("mod_steppe"); el.modDry = BoardBuilder.Tex("mod_camp"); el.modRoad = BoardBuilder.Tex("mod_gravel");   // 11-13 现代：干草原 / 营地干土 / 碎石路
                 Texture2D ST(string n) => System.IO.File.Exists($"Assets/_WarTable/Art/Textures/{n}.png") ? BoardBuilder.Tex(n) : null;
                 el.spcTex = ST("space_regolith"); el.spcDry = ST("space_ore"); el.spcRoad = ST("space_deck");   // 11-13 深空：小行星风化层 / 铁矿砂 / 钢甲板路（还没出图时为空，运行时退回月面贴图）
                 { var wt = board.Find("RiverWater"); el.water = wt ? wt.GetComponent<Renderer>() : null; }
                 el.props = props ? props.GetComponentsInChildren<Renderer>(true).Where(r => r.sharedMaterial && r.sharedMaterial.shader.name == "WarTable/MiniLit").ToArray() : new Renderer[0];
+                var previewObj = GameObject.Find(BoardBuilder.Preview);
+                var frameNode = board.Find("Frame");
+                var wfNode = board.Find("Waterfalls");
+                var skyNode = previewObj ? previewObj.transform.Find("SkyDome") : null;
+                var cloudsNode = previewObj ? previewObj.transform.Find("Clouds") : null;
+                var satNode = previewObj ? previewObj.transform.Find("SatelliteIslands") : null;
+
+                var rockList = new System.Collections.Generic.List<Renderer>();
+                if (frameNode)
+                {
+                    var ir = frameNode.Find("IslandCliffBody")?.GetComponent<Renderer>();
+                    if (ir) rockList.Add(ir);
+                    var cryR = frameNode.Find("IslandCrystals")?.GetComponent<Renderer>();
+                    el.islandCrystals = cryR ? new[] { cryR } : new Renderer[0];
+                }
+                else el.islandCrystals = new Renderer[0];
+
+                var satPropList = new System.Collections.Generic.List<GameObject>();
+                if (satNode)
+                {
+                    foreach (Transform si in satNode)
+                    {
+                        var br = si.Find("BaseRock")?.GetComponent<Renderer>();
+                        if (br) rockList.Add(br);
+                        foreach (Transform child in si)
+                            if (child.name != "BaseRock") satPropList.Add(child.gameObject);
+                    }
+                }
+                el.islandRocks = rockList.ToArray();
+                el.satProps = satPropList.ToArray();
+                el.waterfalls = wfNode ? wfNode.GetComponentsInChildren<MeshRenderer>(true).Cast<Renderer>().ToArray() : new Renderer[0];
+                el.skyDome = skyNode ? skyNode.GetComponent<Renderer>() : null;
+                el.clouds = cloudsNode ? cloudsNode.GetComponentsInChildren<Renderer>(true) : new Renderer[0];
+                var mobaNode = board.Find(MobaArenaBuilder.Root);
+                var siegeNode = board.Find(SiegeWallBuilder.Root);
+                var wallRenderers = new System.Collections.Generic.List<Renderer>();
+                if (mobaNode)
+                    wallRenderers.AddRange(mobaNode.GetComponentsInChildren<MeshRenderer>(true)
+                        .Where(r => r.sharedMaterial && r.sharedMaterial.shader.name == "WarTable/MiniLit"));
+                if (siegeNode)
+                    wallRenderers.AddRange(siegeNode.GetComponentsInChildren<MeshRenderer>(true)
+                        .Where(r => r.sharedMaterial && r.sharedMaterial.shader.name == "WarTable/MiniLit"));
+                el.siegeWalls = wallRenderers.ToArray();
             }
 
             // 座位上的预览相机（编辑器试玩；头显里由 XR 相机代替）
@@ -98,9 +149,14 @@ namespace WarTable.EditorTools
                 camT = new GameObject("SeatCamera").transform;
                 if (preview) camT.SetParent(preview.transform, false);
                 var cam = camT.gameObject.AddComponent<Camera>();
-                cam.nearClipPlane = 0.02f; cam.farClipPlane = 20f; cam.fieldOfView = 62f;
-                cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(0.78f, 0.76f, 0.73f);
+                cam.nearClipPlane = 0.02f; cam.farClipPlane = 80f; cam.fieldOfView = 62f;
+                cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(0.48f, 0.76f, 0.96f);
                 camT.gameObject.tag = "MainCamera";
+            }
+            else
+            {
+                var cam = camT.GetComponent<Camera>();
+                if (cam) { cam.farClipPlane = 80f; cam.backgroundColor = new Color(0.48f, 0.76f, 0.96f); }
             }
             camT.position = WTCapture.SeatEye;
             camT.LookAt(new Vector3(0f, -0.02f, -0.06f));
@@ -264,7 +320,7 @@ namespace WarTable.EditorTools
                 // 沉浸模式的舞台：藏木框 / 铜包角，出天空和四周的大地
                 var st = go.AddComponent<ImmersiveStage>();
                 st.board = board; st.xrCam = xrCam; st.editorCam = game.previewCamera;
-                st.tableOnly = new[] { "Frame" }.Select(n => board.Find(n)).Where(t => t).Select(t => t.gameObject).ToArray();
+                st.tableOnly = new[] { "Frame", "Waterfalls" }.Select(n => board.Find(n)).Where(t => t).Select(t => t.gameObject).ToArray();
                 // 11-17 用户：去掉沙盘四角的金色包角
                 var bc = board.Find("BrassCorners"); if (bc) Object.DestroyImmediate(bc.gameObject);
                 DeckArt.FillStage(st, board);

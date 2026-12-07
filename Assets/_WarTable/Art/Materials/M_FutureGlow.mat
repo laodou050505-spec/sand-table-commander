@@ -15,7 +15,7 @@ Material:
   m_InvalidKeywords:
   - _USEVERTEXCOLOR_ON
   m_LightmapFlags: 4
-  m_EnableInstancingVariants: 0
+  m_EnableInstancingVariants: 1
   m_DoubleSidedGI: 0
   m_CustomRenderQueue: -1
   stringTagMap: {}
@@ -40,12 +40,12 @@ Material:
     - _Cutoff: 0
     - _Flash: 0
     - _Gloss: 0.45
-    - _GlossSize: 50
+    - _GlossSize: 32
     - _HazeAmount: 0
     - _HazeEnd: 16
     - _HazeStart: 4
-    - _RimPower: 3
-    - _RimStrength: 0
+    - _RimPower: 2.8
+    - _RimStrength: 0.28
     - _ShadeSoft: 0.55
     - _Sheen: 0
     - _StencilComp: 8
@@ -56,8 +56,8 @@ Material:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
     - _EmissionColor: {r: 0.1, g: 0.13, b: 0.19, a: 1}
     - _HazeColor: {r: 1, g: 0.93, b: 0.9, a: 1}
-    - _RimColor: {r: 1, g: 0.95, b: 0.86, a: 1}
-    - _ShadowColor: {r: 0.34, g: 0.35, b: 0.42, a: 1}
+    - _RimColor: {r: 0.95, g: 0.97, b: 1, a: 1}
+    - _ShadowColor: {r: 0.36, g: 0.4, b: 0.58, a: 1}
     - _SheenColor: {r: 1, g: 0.92, b: 0.96999997, a: 1}
     - _WorldTint: {r: 1, g: 1, b: 1, a: 1}
   m_BuildTextureStacks: []

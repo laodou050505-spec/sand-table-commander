@@ -74,6 +74,7 @@ Shader "WarTable/HudUI"
             CBUFFER_START(UnityPerMaterial)
                 half4 _Color;
                 float4 _MainTex_ST;
+                half _StencilComp, _Stencil, _StencilOp, _StencilWriteMask, _StencilReadMask, _ColorMask, _ZTest;
             CBUFFER_END
             half4 _TextureSampleAdd;
 

@@ -8,13 +8,13 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: M_Demo_kd_halberdier
-  m_Shader: {fileID: 4800000, guid: 46b4a2b03dd9f4f2b96af8e863b595f1, type: 3}
+  m_Shader: {fileID: 4800000, guid: f41b18051ae4f4fa4b2f2f466ae4270b, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
-  m_EnableInstancingVariants: 0
+  m_EnableInstancingVariants: 1
   m_DoubleSidedGI: 0
   m_CustomRenderQueue: -1
   stringTagMap: {}
@@ -34,17 +34,26 @@ Material:
     m_Ints: []
     m_Floats:
     - _Alpha: 1
-    - _Ambient: 0.45
+    - _Ambient: 0.54
     - _Cull: 2
     - _Cutoff: 0
+    - _DryBrushStrength: 0.18
     - _Flash: 0
-    - _Gloss: 0.05
-    - _GlossSize: 40
+    - _Gloss: 0.24
+    - _GlossSize: 36
+    - _GradHigh: 1.15
+    - _GradLow: 0.8
     - _HazeAmount: 0
     - _HazeEnd: 16
     - _HazeStart: 4
-    - _RimPower: 3
-    - _RimStrength: 0
+    - _MetalBoost: 0.8
+    - _MicroRelief: 0.35
+    - _ModelHeight: 2
+    - _OutlineHint: 0.14
+    - _RampSmooth: 0.22
+    - _RampThreshold: 0.48
+    - _RimPower: 2.8
+    - _RimStrength: 0.36
     - _ShadeSoft: 0.55
     - _Sheen: 0
     - _StencilComp: 8
@@ -53,11 +62,13 @@ Material:
     - _UseVertexColor: 0
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
+    - _DryBrushColor: {r: 1, g: 0.96, b: 0.88, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
     - _HazeColor: {r: 1, g: 0.93, b: 0.9, a: 1}
-    - _RimColor: {r: 1, g: 0.95, b: 0.86, a: 1}
-    - _ShadowColor: {r: 0.34, g: 0.35, b: 0.42, a: 1}
+    - _RimColor: {r: 0.95, g: 0.97, b: 1, a: 1}
+    - _ShadowColor: {r: 0.34, g: 0.37, b: 0.54, a: 1}
     - _SheenColor: {r: 1, g: 0.92, b: 0.96999997, a: 1}
+    - _WarmLightTint: {r: 1.04, g: 1, b: 0.93, a: 1}
     - _WorldTint: {r: 1, g: 1, b: 1, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

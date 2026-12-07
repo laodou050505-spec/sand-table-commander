@@ -43,62 +43,76 @@ namespace WarTable.EditorTools
             void TryTuft(float x, float z, float scale)
             {
                 if (Mathf.Abs(x) > BoardMap.HalfX - 0.8f || Mathf.Abs(z) > BoardMap.HalfZ - 0.8f) return;
+                if (BoardMap.WallBaseBlend(x, z) > 0.35f) return;
+                if (BoardMap.MobaEnabled)
+                {
+                    if (BoardMap.MobaFlatBlend(x, z, out _) > 0.25f) return;
+                    foreach (var mw in BoardMap.MobaWalls)
+                        if (Mathf.Abs(x - mw.Cx) <= mw.HalfW + 1.2f && Mathf.Abs(z - mw.Cz) <= mw.HalfD + 1.2f) return;
+                    foreach (var mt in BoardMap.MobaTowers)
+                        if ((x - mt.Cx) * (x - mt.Cx) + (z - mt.Cz) * (z - mt.Cz) <= (mt.Radius + 2.0f) * (mt.Radius + 2.0f)) return;
+                }
                 Vector3 n = Normal(x, z);
                 Color w = BoardMap.Weights(x, z, n);
                 if (w.g > 0.2f || w.a > 0.15f || w.b > 0.45f || InField(x, z) || UnderProp(x, z, 0.25f)) return;
-                float dry = Mathf.Clamp01(w.r * 1.3f + (R() < 0.15f ? 0.5f : 0f));
-                var baseCol = Color.Lerp(new Color(0.12f, 0.17f, 0.06f), new Color(0.32f, 0.26f, 0.12f), dry);
-                var tipCol = Color.Lerp(new Color(0.40f, 0.48f, 0.18f), new Color(0.70f, 0.60f, 0.32f), dry);
-                float h = Mathf.Lerp(0.0022f, 0.0040f, R()) * scale;
-                Color? flower = R() < 0.08f && dry < 0.5f ? FlowerColors[rnd.Next(FlowerColors.Length)] : null;
-                Tuft(Chunk(x, z), Pos(x, z), h, 12 + rnd.Next(9), baseCol, tipCol, flower, rnd);
+                float dry = Mathf.Clamp01(w.r * 1.25f + (R() < 0.22f ? 0.55f : 0f));
+                var baseCol = Color.Lerp(new Color(0.18f, 0.28f, 0.10f), new Color(0.50f, 0.34f, 0.12f), dry);
+                var tipCol = Color.Lerp(new Color(0.56f, 0.68f, 0.24f), new Color(0.88f, 0.62f, 0.22f), dry);
+                float h = Mathf.Lerp(0.0020f, 0.0038f, R()) * scale;
+                Color? flower = R() < 0.28f ? FlowerColors[rnd.Next(FlowerColors.Length)] : null;
+                Tuft(Chunk(x, z), Pos(x, z), h, 10 + rnd.Next(8), baseCol, tipCol, flower, rnd);
+                if (R() < 0.30f)
+                {
+                    var lc = LeafColors[rnd.Next(LeafColors.Length)];
+                    FallenLeaf(Chunk(x, z), Pos(x, z) + Vector3.up * 0.0004f, 0.0012f + R() * 0.0010f, lc, rnd);
+                }
                 tufts++;
             }
-            // 1) 布景件脚边：每件 2~5 小团，贴着占地外沿
+            // 1) 布景件脚边：每件 3~6 小团，贴着占地外沿形成丰满草坡过渡
             foreach (var f in feet)
             {
-                int k = 2 + rnd.Next(4);
+                int k = 3 + rnd.Next(4);
                 for (int i = 0; i < k; i++)
                 {
-                    float a2 = R() * Mathf.PI * 2, rr = f.r + 0.35f + R() * 1.2f;
+                    float a2 = R() * Mathf.PI * 2, rr = f.r + 0.35f + R() * 1.4f;
                     float cx = f.c.x + Mathf.Cos(a2) * rr, cz = f.c.y + Mathf.Sin(a2) * rr;
-                    int m = 1 + rnd.Next(3);     // 一小团 1~3 簇
-                    for (int q = 0; q < m; q++) TryTuft(cx + (R() - 0.5f) * 0.9f, cz + (R() - 0.5f) * 0.9f, 1f);
+                    int m = 2 + rnd.Next(3);     // 一小团 2~4 簇
+                    for (int q = 0; q < m; q++) TryTuft(cx + (R() - 0.5f) * 1.1f, cz + (R() - 0.5f) * 1.1f, 1.05f);
                 }
             }
-            // 2) 麦田篱笆外、木框内沿
+            // 2) 麦田篱笆外、浮岛草檐边缘及石板大道两侧
             foreach (var f in Fields)
-                for (int i = 0; i < 10; i++)
+                for (int i = 0; i < 14; i++)
                 {
                     float u = (R() - 0.5f) * (f.z + 1.6f), side = R() < 0.5f ? -1 : 1;
                     float lx = u, lz = side * (f.z * 0.4f + 1.1f), c = Mathf.Cos(f.w), s2 = Mathf.Sin(f.w);
-                    TryTuft(f.x + lx * c - lz * s2, f.y + lx * s2 + lz * c, 1.1f);
+                    TryTuft(f.x + lx * c - lz * s2, f.y + lx * s2 + lz * c, 1.15f);
                 }
-            for (int i = 0; i < 260; i++)
+            for (int i = 0; i < 520; i++)
             {
                 float t = R() * 4f; int e = (int)t; float u = (t - e) * 2 - 1;
-                float x = e < 2 ? u * BoardMap.HalfX : (e == 2 ? 1 : -1) * (BoardMap.HalfX - 1.2f - R() * 1.5f);
-                float z = e < 2 ? (e == 0 ? 1 : -1) * (BoardMap.HalfZ - 1.2f - R() * 1.5f) : u * BoardMap.HalfZ;
-                TryTuft(x, z, 0.9f);
+                float x = e < 2 ? u * BoardMap.HalfX : (e == 2 ? 1 : -1) * (BoardMap.HalfX - 0.9f - R() * 2.2f);
+                float z = e < 2 ? (e == 0 ? 1 : -1) * (BoardMap.HalfZ - 0.9f - R() * 2.2f) : u * BoardMap.HalfZ;
+                TryTuft(x, z, 1.0f);
             }
-            // 3) 零星散布：布景带多一点，战场里很少
-            for (int i = 0; i < 9000 && tufts < 1500; i++)
+            // 3) 广泛散布：填满两翼山丘斜坡、阶梯岩台边缘与广场外围，仅中央主路极疏
+            for (int i = 0; i < 24000 && tufts < 4200; i++)
             {
                 float x = (R() * 2 - 1) * BoardMap.HalfX, z = (R() * 2 - 1) * BoardMap.HalfZ;
                 bool inField = Mathf.Abs(x) < BoardMap.Half && Mathf.Abs(z) < BoardMap.Half;
-                if (R() > (inField ? 0.02f : 0.12f) * BoardMap.Fbm(x * 0.12f + 5, z * 0.12f + 9) * 2f) continue;
-                TryTuft(x, z, inField ? 0.8f : 1f);
+                if (R() > (inField ? 0.08f : 0.24f) * BoardMap.Fbm(x * 0.11f + 5, z * 0.11f + 9) * 2f) continue;
+                TryTuft(x, z, inField ? 0.85f : 1.08f);
             }
 
-            // 河边芦苇：沿两岸水线成丛，比草簇高、叶子更直，顶上少量深褐色蒲棒
+            // 河边芦苇：沿新加宽峡谷河岸密集生长，迎风摇曳感
             int reeds = 0;
-            for (float z = -BoardMap.HalfZ + 1f; z < BoardMap.HalfZ - 1f; z += 0.9f)
+            for (float z = -BoardMap.HalfZ + 1f; z < BoardMap.HalfZ - 1f; z += 0.65f)
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    if (R() < 0.35f || Mathf.Abs(z - BoardMap.BridgeZ) < 3.5f) continue;   // 桥两头留空
-                    float x = BoardMap.RiverX(z) + side * (BoardMap.RiverHalfWidth * (0.95f + R() * 0.45f));
-                    var col0 = new Color(0.20f, 0.26f, 0.10f); var col1 = new Color(0.56f, 0.58f, 0.30f);
-                    Reed(Chunk(x, z), Pos(x, z), 0.008f + R() * 0.006f, 10 + rnd.Next(8), col0, col1, rnd);
+                    if (R() < 0.25f || Mathf.Abs(z - BoardMap.BridgeZ) < 4.2f) continue;   // 桥两头留空
+                    float x = BoardMap.RiverX(z) + side * (BoardMap.RiverHalfWidth * (0.98f + R() * 0.42f));
+                    var col0 = new Color(0.20f, 0.28f, 0.11f); var col1 = new Color(0.58f, 0.62f, 0.30f);
+                    Reed(Chunk(x, z), Pos(x, z), 0.0085f + R() * 0.0065f, 10 + rnd.Next(8), col0, col1, rnd);
                     reeds++;
                 }
 
@@ -374,12 +388,12 @@ namespace WarTable.EditorTools
             }
         }
 
-        /// <summary>麦田：中心 (x, z)、边长（码）、转角。</summary>
+        /// <summary>麦田：中心 (x, z)、边长（码）、转角（移至 1.4× 外围东村梯田）。</summary>
         public static readonly Vector4[] Fields =
         {
-            new Vector4(-46.5f, 24f, 8f, 0.12f),
-            new Vector4(-54f, 42f, 8f, -0.08f),
-            new Vector4(-44.5f, 37.5f, 6f, 0.3f),
+            new Vector4(-64.5f, 32f, 9.0f, 0.12f),
+            new Vector4(-74.0f, 56f, 9.0f, -0.08f),
+            new Vector4(-62.0f, 50f, 7.5f, 0.30f),
         };
 
         public static bool InField(float x, float z)
@@ -395,8 +409,23 @@ namespace WarTable.EditorTools
 
         static readonly Color[] FlowerColors =
         {
-            new Color(0.95f, 0.92f, 0.82f), new Color(0.96f, 0.82f, 0.25f), new Color(0.78f, 0.55f, 0.85f), new Color(0.9f, 0.35f, 0.3f),
+            new Color(0.98f, 0.85f, 0.32f), new Color(0.96f, 0.54f, 0.18f), new Color(0.88f, 0.26f, 0.16f),
+            new Color(0.99f, 0.97f, 0.90f), new Color(0.46f, 0.78f, 0.98f), new Color(0.92f, 0.62f, 0.88f),
         };
+
+        static readonly Color[] LeafColors =
+        {
+            new Color(0.94f, 0.54f, 0.14f), new Color(0.86f, 0.28f, 0.12f), new Color(0.96f, 0.74f, 0.20f),
+        };
+
+        /// <summary>贴在草坪或石板道旁的小秋叶落片，柔和点缀秋日氛围且不遮挡视线。</summary>
+        static void FallenLeaf(MeshData md, Vector3 p, float r, Color col, System.Random rnd)
+        {
+            float a = (float)rnd.NextDouble() * Mathf.PI * 2f;
+            var u = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * r;
+            var w = new Vector3(-u.z, 0f, u.x) * 0.62f;
+            md.Quad(p - u, p + w, p + u, p - w, col * (0.9f + 0.15f * (float)rnd.NextDouble()), Vector3.up);
+        }
 
         static Vector3 Pos(float x, float z) => new Vector3(x, BoardMap.Height(x, z), z) * BoardMap.Yard;
 

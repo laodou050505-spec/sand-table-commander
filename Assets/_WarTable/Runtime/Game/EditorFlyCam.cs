@@ -31,6 +31,8 @@ namespace WarTable.Game
     {
         const float Fov = 80f;
         Camera cam, seat;
+        WarGame gameRef;
+        WarGame.Phase lastPhase = WarGame.Phase.Cover;
         float yaw, pitch, speed = 3f;
         bool placed, touched;
         Vector2 rightDownAt; float rightDrag;
@@ -51,7 +53,7 @@ namespace WarTable.Game
 
         Camera Seat()
         {
-            if (seat && seat.isActiveAndEnabled) return seat;
+            if (seat) return seat;
             var game = FindAnyObjectByType<WarGame>();
             seat = game && game.previewCamera ? game.previewCamera : Camera.main;
             return seat;
@@ -63,6 +65,7 @@ namespace WarTable.Game
             if (!cam)
             {
                 cam = gameObject.AddComponent<Camera>();
+                cam.gameObject.tag = "MainCamera";
                 cam.enabled = false;
                 FlyCam.Cam = cam;
             }
@@ -77,15 +80,30 @@ namespace WarTable.Game
                 var src = s.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
                 var dst = UnityEngine.Rendering.Universal.CameraExtensions.GetUniversalAdditionalCameraData(cam);
                 if (src) { dst.renderPostProcessing = src.renderPostProcessing; dst.antialiasing = src.antialiasing; }
+                // 关闭底层座位相机组件避免桌面模式每帧双相机重复渲染全场景（立省 50% GPU 开销）
+                s.enabled = false;
                 if (!placed) ResetView();
+            }
+            else if (!on && seat && !UnityEngine.XR.XRSettings.isDeviceActive)
+            {
+                seat.enabled = true;
             }
             cam.enabled = on;
             if (!on) FlyCam.Looking = false;
         }
 
-        /// <summary>起始视角：站在座位相机的位置，平视、正对封面（封面没开就照座位相机的朝向）。</summary>
+        /// <summary>起始视角：封面正对封面；进入沙盘布阵/战斗后自动摆到黄金战术俯瞰机位。</summary>
         void ResetView()
         {
+            if (!gameRef) gameRef = FindAnyObjectByType<WarGame>();
+            if (gameRef && gameRef.board && (gameRef.Now == WarGame.Phase.Deploy || gameRef.Now == WarGame.Phase.Fight || gameRef.Now == WarGame.Phase.Over))
+            {
+                var eyePos = gameRef.board.TransformPoint(new Vector3(0f, 0.72f, 1.18f));
+                var lookAt = gameRef.board.TransformPoint(new Vector3(0f, 0.02f, -0.04f));
+                Place(eyePos, Quaternion.LookRotation((lookAt - eyePos).normalized, Vector3.up));
+                touched = false;
+                return;
+            }
             var s = Seat(); if (!s) return;
             var pos = s.transform.position;
             var cover = FindAnyObjectByType<MenuCover>();
@@ -122,8 +140,16 @@ namespace WarTable.Game
 
             var s = Seat();
             if (s) { cam.clearFlags = s.clearFlags; cam.backgroundColor = s.backgroundColor; }   // 沉浸模式会改底色，跟着座位相机走
+            if (!gameRef) gameRef = FindAnyObjectByType<WarGame>();
+            if (gameRef)
+            {
+                bool fromMenu = lastPhase == WarGame.Phase.Cover || lastPhase == WarGame.Phase.Place;
+                bool onBoard = gameRef.Now == WarGame.Phase.Deploy || gameRef.Now == WarGame.Phase.Fight || gameRef.Now == WarGame.Phase.Over;
+                if (fromMenu && onBoard) ResetView();
+                lastPhase = gameRef.Now;
+            }
             if (kb.backspaceKey.wasPressedThisFrame) ResetView();
-            if (!touched && Time.timeSinceLevelLoad < 3f) ResetView();   // 开场头几秒封面还在就位，一直对准它，直到玩家自己动了相机
+            if (!touched && Time.timeSinceLevelLoad < 3f && (!gameRef || gameRef.Now == WarGame.Phase.Cover)) ResetView();   // 开场封面阶段保持对准封面，进入沙盘不再覆盖
 
             float dt = Time.unscaledDeltaTime;   // 游戏暂停 / 慢放时相机照样能动
             var mp = ms.position.ReadValue();
@@ -167,18 +193,34 @@ namespace WarTable.Game
             }
         }
 
+        Texture2D barTex;
+
         void OnGUI()
         {
-            style ??= new GUIStyle(GUI.skin.label) { fontSize = 13, richText = true };
+            if (!gameRef) gameRef = FindAnyObjectByType<WarGame>();
+            if (gameRef && (gameRef.Now == WarGame.Phase.Cover || gameRef.Now == WarGame.Phase.Over)) return;
+            if (style == null)
+            {
+                style = new GUIStyle(GUI.skin.label) { fontSize = 12, richText = true, alignment = TextAnchor.MiddleLeft };
+                barTex = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave };
+                barTex.SetPixel(0, 0, new Color(0.05f, 0.07f, 0.13f, 0.78f));
+                barTex.Apply();
+            }
             string t = FlyCam.On
-                ? $"<b>自由视角</b>  按住右键：拖动转视角 · WASD 移动 · Q/E 降/升 · Shift 加速 · 滚轮调速度 {speed:0.0} m/s　｜　滚轮 推拉 · 中键拖动 平移 · Backspace 回起始视角 · Tab 座位视角　｜　左键照常点"
-                : "座位视角（和头显同位置）　Tab：自由视角";
-            var r = new Rect(12, Screen.height - 30, Screen.width - 24, 24);
-            GUI.color = new Color(0, 0, 0, 0.7f); GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), t, style);
+                ? "<b>自由视角</b> 右键拖转·滚轮推拉 ｜ 左键选兵·右键下令 · [1-4/0]选队 · [Z/X/B/M]军费造兵 · [E]升本 · [H]姿态 · [G]天剑 · [Tab]军械库 · [Esc]暂停"
+                : "座位视角（[Tab]军械库 · [Esc]暂停）";
+            var w = Mathf.Min(Screen.width - 24f, FlyCam.On ? 1160f : 230f);
+            var bgRect = new Rect(12, 10, w, 24);
+            GUI.DrawTexture(bgRect, barTex);
+            var r = new Rect(bgRect.x + 8, bgRect.y, bgRect.width - 14, bgRect.height);
             GUI.color = Color.white; GUI.Label(r, t, style);
         }
 
-        void OnDestroy() { FlyCam.On = false; FlyCam.Cam = null; FlyCam.Looking = FlyCam.RightClick = false; }
+        void OnDestroy()
+        {
+            if (seat && !UnityEngine.XR.XRSettings.isDeviceActive) seat.enabled = true;
+            FlyCam.On = false; FlyCam.Cam = null; FlyCam.Looking = FlyCam.RightClick = false;
+        }
     }
 #endif
 }

@@ -250,6 +250,8 @@ namespace WarTable.Sim
         /// </summary>
         public double Look;
         public double Hp, MaxHp;
+        /// <summary>单位级护甲倍率（默认 1.0；轻 RTS 按 MobaState.TroopTuning 校准阵营强弱，不改共用的兵种定义）。</summary>
+        public double ArmorMul = 1.0;
         public bool Alive;
         /// <summary>已逃离战场。</summary>
         public bool Gone;
@@ -284,6 +286,37 @@ namespace WarTable.Sim
         /// <summary>上次被击中以来经过的时间（秒），用于 AI 谨慎判断和 HUD 闪烁。</summary>
         public double SinceHit;
         public double Radius;
+
+        // ── MOBA 策略沙盘运行时状态 ──────────────────────────────────
+        /// <summary>当前是否身处伏击草丛。</summary>
+        public bool InBush;
+        /// <summary>是否处于草丛隐身状态（敌方非近距真视区不可索敌）。</summary>
+        public bool Stealthed;
+        /// <summary>最近一次主动攻击/受击时间（用于草丛脱战后重隐）。</summary>
+        public double LastCombatTime = -10.0;
+        /// <summary>铁壁神符临时吸收护盾值及过期时间。</summary>
+        public double ShieldBonusHp;
+        public double ShieldBonusUntil = -1.0;
+        /// <summary>疾风神符加速过期时间。</summary>
+        public double HasteUntil = -1.0;
+        /// <summary>MOBA 分路归属：-1=西路，0=中央野区/游走，+1=东路。</summary>
+        public int MobaLane;
+        /// <summary>草丛潜行后的破隐伏击一击窗口截止时间（离草/蓄力瞬间仍在 1.8s 内则第一击触发 1.6x 暴击）。</summary>
+        public double AmbushReadyUntil = -1.0;
+        /// <summary>重锤震地破甲状态截止时间（期间护甲削弱 45%）。</summary>
+        public double ArmorShredUntil = -1.0;
+        /// <summary>长枪架枪反骑定身状态截止时间（期间移速与坐骑速度归零）。</summary>
+        public double RootedUntil = -1.0;
+        /// <summary>重锤震地破甲技能冷却截止时间。</summary>
+        public double SlamCooldownUntil = -1.0;
+        /// <summary>盾卫嘲讽抗塔护盾冷却截止时间。</summary>
+        public double TauntCooldownUntil = -1.0;
+        /// <summary>刺客破隐或击杀后获得的疾速斩杀窗口截止时间。</summary>
+        public double KillSurgeUntil = -1.0;
+        /// <summary>是否为主堡周期刷出的自动对线小兵（沿分路自动推进，不混入玩家可拖动的 4 支核心编组）。</summary>
+        public bool IsLaneMinion;
+        /// <summary>MOBA 模式下所属 4 大战术编组（inf=攻城重装, arch=高台远程, cav=突袭奇兵, ha=反骑枪阵）。</summary>
+        public string? MobaSquad;
 
         // ── AI.cs 使用的静态转发方法（委托给 AgentOps）────────────────
         // AI.cs 后台代理写成了 Agent.Mounted(f) 形式；在此提供转发以避免修改 AI.cs。

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -8,7 +9,7 @@ namespace WarTable.Game
     /// 放大模式的舞台。
     /// 11-17 用户：放大改成真人比例（兵和人一样大），**去掉天空盒，就用真实空间**——8 倍 + 天空盒 + 延伸大地的那一版（11-16）作废。
     /// 所以这里只剩几件事：
-    ///  · 藏掉边框这些“桌面摆件”（放大后是几十米长的一圈墙）；
+    ///  · 藏掉边框、悬浮瀑布、预览浮空岛/云朵等“桌面摆件”，防止 1:1 真人尺度穿插城墙；
     ///  · 头显相机的远裁剪面从 30 m 拉到 600 m（战场有一百多米；不拉的话远处被一个跟着头转的平面切掉，看着晕）；
     ///  · 阴影距离从 2.2 m 拉到 45 m（不拉的话阴影的边界跟着头在地上扫）；退出时都还原；
     ///  · 切换时黑场淡出 0.25 秒 → 切换 → 淡入 0.4 秒（一帧硬切很突兀）。
@@ -18,7 +19,7 @@ namespace WarTable.Game
     {
         public Transform board;
         public Camera xrCam, editorCam;
-        [Tooltip("放大时藏起来的东西：边框")] public GameObject[] tableOnly = new GameObject[0];
+        [Tooltip("放大时藏起来的东西：边框与近景桌面装饰")] public GameObject[] tableOnly = new GameObject[0];
         [Tooltip("切换时盖在眼前的黑片的材质（无光照、永远画在最上面）")] public Material fadeMat;
 
         public bool On { get; private set; }
@@ -29,6 +30,10 @@ namespace WarTable.Game
         MaterialPropertyBlock mpb;
         bool saved; float farXr, farEd, shadowWas;
         Transform fadeXr, fadeEd; Renderer fadeXrR, fadeEdR;
+        readonly List<GameObject> runtimeTableOnly = new();
+        readonly Dictionary<GameObject, bool> savedActive = new();
+        Transform skyDomeT;
+        Vector3 skyDomeRestScale;
         static readonly int ColorId = Shader.PropertyToID("_BaseColor");
         static UniversalRenderPipelineAsset Urp => GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
 
@@ -74,6 +79,34 @@ namespace WarTable.Game
             }
         }
 
+        void CollectRuntimeTableOnly()
+        {
+            runtimeTableOnly.Clear();
+            void AddObj(GameObject go)
+            {
+                if (go && !runtimeTableOnly.Contains(go)) runtimeTableOnly.Add(go);
+            }
+            foreach (var g in tableOnly) AddObj(g);
+            if (board)
+            {
+                AddObj(board.Find("Frame")?.gameObject);
+                AddObj(board.Find("Waterfalls")?.gameObject);
+            }
+            var previewObj = GameObject.Find("PreviewOnly");
+            if (previewObj)
+            {
+                var pt = previewObj.transform;
+                AddObj(pt.Find("SatelliteIslands")?.gameObject);
+                AddObj(pt.Find("Clouds")?.gameObject);
+                AddObj(pt.Find("Desk")?.gameObject);
+                if (!skyDomeT)
+                {
+                    skyDomeT = pt.Find("SkyDome");
+                    if (skyDomeT) skyDomeRestScale = skyDomeT.localScale;
+                }
+            }
+        }
+
         public void Set(bool on)
         {
             if (On == on) return;
@@ -85,7 +118,28 @@ namespace WarTable.Game
                 if (editorCam) farEd = editorCam.farClipPlane;
                 if (Urp) shadowWas = Urp.shadowDistance;
             }
-            foreach (var g in tableOnly) if (g && g.activeSelf == on) g.SetActive(!on);
+            if (on)
+            {
+                CollectRuntimeTableOnly();
+                savedActive.Clear();
+                foreach (var g in runtimeTableOnly)
+                {
+                    if (!g) continue;
+                    savedActive[g] = g.activeSelf;
+                    if (g.activeSelf) g.SetActive(false);
+                }
+                if (skyDomeT) skyDomeT.localScale = Vector3.one * 550f;
+            }
+            else
+            {
+                foreach (var g in runtimeTableOnly)
+                {
+                    if (!g) continue;
+                    bool want = savedActive.TryGetValue(g, out bool was) ? was : true;
+                    if (g.activeSelf != want) g.SetActive(want);
+                }
+                if (skyDomeT && skyDomeRestScale.sqrMagnitude > 1f) skyDomeT.localScale = skyDomeRestScale;
+            }
             if (!saved) return;
             if (xrCam) xrCam.farClipPlane = on ? FarClip : farXr;
             if (editorCam) editorCam.farClipPlane = on ? FarClip : farEd;

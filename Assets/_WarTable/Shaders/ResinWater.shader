@@ -32,6 +32,7 @@ Shader "WarTable/ResinWater"
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            half _StylizedCartoon;
             CBUFFER_START(UnityPerMaterial)
                 half4 _DeepColor, _ShallowColor, _SkyColor, _FoamColor; float4 _Flow; float _RippleScale, _RippleStrength, _Gloss;
             CBUFFER_END
@@ -70,14 +71,21 @@ Shader "WarTable/ResinWater"
                 float3 v = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 half depth = saturate(i.color.a);
-                half4 body = lerp(_ShallowColor, _DeepColor, smoothstep(0.0, 0.9, depth));
-                half fres = pow(1 - saturate(dot(n, v)), 4);
-                half3 col = body.rgb * (0.55 + 0.45 * main.color * main.shadowAttenuation) + _SkyColor.rgb * fres * 0.5;
+                half sc = saturate(_StylizedCartoon);
+                half4 body = lerp(_ShallowColor, _DeepColor, smoothstep(0.0, lerp(0.9, 0.72, sc), depth));
+                half fres = pow(1 - saturate(dot(n, v)), lerp(4.0, 3.0, sc));
+                half3 col = body.rgb * (lerp(0.55, 0.72, sc) + 0.42 * main.color * main.shadowAttenuation) + _SkyColor.rgb * fres * lerp(0.5, 0.72, sc);
                 float3 hv = normalize(main.direction + v);
-                col += main.color * pow(saturate(dot(n, hv)), _Gloss) * 0.6 * main.shadowAttenuation;
-                half foam = smoothstep(0.18, 0.02, depth) * (0.55 + 0.45 * vnoise(p * _RippleScale * 0.7));
-                col = lerp(col, _FoamColor.rgb, foam * 0.6);
-                return half4(col, saturate(body.a + fres * 0.3 + foam * 0.4));
+                half glint = pow(saturate(dot(n, hv)), _Gloss);
+                half toonGlint = lerp(glint, smoothstep(0.18, 0.34, glint) * 0.85 + glint * 0.45, sc);
+                col += main.color * half3(1.0, 0.96, 0.84) * toonGlint * 0.65 * main.shadowAttenuation;
+                // 欧美卡通模式下加强岸边双层清脆泡沫与浅水波动线条
+                half noiseRipple = vnoise(p * _RippleScale * 0.7 + _Time.y * _Flow.xy * 1.4);
+                half foamBase = smoothstep(0.20, 0.02, depth) * (0.55 + 0.45 * noiseRipple);
+                half foamCartoon = saturate(step(0.12, smoothstep(0.24, 0.03, depth) * (0.45 + 0.55 * noiseRipple)) * 0.85 + foamBase * 0.4);
+                half foam = lerp(foamBase, foamCartoon, sc);
+                col = lerp(col, _FoamColor.rgb, foam * lerp(0.6, 0.78, sc));
+                return half4(col, saturate(body.a + fres * 0.3 + foam * 0.42));
             }
             ENDHLSL
         }

@@ -34,8 +34,10 @@ Shader "WarTable/TerrainSplat"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+        #include "WarTableFogOfWar.hlsl"
         TEXTURE2D(_GrassTex); SAMPLER(sampler_GrassTex);
         TEXTURE2D(_DryTex); TEXTURE2D(_DirtTex); TEXTURE2D(_RockTex); TEXTURE2D(_SandTex);
+        half _StylizedCartoon; // 全局欧美卡通风格化手绘地形开关
         CBUFFER_START(UnityPerMaterial)
             half4 _GrassColor, _GrassColor2, _DryColor, _DirtColor, _RockColor, _SandColor, _ShadowColor;
             float _Tile, _RockTile, _NoiseScale, _NoiseAmount, _ShadeSoft, _Ambient, _BlendSharp;
@@ -92,29 +94,67 @@ Shader "WarTable/TerrainSplat"
             half4 frag(V i) : SV_Target
             {
                 float2 uv = i.positionOS.xz * _Tile;
-                float n1 = fbm(i.positionOS.xz * _NoiseScale), n2 = fbm(i.positionOS.xz * _NoiseScale * 3.7 + 11);
-                half3 grass = lerp(_GrassColor.rgb, _GrassColor2.rgb, saturate((n1 - 0.35) * 2.2) * _NoiseAmount) * (0.85 + 0.3 * n2);
-                grass *= SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, uv).rgb;
-                half3 dry = _DryColor.rgb * (0.85 + 0.3 * n2) * SAMPLE_TEXTURE2D(_DryTex, sampler_GrassTex, uv * 1.13).rgb;
-                half3 dirt = _DirtColor.rgb * (0.88 + 0.25 * n2) * SAMPLE_TEXTURE2D(_DirtTex, sampler_GrassTex, uv * 0.9).rgb;
-                half3 rock = _RockColor.rgb * (0.8 + 0.4 * n1) * tri(TEXTURE2D_ARGS(_RockTex, sampler_GrassTex), i.positionOS, normalize(i.normalOS), _RockTile);
-                half3 sand = _SandColor.rgb * (0.85 + 0.3 * n2) * SAMPLE_TEXTURE2D(_SandTex, sampler_GrassTex, uv * 1.4).rgb;
+                half sc = saturate(_StylizedCartoon);
+                // 按风格切换单/双层程序噪声，砍掉 80%+ 无效 fbm ALU 计算
+                float n1 = vnoise(i.positionOS.xz * _NoiseScale);
+                float n2 = sc < 0.95 ? vnoise(i.positionOS.xz * _NoiseScale * 3.7 + 11.0) : n1;
+                // 欧美卡通模式：减弱高频碎噪，保留丝绒平涂草坪质感与清晰暖米大方石板砖路
+                half detailN = lerp(0.85 + 0.3 * n2, 0.96 + 0.08 * n1, sc);
 
-                // 权重按噪声抖一抖再锐化：过渡处像真的撒了草粉，不是一条软渐变
+                // 先计算五层权重并做阈值裁剪，仅采样当前像素实际可见的地表纹理
                 half4 w = i.w;
-                half jit = (n2 - 0.5) * 0.5;
+                half jit = (n2 - 0.5) * 0.5 * (1.0 - sc) + (n1 - 0.5) * 0.14 * sc;
                 w = saturate(w + w * jit * 1.5);
                 w = pow(w, 1.0 / max(1, _BlendSharp * 0.25));
                 half g = saturate(1 - (w.r + w.g + w.b + w.a));
-                half sum = g + w.r + w.g + w.b + w.a + 1e-4;
-                half3 alb = (grass * g + dry * w.r + dirt * w.g + rock * w.b + sand * w.a) / sum;
+                half invSum = rcp(g + w.r + w.g + w.b + w.a + 1e-4);
+
+                half3 alb = 0;
+                if (g > 0.005h)
+                {
+                    half3 grass = lerp(_GrassColor.rgb, _GrassColor2.rgb, saturate((n1 - 0.35) * 2.2) * _NoiseAmount) * detailN;
+                    half3 gTex = SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, uv * lerp(1.0, 0.88, sc)).rgb;
+                    grass *= lerp(gTex, pow(max(0.01h, gTex), 0.88h), sc * 0.65h);
+                    alb += grass * g;
+                }
+                if (w.r > 0.005h)
+                {
+                    half3 dTex = SAMPLE_TEXTURE2D(_DryTex, sampler_GrassTex, uv * lerp(1.13, 0.94, sc)).rgb;
+                    half3 dry = _DryColor.rgb * detailN * lerp(dTex, pow(max(0.01h, dTex), 0.88h), sc * 0.60h);
+                    alb += dry * w.r;
+                }
+                if (w.g > 0.005h)
+                {
+                    half3 dirt = _DirtColor.rgb * lerp(0.88 + 0.25 * n2, 0.97 + 0.06 * n1, sc) * SAMPLE_TEXTURE2D(_DirtTex, sampler_GrassTex, uv * lerp(0.9, 1.85, sc)).rgb;
+                    alb += dirt * w.g;
+                }
+                if (w.b > 0.005h)
+                {
+                    float3 nOS = normalize(i.normalOS);
+                    half3 rTex = abs(nOS.y) < 0.84
+                        ? tri(TEXTURE2D_ARGS(_RockTex, sampler_GrassTex), i.positionOS, nOS, _RockTile)
+                        : SAMPLE_TEXTURE2D(_RockTex, sampler_GrassTex, i.positionOS.xz * _RockTile).rgb;
+                    half3 rock = _RockColor.rgb * lerp(0.8 + 0.4 * n1, 0.92 + 0.16 * n1, sc) * rTex;
+                    alb += rock * w.b;
+                }
+                if (w.a > 0.005h)
+                {
+                    half3 sand = _SandColor.rgb * detailN * SAMPLE_TEXTURE2D(_SandTex, sampler_GrassTex, uv * 1.25).rgb;
+                    alb += sand * w.a;
+                }
+                alb *= invSum;
 
                 float3 nrm = normalize(i.normalWS);
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 half wrap = saturate(dot(nrm, main.direction) * 0.5 + 0.5);
-                half lit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap) * lerp(0.25, 1.0, main.shadowAttenuation);
-                half3 col = alb * lerp(_ShadowColor.rgb, 1.0.xxx, lit) * main.color;
-                col += alb * SampleSH(nrm) * _Ambient;
+                half lit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap) * lerp(0.18, 1.0, main.shadowAttenuation);
+                half3 shCol = lerp(_ShadowColor.rgb, half3(0.32, 0.43, 0.68), sc * 0.85);
+                half3 warmHi = lerp(1.0.xxx, half3(1.10, 1.03, 0.88), sc);
+                half3 col = alb * lerp(shCol, warmHi, lit) * main.color;
+                // 岩脊与坡顶淡雅干扫高光，让立体地形与石板边缘更具手绘层次
+                col += alb * pow(saturate(nrm.y), 3.0) * (w.b * 0.24 + w.g * 0.06 + 0.04) * sc * lit;
+                col += alb * SampleSH(nrm) * lerp(_Ambient, _Ambient * 0.85, sc);
+                col = ApplyWarTableFogOfWar(col, i.positionWS, 1.0h);
                 col = MixFog(col, i.fog);
                 return half4(col, 1);
             }

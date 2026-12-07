@@ -29,7 +29,7 @@ namespace WarTable.EditorTools
         public static (bool won, Dictionary<string, int> alive, double t) Fight(RunState run, MapNode node, List<TroopCount> muster, int attempt)
         {
             var me = CampaignRules.PlayerArmy(muster); var foe = CampaignRules.EnemyArmy(run, node);
-            var terrain = new BoardTerrain(40);
+            var terrain = new BoardTerrain(BoardMap.Half);
             var plan = Deploy.DefaultPlan((me, foe), terrain, 34);
             var (b, _) = Scenario.SetupBattle((me, foe), null, node.seed + attempt * 977, 34, double.PositiveInfinity, "open", "xs", plan, terrain);
             CampaignRules.ApplyBonuses(b, run);

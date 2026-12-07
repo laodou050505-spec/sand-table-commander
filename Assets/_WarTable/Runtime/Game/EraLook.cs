@@ -10,6 +10,8 @@ namespace WarTable.Game
     public class EraLook : MonoBehaviour
     {
         public Renderer terrain;
+        /// <summary>中古秋日暖金奇幻主战场的新版手绘地表贴图（确保跨时代切回时完整还原）。</summary>
+        public Texture2D autumnGrassTex, autumnDryTex, autumnRoadTex, autumnRockTex, autumnSandTex;
         /// <summary>哥特时代的地表贴图（焦土），替换青草贴图。</summary>
         public Texture2D ashTex;
         /// <summary>未来时代的地表贴图（月尘），没有就先用焦土。</summary>
@@ -29,6 +31,10 @@ namespace WarTable.Game
         public Material[] swapSpc;   // 深空风格（11-13），空项退回中古
         /// <summary>按时代换网格（王国圆帐的条纹是顶点色：哥特版另存一份换了色的网格）。</summary>
         public MeshFilter[] meshF; public Mesh[] meshMed, meshGoth, meshFut, meshMod;
+        /// <summary>浮岛岩体、底部晶簇、瀑布、天穹、云海渲染器（随时代风格同步变幻，如深空熔岩浮空陨石岛）。</summary>
+        public Renderer[] islandRocks, islandCrystals, waterfalls, clouds, siegeWalls;
+        public GameObject[] satProps;
+        public Renderer skyDome;
         EraOnly[] eraOnly;
         int applied = -1;
         MaterialPropertyBlock mpb;
@@ -48,6 +54,21 @@ namespace WarTable.Game
             if (terrain)
             {
                 terrain.GetPropertyBlock(mpb); mpb.Clear();
+                if (era == 0)
+                {
+                    // 秋日暖金石板奇幻战场：手绘贴图本色校调，让石板路通透干净、暖橄榄草坪衬托无底座角色
+                    if (autumnGrassTex) mpb.SetTexture("_GrassTex", autumnGrassTex);
+                    if (autumnDryTex) mpb.SetTexture("_DryTex", autumnDryTex);
+                    if (autumnRoadTex) mpb.SetTexture("_DirtTex", autumnRoadTex);
+                    if (autumnRockTex) mpb.SetTexture("_RockTex", autumnRockTex);
+                    if (autumnSandTex) mpb.SetTexture("_SandTex", autumnSandTex);
+                    mpb.SetColor("_GrassColor", new Color(0.64f, 0.78f, 0.56f));
+                    mpb.SetColor("_GrassColor2", new Color(0.84f, 0.80f, 0.58f));
+                    mpb.SetColor("_DryColor", new Color(0.88f, 0.74f, 0.50f));
+                    mpb.SetColor("_DirtColor", new Color(0.92f, 0.88f, 0.82f));
+                    mpb.SetColor("_RockColor", new Color(0.90f, 0.92f, 0.98f));
+                    mpb.SetColor("_SandColor", new Color(0.94f, 0.90f, 0.82f));
+                }
                 if (gothic)
                 {
                     if (ashTex) mpb.SetTexture("_GrassTex", ashTex);
@@ -112,7 +133,14 @@ namespace WarTable.Game
                 water.GetPropertyBlock(mpb); mpb.Clear();
                 if (future) { mpb.SetColor("_ShallowColor", new Color(0.4f, 0.9f, 0.98f, 0.45f)); mpb.SetColor("_DeepColor", new Color(0.05f, 0.42f, 0.6f, 0.9f)); }
                 // 深空：河道 = 一道缓缓流动的熔渣（余烬矿帮的名字由来），暗橙红、不过曝
-                if (space) { mpb.SetColor("_ShallowColor", new Color(1f, 0.4f, 0.04f, 0.85f)); mpb.SetColor("_DeepColor", new Color(0.42f, 0.07f, 0.01f, 0.97f)); }
+                else if (space) { mpb.SetColor("_ShallowColor", new Color(1f, 0.4f, 0.04f, 0.85f)); mpb.SetColor("_DeepColor", new Color(0.42f, 0.07f, 0.01f, 0.97f)); }
+                else if (era == 0)
+                {
+                    // 秋日主战场：通透翡翠青碧水潭与暖白浪花泡沫
+                    mpb.SetColor("_ShallowColor", new Color(0.22f, 0.78f, 0.72f, 0.45f));
+                    mpb.SetColor("_DeepColor", new Color(0.05f, 0.36f, 0.42f, 0.90f));
+                    mpb.SetColor("_SkyColor", new Color(0.84f, 0.94f, 1.0f, 1f));
+                }
                 water.SetPropertyBlock(mpb);
             }
             // 只属于某个时代的布景（哥特版教堂 / 排屋 / 钟楼 / 枯树和它们的中古原件）
@@ -131,9 +159,148 @@ namespace WarTable.Game
                     if (!r) continue;
                     r.GetPropertyBlock(mpb); mpb.Clear();
                     if (gothic) mpb.SetColor("_WorldTint", new Color(0.7f, 0.72f, 0.8f));
+                    else if (space && r.transform.parent && r.transform.parent.name.Contains("Bridge")) mpb.SetColor("_WorldTint", new Color(0.46f, 0.44f, 0.50f));
                     else if (future || space) mpb.SetColor("_WorldTint", new Color(0.86f, 0.9f, 1f));
                     r.SetPropertyBlock(mpb);
                 }
+
+            // 浮岛本体岩壁、魔晶、飞瀑、晴空天穹与云海按时代统一切换
+            if (islandRocks != null)
+                foreach (var r in islandRocks)
+                {
+                    if (!r) continue;
+                    r.GetPropertyBlock(mpb); mpb.Clear();
+                    if (space) mpb.SetColor("_WorldTint", new Color(0.56f, 0.32f, 0.40f));
+                    else if (gothic) mpb.SetColor("_WorldTint", new Color(0.68f, 0.70f, 0.78f));
+                    else if (future) mpb.SetColor("_WorldTint", new Color(0.84f, 0.88f, 1.0f));
+                    r.SetPropertyBlock(mpb);
+                }
+            if (islandCrystals != null)
+                foreach (var r in islandCrystals)
+                {
+                    if (!r) continue;
+                    r.GetPropertyBlock(mpb); mpb.Clear();
+                    if (space)
+                    {
+                        mpb.SetColor("_BaseColor", new Color(1.0f, 0.44f, 0.10f));
+                        mpb.SetColor("_EmissionColor", new Color(0.95f, 0.28f, 0.04f));
+                    }
+                    else if (gothic)
+                    {
+                        mpb.SetColor("_BaseColor", new Color(0.76f, 0.34f, 0.88f));
+                        mpb.SetColor("_EmissionColor", new Color(0.55f, 0.18f, 0.65f));
+                    }
+                    r.SetPropertyBlock(mpb);
+                }
+            if (waterfalls != null)
+                foreach (var r in waterfalls)
+                {
+                    if (!r) continue;
+                    r.GetPropertyBlock(mpb); mpb.Clear();
+                    if (space)
+                    {
+                        mpb.SetColor("_ShallowColor", new Color(1.0f, 0.46f, 0.06f, 0.94f));
+                        mpb.SetColor("_DeepColor", new Color(0.44f, 0.08f, 0.01f, 0.98f));
+                        mpb.SetColor("_FoamColor", new Color(1.0f, 0.82f, 0.26f, 1f));
+                        mpb.SetFloat("_Emissive", 0.85f);
+                    }
+                    else if (future)
+                    {
+                        mpb.SetColor("_ShallowColor", new Color(0.42f, 0.92f, 1.0f, 0.86f));
+                        mpb.SetColor("_DeepColor", new Color(0.06f, 0.44f, 0.65f, 0.95f));
+                        mpb.SetFloat("_Emissive", 0.35f);
+                    }
+                    r.SetPropertyBlock(mpb);
+                }
+            if (skyDome)
+            {
+                skyDome.GetPropertyBlock(mpb); mpb.Clear();
+                if (space)
+                {
+                    mpb.SetColor("_ZenithColor", new Color(0.04f, 0.05f, 0.12f));
+                    mpb.SetColor("_MidColor", new Color(0.09f, 0.10f, 0.22f));
+                    mpb.SetColor("_HorizonColor", new Color(0.22f, 0.15f, 0.26f));
+                    mpb.SetColor("_LowerColor", new Color(0.05f, 0.06f, 0.13f));
+                    mpb.SetColor("_SunColor", new Color(0.90f, 0.46f, 0.22f));
+                }
+                else if (gothic)
+                {
+                    mpb.SetColor("_ZenithColor", new Color(0.16f, 0.20f, 0.32f));
+                    mpb.SetColor("_MidColor", new Color(0.32f, 0.36f, 0.48f));
+                    mpb.SetColor("_HorizonColor", new Color(0.58f, 0.56f, 0.60f));
+                    mpb.SetColor("_LowerColor", new Color(0.28f, 0.30f, 0.40f));
+                }
+                skyDome.SetPropertyBlock(mpb);
+            }
+            if (clouds != null)
+                foreach (var r in clouds)
+                {
+                    if (!r) continue;
+                    r.GetPropertyBlock(mpb); mpb.Clear();
+                    if (space) mpb.SetColor("_WorldTint", new Color(0.24f, 0.20f, 0.36f));
+                    else if (gothic) mpb.SetColor("_WorldTint", new Color(0.58f, 0.60f, 0.68f));
+                    r.SetPropertyBlock(mpb);
+                }
+            if (siegeWalls != null)
+                foreach (var r in siegeWalls)
+                {
+                    if (!r) continue;
+                    r.GetPropertyBlock(mpb); mpb.Clear();
+                    string mname = r.sharedMaterial ? r.sharedMaterial.name : "";
+                    if (space)
+                    {
+                        if (mname.Contains("Bush"))
+                        {
+                            mpb.SetColor("_BaseColor", new Color(0.14f, 0.60f, 0.72f));
+                            mpb.SetColor("_ShadowColor", new Color(0.06f, 0.22f, 0.36f));
+                            mpb.SetColor("_EmissionColor", new Color(0.05f, 0.30f, 0.42f));
+                        }
+                        else if (mname.Contains("Rock"))
+                        {
+                            mpb.SetColor("_BaseColor", new Color(0.30f, 0.34f, 0.44f));
+                            mpb.SetColor("_ShadowColor", new Color(0.12f, 0.14f, 0.22f));
+                        }
+                        else if (mname.Contains("SiegeRoof") || mname.Contains("SiegeBanner") || mname.Contains("BlueRoof"))
+                        {
+                            mpb.SetColor("_BaseColor", new Color(0.18f, 0.34f, 0.58f));
+                            mpb.SetColor("_ShadowColor", new Color(0.08f, 0.14f, 0.28f));
+                            mpb.SetColor("_EmissionColor", new Color(0.10f, 0.40f, 0.64f));
+                        }
+                        else if (mname.Contains("RedRoof"))
+                        {
+                            mpb.SetColor("_BaseColor", new Color(0.56f, 0.18f, 0.26f));
+                            mpb.SetColor("_ShadowColor", new Color(0.22f, 0.08f, 0.14f));
+                            mpb.SetColor("_EmissionColor", new Color(0.36f, 0.08f, 0.14f));
+                        }
+                        else if (mname.Contains("SiegeWood") || mname.Contains("MobaWood") || mname.Contains("DrumSkin") || mname.Contains("AltarBanner"))
+                        {
+                            mpb.SetColor("_BaseColor", new Color(0.32f, 0.36f, 0.44f));
+                            mpb.SetColor("_ShadowColor", new Color(0.14f, 0.16f, 0.24f));
+                        }
+                        else if (mname.Contains("MobaIron") || mname.Contains("Kingdom_Gatehouse") || mname.Contains("Clan_Stronghold"))
+                        {
+                            mpb.SetColor("_BaseColor", new Color(0.50f, 0.56f, 0.68f));
+                            mpb.SetColor("_ShadowColor", new Color(0.18f, 0.22f, 0.34f));
+                        }
+                        else if (mname.Contains("Stone") || mname.Contains("Deck") || mname.Contains("Trim"))
+                        {
+                            var spaceWallTex = moonRoad ? moonRoad : spcRoad;
+                            if (spaceWallTex) mpb.SetTexture("_BaseMap", spaceWallTex);
+                            mpb.SetColor("_BaseColor", new Color(0.68f, 0.74f, 0.84f));
+                            mpb.SetColor("_ShadowColor", new Color(0.24f, 0.28f, 0.40f));
+                        }
+                        else
+                        {
+                            mpb.SetColor("_WorldTint", new Color(0.46f, 0.54f, 0.66f));
+                        }
+                    }
+                    else if (gothic) mpb.SetColor("_WorldTint", new Color(0.62f, 0.64f, 0.72f));
+                    else if (future) mpb.SetColor("_WorldTint", new Color(0.86f, 0.90f, 1.0f));
+                    r.SetPropertyBlock(mpb);
+                }
+            if (satProps != null)
+                foreach (var g in satProps)
+                    if (g) g.SetActive(!(future || space));
         }
     }
 }

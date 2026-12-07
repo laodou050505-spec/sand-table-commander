@@ -134,6 +134,19 @@ namespace WarTable.Game
                         break;
                     case BlockEvent k: Play(clash, toWorld(k.X, k.Y, k.Z), 0.24f, "clash", 0.08f); break;
                     case CommanderEvent: Cue("boom"); break;
+                    case TowerShotEvent ts: Play(bow, toWorld(ts.FromX, ts.FromY, ts.FromZ), 0.26f, "towerShot", 0.28f); break;
+                    case StructureHitEvent sh:
+                        if (sh.Destroyed) { Cue("boom"); Play(hit, toWorld(sh.X, sh.Y + 2.0, sh.Z), 0.42f, "structBoom", 0.35f); }
+                        else Play(clash, toWorld(sh.X, sh.Y + 2.0, sh.Z), 0.22f, "structHit", 0.14f);
+                        break;
+                    case HammerSlamEvent hs: Play(hit, toWorld(hs.X, hs.Y + 1.0, hs.Z), 0.40f, "hammerSlam", 0.30f); Cue("tom"); break;
+                    case AmbushEvent ab: Play(hit, toWorld(ab.X, ab.Y, ab.Z), 0.38f, "ambush", 0.25f); break;
+                    case SpearRootEvent sr: Play(clash, toWorld(sr.X, sr.Y, sr.Z), 0.34f, "spearRoot", 0.22f); break;
+                    case AltarCaptureEvent: Cue("horn"); break;
+                    case RunePickupEvent: Cue("select"); break;
+                    case KeepUnshieldedEvent: Cue("horn"); Cue("tom"); break;
+                    case CommanderUltimateEvent: Cue("boom"); break;
+                    case WaveSpawnEvent ws when ws.HasSiege: Cue("tom"); break;
                 }
             }
         }

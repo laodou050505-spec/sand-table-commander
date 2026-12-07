@@ -19,8 +19,9 @@ namespace WarTable.EditorTools
         public static readonly Dictionary<string, float> Heights = new()
         {
             ["Tree_Oak_A"] = 0.078f, ["Tree_Oak_B"] = 0.068f, ["Tree_Pine_A"] = 0.088f, ["Tree_Pine_B"] = 0.092f, ["Tree_Dead"] = 0.058f, ["Bush_A"] = 0.018f,
-            ["Rock_A"] = 0.032f, ["Rock_B"] = 0.016f, ["G_Chapel"] = 0.088f, ["G_Cottage_A"] = 0.064f, ["G_ClockTower"] = 0.105f, ["F_Spire"] = 0.092f, ["F_Habitat"] = 0.034f, ["F_Relay"] = 0.07f, ["F_Crates"] = 0.02f, ["F_Hive"] = 0.062f, ["Cottage_B"] = 0.044f, ["Cottage_C"] = 0.046f, ["Chapel"] = 0.068f, ["Windmill"] = 0.085f,
-            ["Bridge_Stone"] = 0.024f, ["Watchtower_Ruin"] = 0.095f, ["Tent_Kingdom_B"] = 0.046f,
+            ["Rock_A"] = 0.032f, ["Rock_B"] = 0.016f, ["G_Chapel"] = 0.088f, ["G_Cottage_A"] = 0.064f, ["G_ClockTower"] = 0.105f, ["F_Spire"] = 0.092f, ["F_Habitat"] = 0.034f, ["F_Relay"] = 0.07f, ["F_Crates"] = 0.02f, ["F_Hive"] = 0.062f, ["Cottage_B"] = 0.044f, ["Cottage_C"] = 0.046f, ["Chapel"] = 0.068f, ["Windmill"] = 0.088f,
+            ["Bridge_Stone"] = 0.024f, ["Watchtower_Ruin"] = 0.095f, ["KnightStatue_Brazier"] = 0.072f, ["Tent_Kingdom_B"] = 0.046f,
+            ["Kingdom_Gatehouse"] = 0.092f, ["Clan_Stronghold"] = 0.095f, ["Ruined_Arch"] = 0.056f, ["Cliff_Cluster"] = 0.058f,
             ["Tent_Clan_A"] = 0.04f, ["Tent_Clan_B"] = 0.062f, ["Wagon_Supply"] = 0.024f, ["Haystack"] = 0.02f, ["Well"] = 0.024f,
             ["Campfire"] = 0.012f, ["Market_Stall"] = 0.028f, ["Barrels_Crates"] = 0.013f, ["Weapon_Rack"] = 0.026f, ["Archery_Target"] = 0.022f,
             ["Sheep_Flock"] = 0.013f, ["Jetty_Boat"] = 0.014f, ["Woodpile"] = 0.015f, ["Standing_Stones"] = 0.03f, ["Palisade_Clan"] = 0.04f,
@@ -115,7 +116,7 @@ namespace WarTable.EditorTools
             [("Watchtower_Ruin", -50f, -35f)] = new("=", -50f, -35f, 180f, 1.15f),
             [("Windmill", -56f, 31.5f)] = new("=", -56.2f, 31.5f, 0f),
             // 我军营地
-            [("Tent_Kingdom_B", -8f, 45.5f)] = new("=", -7.6f, 45.5f, 0f, 1.2f),
+            [("Tent_Kingdom_B", -12.5f, 45.8f)] = new("=", -12.2f, 45.8f, 0f, 1.2f),
             [("proc:pavilion", -19.5f, 45.6f)] = new("=", -19.3f, 45.6f, 0f),
             [("proc:pavilion", -27f, 45.2f)] = new("=", -27.5f, 45.5f, 0f),
             [("proc:pavilion", 11.5f, 46.6f)] = new("=", 11.5f, 46.6f, 0f),
@@ -134,9 +135,9 @@ namespace WarTable.EditorTools
         /// <summary>现代时代另外加的布景（只在现代出现）：岩丘哨位的沙袋、麦田物资点的弹药箱、石桥桥头的检查站（路障 + 沙袋，错开摆在路两边）。</summary>
         static readonly Place[] ModernExtra =
         {
-            new("M_Sandbags", -50f, -32.2f, 0f), new("M_Sandbags", -52.8f, -35f, 90f),
-            new("M_Crates", -52.6f, 28.8f, 30f),
-            new("M_Barricade", 41.4f, 9.3f, 5f), new("M_Sandbags", 41.4f, 2.3f, -8f),
+            new("M_Sandbags", -68.5f, -44.5f, 0f), new("M_Sandbags", -72.0f, -48.5f, 90f),
+            new("M_Crates", -72.5f, 39.5f, 30f),
+            new("M_Barricade", 58.2f, 12.2f, 5f), new("M_Sandbags", 58.2f, 3.0f, -8f),
         };
 
         /// <summary>
@@ -148,11 +149,11 @@ namespace WarTable.EditorTools
         public static readonly Dictionary<string, string> Space = new()
         {
             ["Chapel"] = "S_Command", ["Cottage_B"] = "S_Hab", ["Cottage_C"] = "S_Hab", ["Windmill"] = "S_Tower", ["Watchtower_Ruin"] = "S_Wreck",
-            ["Tent_Kingdom_B"] = "S_Pod", ["proc:pavilion"] = "S_Pod", ["Tent_Clan_A"] = "S_Shack", ["Tent_Clan_B"] = "S_OreCart", ["Palisade_Clan"] = "S_ScrapWall",
+            ["Tent_Kingdom_B"] = "S_Pod", ["Kingdom_Gatehouse"] = "S_Command", ["Clan_Stronghold"] = "S_Derrick", ["proc:pavilion"] = "S_Pod", ["Tent_Clan_A"] = "S_Shack", ["Tent_Clan_B"] = "S_OreCart", ["Palisade_Clan"] = "S_ScrapWall",
             ["Wagon_Supply"] = "S_Hauler", ["Barrels_Crates"] = "S_Crates", ["Weapon_Rack"] = "S_Crates", ["Market_Stall"] = "S_Crates", ["Woodpile"] = "S_Crates", ["Wall_Stone"] = "S_Barrier",
             ["Tree_Oak_A"] = "S_Lamp", ["Tree_Oak_B"] = "S_Lamp", ["Well"] = "S_Lamp", ["Archery_Target"] = "S_Lamp", ["Campfire"] = "S_Lamp",
             ["Tree_Pine_A"] = "S_Spire", ["Tree_Pine_B"] = "S_Spire", ["Haystack"] = "S_Spire", ["Tree_Dead"] = "S_Ribs", ["Sheep_Flock"] = "S_OreCart", ["Bush_A"] = "F_Rock_B",
-            ["Rock_A"] = "F_Rock_A", ["Rock_B"] = "F_Rock_B", ["Standing_Stones"] = "F_Standing_Stones",
+            ["Rock_A"] = "F_Rock_A", ["Rock_B"] = "F_Rock_B", ["Cliff_Cluster"] = "F_Rock_A", ["Standing_Stones"] = "F_Standing_Stones",
         };
         /// <summary>最远一排（z &lt; −38，矿帮的营地）：星枪团的灯柱 / 货箱在那边换成残骸肋骨 / 矿车 / 岩柱。</summary>
         static readonly Dictionary<string, string> SpaceRedSide = new() { ["S_Lamp"] = "S_Ribs", ["S_Crates"] = "S_OreCart" };
@@ -204,66 +205,82 @@ namespace WarTable.EditorTools
         static readonly Dictionary<string, float> FutureScale = new() { ["Woodpile"] = 0.7f, ["Sheep_Flock"] = 1.15f };
         /// <summary>未来时代藏起来的布景（名字前缀）：月面基地上没有树、灌木、草垛、羊群、柴堆、马车、货摊、水井、箭靶、武器架、篝火、小船、石墙。
         /// 岩石、立石阵、石桥留着。散布的草丛（Scatter）、篝火的烟和火、飞鸟（Ambient）也一起藏，见 Build 末尾。</summary>
-        public static readonly string[] FutureHidden = { "Tree_", "Bush_", "Haystack", "Sheep_", "Woodpile", "Wagon_", "Market_", "Well", "Archery_", "Weapon_Rack", "Campfire", "Jetty_", "Wall_Stone" };
+        public static readonly string[] FutureHidden = { "Tree_", "Bush_", "Haystack", "Sheep_", "Woodpile", "Wagon_", "Market_", "Well", "Archery_", "Weapon_Rack", "Campfire", "Jetty_", "Wall_Stone", "KnightStatue_", "Ruined_Arch", "Kingdom_Gatehouse", "Clan_Stronghold" };
 
         public static readonly Place[] Layout =
         {
-            // ── 右侧布景带：村庄（玩家右手边）
-            // 村中空地：水井 + 货摊 + 木桶 + 货车
-            new("Well", -52.2f, 2.0f, 0f), new("Market_Stall", -45.5f, 9f, 200f), new("Barrels_Crates", -42f, 11.6f, 35f), new("Wagon_Supply", -43f, -1f, 30f),
-            // 农舍三座，各带小物件
-            new("Cottage_B", -44.5f, -7.5f, 220f, 0.95f), new("Woodpile", -41.2f, -12.2f, 130f, 0.85f), new("Cottage_B", -45.5f, 16f, 120f), new("Cottage_C", -56f, 12f, 160f),
-            new("Woodpile", -57.5f, 6.5f, 90f), new("Haystack", -56f, 17.5f, 0f, 0.9f),
-            // 小教堂 + 院墙 + 老橡树
-            new("Chapel", -55.2f, -3.6f, 75f), new("Wall_Stone", -53.2f, -9.5f, 0f), new("Bush_A", -58.4f, -9.6f, 40f, 0.55f),
-            // 牧场：石墙沿去塔的小路，羊群在墙后
-            // 石墙一段 3.68 码 ×1.5 = 5.5 码，首尾相接围成羊圈（西边靠木框）
-            new("Wall_Stone", -52.6f, -14.1f, 90f, 1.5f), new("Wall_Stone", -52.6f, -19.75f, 90f, 1.5f), new("Wall_Stone", -52.6f, -25.25f, 90f, 1.5f),
-            new("Wall_Stone", -56.3f, -12.3f, 0f, 1.5f), new("Wall_Stone", -56.3f, -27.2f, 180f, 1.5f),
-            new("Sheep_Flock", -56.3f, -17f, 30f), new("Sheep_Flock", -55.8f, -23.5f, 150f, 0.9f),
-            new("Haystack", -44f, -15f, 40f, 0.85f), new("Tree_Oak_A", -44f, -22f, 0f, 0.85f), new("Bush_A", -41.6f, -18.2f, 60f, 0.7f),
-            // 远角岩丘：废塔 + 乱石 + 松树
-            new("Watchtower_Ruin", -50f, -35f, 200f), new("Rock_A", -41.8f, -29.5f, 30f), new("Rock_B", -57.4f, -31.8f, 10f), new("Rock_B", -47.5f, -43.5f, 160f),
-            new("Tree_Pine_A", -55f, -44f, 0f), new("Tree_Pine_B", -43f, -45f, 70f, 0.8f),
-            // 近角：风车 + 三块麦田（ScatterBuilder.Fields）+ 草垛
-            new("Windmill", -56f, 31.5f, 20f), new("Haystack", -50.2f, 32f, 0f), new("Tree_Oak_B", -42.5f, 46f, 30f, 0.8f),
+            // ── 中场高台火盆装饰（彻底让出 112×112 主战场双路、战旗高台、双补给营与 8 块草丛视野）
+            new("Campfire",  14.5f,  48.0f, 0f, 1.15f), new("Rock_B",  16.4f,  48.8f, 25f, 0.75f),
+            new("Campfire", -14.5f,  48.0f, 0f, 1.15f), new("Rock_B", -16.4f,  48.8f, 110f, 0.75f),
+            new("Campfire",  14.5f, -48.0f, 0f, 1.15f), new("Rock_B",  16.4f, -48.8f, 210f, 0.75f),
+            new("Campfire", -14.5f, -48.0f, 0f, 1.15f), new("Rock_B", -16.4f, -48.8f, 300f, 0.75f),
 
-            // ── 左侧布景带：河、桥、渡口、对岸树林
-            new("Bridge_Stone", 48.9f, 6f, 0f, 1.3f),
-            // 渡口：栈桥小船 + 岸上货箱 + 灌木
-            new("Jetty_Boat", 45.6f, 22f, 90f), new("Barrels_Crates", 42.6f, 24f, 110f), new("Bush_A", 42.3f, 19.5f, 0f, 0.7f),
-            // 本岸的老橡树丛
-            new("Tree_Oak_A", 38.3f, -20.5f, 0f), new("Rock_B", 40.6f, -25.5f, 70f, 0.6f),
-            new("Tree_Oak_B", 40.8f, 37f, 60f, 0.85f),
-            // 对岸：桥头伐木点
-            new("Woodpile", 55f, 11f, 200f), new("Tree_Pine_A", 56f, 16.5f, 20f, 0.8f), new("Bush_A", 55f, -5.5f, 0f, 0.75f), new("Rock_B", 55.5f, -10f, 120f, 0.75f),
-            // 对岸远处：松林坡
-            new("Tree_Pine_B", 54f, -36f, 0f), new("Tree_Pine_A", 51.5f, -28f, 40f, 0.9f), new("Tree_Oak_B", 55f, -21f, 120f, 0.9f),
-            new("Rock_A", 51f, -42f, 30f, 0.8f), new("Bush_A", 50.5f, -17.5f, 0f, 0.8f), new("Tree_Pine_A", 56.5f, -46f, 80f, 0.8f),
-            new("Tree_Pine_B", 56.8f, -13.5f, 200f, 0.8f), new("Rock_B", 58f, -17.6f, 40f, 0.6f),
-            // 对岸近处：小丘上的立石圈，松树环绕
-            new("Standing_Stones", 53f, 36f, 0f), new("Tree_Pine_A", 56.5f, 44.5f, 0f, 0.85f), new("Tree_Pine_B", 56f, 27.5f, 60f, 0.8f), new("Bush_A", 52f, 31f, 90f, 0.7f),
+            // ── 外环两翼崖边断拱遗迹群 & 丰满植被（位于 |x|>=54.5，为 1.4× 地图双路让出宽阔信道）
+            new("Ruined_Arch",  54.2f, -10.5f, -55f, 1.05f), new("Cliff_Cluster",  55.5f, -14.8f,  30f, 0.92f),
+            new("Tree_Oak_A",   53.8f, -19.5f, 0f, 0.90f),   new("Bush_A",        54.5f,  -6.5f,   0f, 0.80f),
+            new("Ruined_Arch", -54.8f, -11.5f, 125f, 1.05f), new("Cliff_Cluster", -56.2f, -16.0f, -45f, 0.92f),
+            new("Tree_Oak_B",  -54.5f,  21.5f,  40f, 0.90f), new("Bush_A",       -54.2f,  -5.2f,  80f, 0.80f),
+            // 两翼前后外缘点缀小树丛
+            new("Tree_Oak_B",   55.0f,  28.5f,  25f, 0.92f), new("Rock_B",  56.0f,  22.5f,  40f, 0.88f), new("Bush_A",  54.5f,  32.5f, 0f, 0.80f),
+            new("Tree_Pine_A", -54.5f, -25.5f,  15f, 0.90f), new("Rock_B", -55.8f, -21.8f,  90f, 0.88f), new("Bush_A", -54.2f, -30.5f, 50f, 0.80f),
+            new("Tree_Oak_A",   45.5f,  46.0f,  40f, 0.90f), new("Rock_A",  49.5f,  42.5f,  15f, 0.80f), new("Bush_A",  42.0f,  50.5f, 20f, 0.75f),
+            new("Tree_Oak_B",  -38.5f,  48.5f,  95f, 0.88f), new("Rock_B", -43.5f,  45.5f,  60f, 0.78f), new("Bush_A", -47.5f,  50.0f, 120f, 0.75f),
+            new("Tree_Pine_B",  44.5f, -45.5f,  10f, 0.92f), new("Rock_B",  39.5f, -48.0f, 140f, 0.78f), new("Tree_Oak_A", 49.5f,-42.5f, 65f, 0.90f),
+            new("Tree_Pine_A", -41.5f, -46.5f,  80f, 0.90f), new("Rock_A", -47.5f, -44.0f,  45f, 0.82f),
 
-            // ── 我军营地（近侧，玩家面前的边上）
-            // 帅帐 + 军旗 + 门口的货箱
-            new("Tent_Kingdom_B", -8f, 45.5f, 180f), new("std:kingdom", 2.6f, 43.4f, 22f), new("Barrels_Crates", -13.6f, 47.2f, 150f, 0.9f),
-            // 营帐围着篝火，篝火边一堆柴
-            new("proc:pavilion", -19.5f, 45.6f, 165f), new("proc:pavilion", -27f, 45.2f, 195f, 0.92f), new("Campfire", -23.2f, 41.8f, 0f),
-            new("Woodpile", -23.3f, 48.2f, 180f, 0.85f), new("Barrels_Crates", -31.8f, 42.6f, 60f, 0.85f),
-            // 军械处：两个兵器架、营帐、补给车挤在一起
-            new("Weapon_Rack", 8.6f, 42.6f, 180f), new("Weapon_Rack", 13.6f, 42.4f, 170f, 0.95f), new("proc:pavilion", 11.5f, 46.6f, 190f, 0.95f),
-            new("Barrels_Crates", 17.2f, 46.2f, 20f), new("Wagon_Supply", 21.5f, 43.8f, 100f),
-            // 小坡上的箭靶场：两组靶子 + 草垛
-            new("Archery_Target", 28.5f, 45.5f, 180f), new("Haystack", 32.8f, 47f, 0f, 0.8f), new("Barrels_Crates", 33.6f, 43.4f, 80f, 0.75f),
-            new("Tree_Oak_A", -36.5f, 46f, 80f, 0.8f), new("Bush_A", -39.5f, 41.8f, 30f, 0.7f),
+            // ── 左右大桥迎宾骑士火盆雕像（正脸与火盆斜迎中心与前排镜头）
+            new("KnightStatue_Brazier",  58.5f,  2.0f, -40f, 1.10f), new("KnightStatue_Brazier",  58.5f, 14.5f, -55f, 1.10f),
+            new("KnightStatue_Brazier", -55.5f,  1.5f,  40f, 1.10f), new("KnightStatue_Brazier", -55.5f, 13.0f,  55f, 1.10f),
 
-            // ── 敌军营地（远侧）
-            new("Tent_Clan_B", 2f, -44.5f, 0f), new("std:clan", -4.5f, -43.2f, 22f),
-            new("Tent_Clan_A", -9.5f, -45f, -15f), new("Campfire", -15.5f, -43f, 0f), new("Tent_Clan_A", -21.5f, -44.3f, 10f, 0.95f),
-            new("Tent_Clan_A", 14f, -45f, 10f), new("Campfire", 19.5f, -42.5f, 0f), new("Woodpile", 18.4f, -45.4f, 20f),
-            new("Palisade_Clan", -31f, -47.6f, 0f), new("Palisade_Clan", -23.5f, -48.6f, 0f), new("Palisade_Clan", 23.5f, -48f, 0f), new("Palisade_Clan", 31f, -47.6f, 0f),
-            new("Tent_Clan_A", 28f, -43.4f, 20f, 0.9f), new("Woodpile", -27.5f, -43f, 0f, 0.85f), new("Rock_B", 9.5f, -48f, 0f, 0.7f),
-            new("Tree_Dead", -37f, -43.5f, 30f), new("Tree_Dead", 37.5f, -42.5f, 200f, 0.9f), new("Rock_A", 37.8f, -47.8f, 120f, 0.6f),
+            // ── 右侧布景带（-X, -58..-80）：童话村庄、教堂、牧场、悬崖哨塔、卡通大风车
+            new("Well", -71.5f, 2.8f, 0f), new("Market_Stall", -63.5f, 12.5f, 200f), new("Barrels_Crates", -59.0f, 15.8f, 35f), new("Wagon_Supply", -60.5f, -1.5f, 30f),
+            new("Cottage_B", -62.0f, -10.5f, 220f, 1.0f), new("Woodpile", -58.5f, -16.8f, 130f, 0.90f), new("Cottage_B", -63.5f, 22.0f, 120f), new("Cottage_C", -76.5f, 16.5f, 160f),
+            new("Woodpile", -78.2f, 9.0f, 90f), new("Haystack", -76.5f, 24.0f, 0f, 0.95f),
+            new("Chapel", -75.5f, -5.0f, 75f), new("Wall_Stone", -73.0f, -13.2f, 0f), new("Bush_A", -78.5f, -13.2f, 40f, 0.65f),
+            new("Wall_Stone", -72.2f, -19.5f, 90f, 1.55f), new("Wall_Stone", -72.2f, -27.2f, 90f, 1.55f), new("Wall_Stone", -72.2f, -34.8f, 90f, 1.55f),
+            new("Wall_Stone", -76.8f, -17.0f, 0f, 1.55f), new("Wall_Stone", -76.8f, -37.2f, 180f, 1.55f),
+            new("Sheep_Flock", -76.8f, -23.5f, 30f), new("Sheep_Flock", -76.2f, -32.0f, 150f, 0.95f),
+            new("Haystack", -62.0f, -21.0f, 40f, 0.90f), new("Tree_Oak_A", -62.0f, -30.5f, 0f, 0.90f), new("Bush_A", -58.8f, -25.2f, 60f, 0.75f),
+            // 右后古堡峭崖：哨塔 + 悬崖巨岩群 + 松树
+            new("Watchtower_Ruin", -68.5f, -48.5f, 200f, 1.12f), new("Cliff_Cluster", -76.8f, -50.0f, -60f, 1.12f), new("Cliff_Cluster", -59.5f, -52.0f, 20f, 0.95f),
+            new("Rock_A", -58.8f, -41.0f, 30f), new("Rock_B", -78.0f, -44.2f, 10f), new("Rock_B", -65.5f, -60.5f, 160f),
+            new("Tree_Pine_A", -75.5f, -61.0f, 0f), new("Tree_Pine_B", -59.5f, -62.5f, 70f, 0.85f),
+            // 右前梯田：新卡通暖木风车 + 麦田 + 草垛
+            new("Windmill", -76.5f, 43.0f, 20f, 1.08f), new("Haystack", -69.5f, 44.0f, 0f), new("Tree_Oak_B", -59.0f, 62.5f, 30f, 0.85f),
+
+            // ── 左侧布景带（+X, 60..80）：深谷河道、双拱石桥、叠瀑高峰悬崖与秋林
+            new("Bridge_Stone", BoardMap.RiverX(BoardMap.BridgeZ), BoardMap.BridgeZ, 0f, 1.65f),
+            new("Jetty_Boat", 62.8f, 30.5f, 90f, 1.10f), new("Barrels_Crates", 58.8f, 33.2f, 110f), new("Bush_A", 58.5f, 27.0f, 0f, 0.75f),
+            new("Tree_Oak_A", 53.5f, -28.0f, 0f), new("Rock_B", 56.5f, -35.0f, 70f, 0.65f),
+            new("Tree_Oak_B", 57.0f, 51.5f, 60f, 0.90f),
+            new("Woodpile", 75.5f, 15.0f, 200f), new("Tree_Pine_A", 77.0f, 22.8f, 20f, 0.85f), new("Bush_A", 75.5f, -7.5f, 0f, 0.80f), new("Rock_B", 76.2f, -14.0f, 120f, 0.80f),
+            // 左后叠瀑高峰悬崖岩群 + 松林红枫
+            new("Cliff_Cluster", 74.2f, -51.5f, 45f, 1.12f), new("Cliff_Cluster", 62.0f, -56.0f, -20f, 0.95f),
+            new("Tree_Pine_B", 74.5f, -47.0f, 0f), new("Tree_Pine_A", 71.2f, -37.5f, 40f, 0.95f), new("Tree_Oak_B", 76.0f, -29.0f, 120f, 0.95f),
+            new("Rock_A", 71.0f, -59.5f, 30f, 0.85f), new("Bush_A", 70.0f, -24.5f, 0f, 0.85f), new("Tree_Pine_A", 77.5f, -63.5f, 80f, 0.85f),
+            new("Tree_Pine_B", 77.8f, -18.5f, 200f, 0.85f), new("Rock_B", 79.0f, -24.2f, 40f, 0.65f),
+            // 左前立石小丘：立石圈 + 松树
+            new("Standing_Stones", 73.5f, 49.0f, 0f), new("Tree_Pine_A", 77.5f, 61.5f, 0f, 0.90f), new("Tree_Pine_B", 77.0f, 38.0f, 60f, 0.85f), new("Bush_A", 72.0f, 43.0f, 90f, 0.75f),
+
+            // ── 南侧蓝军王国宏大外营地（z = +59..+67；主堡门楼已迁至 MOBA 主战核心 (0,49)）
+            new("std:kingdom", 10.5f, 59.5f, 22f, 1.12f),
+            new("Wall_Stone", -11.5f, 64.0f, 0f, 1.25f), new("Wall_Stone", 7.5f, 64.0f, 0f, 1.25f),
+            new("Tent_Kingdom_B", -17.5f, 63.5f, 180f, 1.08f), new("Barrels_Crates", -23.5f, 65.0f, 150f, 0.95f),
+            new("proc:pavilion", -30.0f, 63.2f, 165f, 1.05f), new("proc:pavilion", -39.0f, 62.6f, 195f, 0.98f), new("Campfire", -34.2f, 58.5f, 0f),
+            new("Woodpile", -34.2f, 66.8f, 180f, 0.90f), new("Barrels_Crates", -44.8f, 59.5f, 60f, 0.90f),
+            new("Weapon_Rack", 13.5f, 59.0f, 180f), new("Weapon_Rack", 19.5f, 58.8f, 170f, 0.98f), new("proc:pavilion", 16.5f, 64.5f, 190f, 1.0f),
+            new("Barrels_Crates", 24.5f, 64.0f, 20f), new("Wagon_Supply", 30.2f, 60.8f, 100f),
+            new("Archery_Target", 39.8f, 63.0f, 180f), new("Haystack", 45.5f, 65.2f, 0f, 0.85f), new("Barrels_Crates", 46.8f, 60.2f, 80f, 0.80f),
+            new("Tree_Oak_A", -50.8f, 63.8f, 80f, 0.85f), new("Bush_A", -55.0f, 58.2f, 30f, 0.75f),
+
+            // ── 北侧红军部落宏大外营地（z = -59..-67；主堡要塞已迁至 MOBA 主战核心 (0,-49)）
+            new("std:clan", -10.5f, -59.5f, 22f, 1.12f),
+            new("Cliff_Cluster", 16.5f, -64.5f, 25f, 0.92f), new("Cliff_Cluster", -7.0f, -64.8f, -30f, 0.88f),
+            new("Tent_Clan_A", -16.5f, -62.5f, -15f, 1.05f), new("Campfire", -23.0f, -59.8f, 0f), new("Tent_Clan_A", -30.0f, -61.5f, 10f, 1.0f),
+            new("Tent_Clan_A", 23.0f, -62.5f, 10f, 1.05f), new("Campfire", 30.0f, -59.2f, 0f), new("Woodpile", 28.5f, -63.2f, 20f),
+            new("Palisade_Clan", -43.0f, -66.0f, 0f, 1.08f), new("Palisade_Clan", -34.5f, -67.2f, 0f, 1.08f), new("Palisade_Clan", 34.0f, -66.5f, 0f, 1.08f), new("Palisade_Clan", 43.0f, -66.0f, 0f, 1.08f),
+            new("Tent_Clan_A", 39.0f, -60.5f, 20f, 0.95f), new("Woodpile", -38.5f, -60.0f, 0f, 0.90f), new("Rock_B", 13.5f, -66.5f, 0f, 0.75f),
+            new("Tree_Dead", -51.5f, -60.5f, 30f), new("Tree_Dead", 52.0f, -59.2f, 200f, 0.95f), new("Rock_A", 52.5f, -66.2f, 120f, 0.65f),
         };
 
         [MenuItem("WarTable/4 摆放布景")]
@@ -335,8 +352,8 @@ namespace WarTable.EditorTools
                     float a = k * Mathf.PI * 2 / 12, rr = k == 12 ? 0 : r;
                     y = Mathf.Min(y, BoardMap.Height(p.x + Mathf.Cos(a) * rr, p.z + Mathf.Sin(a) * rr));
                 }
-                // 石桥：桥墩落在两岸（不是沉到河床）
-                if (p.id == "Bridge_Stone") y = Mathf.Min(BoardMap.Height(p.x - r, p.z), BoardMap.Height(p.x + r, p.z));
+                // 石桥：桥墩稳落两岸（保证净高跨过水体，不溺入新峡谷河水）
+                if (p.id == "Bridge_Stone") y = Mathf.Max(BoardMap.WaterLevel + 0.15f, Mathf.Min(BoardMap.Height(p.x - r, p.z), BoardMap.Height(p.x + r, p.z)));
                 // 栈桥小船：船底吃水在水面下一点
                 if (p.id == "Jetty_Boat") y = BoardMap.WaterLevel - 0.35f;
                 go.transform.localPosition = new Vector3(p.x * BoardMap.Yard, y * BoardMap.Yard - 0.001f, p.z * BoardMap.Yard);
@@ -352,7 +369,7 @@ namespace WarTable.EditorTools
                 if (ms != null && ms.Value.id != "=") mid = ms.Value.id;
                 // 深空（4）：对照表 → 远侧换矿帮版 → 个别位置另外指定
                 string sid = Space.TryGetValue(p.id, out var s0) ? s0 : null;
-                if (sid != null && p.z < -38f && SpaceRedSide.TryGetValue(sid, out var srs)) sid = srs;   // 只有最远那一排（矿帮营地）；右侧整条布景带都是星枪团的基地
+                if (sid != null && p.z < -52f && SpaceRedSide.TryGetValue(sid, out var srs)) sid = srs;   // 最远一排红方矿帮营地；其余为星枪团基地
                 if (SpaceAt.TryGetValue((p.id, p.x, p.z), out var sat)) sid = sat;
                 foreach (var (era, tid) in new[] { (1, gid), (2, mid), (3, fid), (4, sid) })
                 {
@@ -410,7 +427,7 @@ namespace WarTable.EditorTools
                 if (oldPads) Object.DestroyImmediate(oldPads.gameObject);
             }
             BoardMap.Pads = pads;   // 之后的东西（未来时代的碎石 / 水晶芽 / 地灯）要贴着真实地面，用带平台的高度
-            foreach (Transform t in root) if (t.name.StartsWith("Windmill")) AddSails(t);
+            // 新版欧美卡通 Windmill 自带完整四叶大风轮，不再额外叠挂旧程序木框白条叶片
             if (board) AmbientBuilder.Build(board.transform);
             // 11-12 用户：“注意别把场景做得太空” → 未来时代自己的地面散布（碎石、水晶芽、太阳能田）和巡逻无人机
             if (board) { ScatterBuilder.BuildFuture(board.transform); AmbientBuilder.BuildFuture(board.transform); }
@@ -448,6 +465,7 @@ namespace WarTable.EditorTools
         /// </summary>
         public static Vector3 HubLocal = new Vector3(0f, 0.82f, 0.5f);   // 相对包围盒（x 居中，y 高度比例，z 正面比例）
 
+#if false
         static void AddSails(Transform mill)
         {
             // 轴头位置：量过 P2 风车模型——顶盖屋脊沿本地 Z，轴头从 +Z 山墙伸出，中心在 (0, 0.78h, 0.32h)。
@@ -518,6 +536,7 @@ namespace WarTable.EditorTools
             AssetDatabase.CreateAsset(m, path);
             return m;
         }
+#endif
 
         static Bounds Bounds(GameObject go)
         {
