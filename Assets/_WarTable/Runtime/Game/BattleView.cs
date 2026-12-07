@@ -36,10 +36,16 @@ namespace WarTable.Game
 
         Battle battle;
         Transform armies, missiles;
+        FogOfWarView fogView;
         readonly Dictionary<int, FigureView> views = new();
         readonly Dictionary<string, GameObject> byTroop = new();
         readonly List<GameObject> arrowPool = new(), javelinPool = new();
         Transform board;
+        const int GridW = 165, GridH = 141;
+        float[] groundY;
+        Vector3[] groundN;
+        bool groundBaked;
+        Material collectorRingMat, bannerPoleMat, bannerClothBlueMat, bannerClothRedMat;
 
         public IReadOnlyDictionary<int, FigureView> Views => views;
 
@@ -115,7 +121,27 @@ namespace WarTable.Game
             armies.SetParent(boardRoot, false);
             missiles = new GameObject("Missiles").transform;
             missiles.SetParent(boardRoot, false);
+            BakeGroundTable();
+            if (b.Moba != null && boardRoot)
+            {
+                var fogGo = new GameObject("FogOfWarOverlay");
+                fogGo.transform.SetParent(boardRoot, false);
+                fogView = fogGo.AddComponent<FogOfWarView>();
+                fogView.Build(b, this, boardRoot);
+            }
             foreach (var a in b.Agents) Spawn(a);
+            if (b.Moba != null && !b.Winner.HasValue)
+            {
+                b.Moba.Fog.Update(b, 0.0, force: true);
+                foreach (var v in views.Values)
+                {
+                    bool vis = v.Agent.Alive
+                        ? b.Moba.Fog.IsAgentVisibleTo(0, v.Agent, b)
+                        : (v.Agent.Team == 0 || b.Moba.Fog.IsPointVisible(0, v.Agent.X, v.Agent.Z));
+                    v.SetFogVisible(vis);
+                }
+                if (fogView) fogView.Sync(0f);
+            }
         }
 
         public void Clear()
@@ -123,6 +149,7 @@ namespace WarTable.Game
             foreach (var v in views.Values) v.Destroy();
             views.Clear();
             arrowPool.Clear(); javelinPool.Clear(); boltPool.Clear(); boltR.Clear(); boltTeam.Clear();
+            if (fogView) { Destroy(fogView.gameObject); fogView = null; }
             if (armies) Destroy(armies.gameObject);
             if (missiles) Destroy(missiles.gameObject);
             if (SocketVfxSystem.Instance) SocketVfxSystem.Instance.ClearAll();
@@ -132,27 +159,158 @@ namespace WarTable.Game
         void Spawn(Agent a)
         {
             if (views.ContainsKey(a.Id)) return;
-            // 11-20 新敌种没有自己的模型：借 Troop.Model 那个兵种的棋子（放大 / 染色以示区别，玩法做完再统一建模）
-            if ((!byTroop.TryGetValue(a.Troop.Id, out var pf) || !pf) && (!byTroop.TryGetValue(a.Troop.Model, out pf) || !pf)) return;
+            bool collector = false;
+            if (a.Team == 0 && battle?.Moba != null)
+            {
+                string grp = Groups.MobaSquadForTroop(a.Troop.Id, a.Troop.Role);
+                string slotKind = grp == Groups.Inf ? "siege" : grp == Groups.Ha ? "spear" : grp == Groups.Cav ? "raid" : "archer";
+                collector = battle.Moba.Loadouts != null && battle.Moba.Loadouts.Length > 0 && battle.Moba.Loadouts[0].HasCollectorSkinForSlot(slotKind);
+            }
+            GameObject pf = null;
+            if (collector)
+                pf = PrefabFor(1, a.Troop.Id) ?? PrefabFor(1, a.Troop.Model);
+            if (!pf && (!byTroop.TryGetValue(a.Troop.Id, out pf) || !pf) && (!byTroop.TryGetValue(a.Troop.Model, out pf) || !pf))
+                return;
+
             var v = new FigureView(a, pf, armies, Ground);
             views[a.Id] = v;
             if (a.Troop.ViewScale != 1) v.Root.transform.localScale *= (float)a.Troop.ViewScale;
+
+            if (collector && v.Root)
+            {
+                // 典藏鎏金底座（v.Root 为 1m 米制棋盘坐标，与 ContactShadow 0.015~0.032m 同尺度）
+                float ringDia = a.Mount != null ? 0.028f : 0.019f;
+                var ringGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                ringGo.name = "CollectorGiltRing";
+                Destroy(ringGo.GetComponent<Collider>());
+                ringGo.transform.SetParent(v.Root.transform, false);
+                ringGo.transform.localPosition = new Vector3(0f, 0.0020f, 0f);
+                ringGo.transform.localScale = new Vector3(ringDia, 0.0008f, ringDia);
+                if (!collectorRingMat)
+                {
+                    var sh = Shader.Find("WarTable/StylizedMini") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                    collectorRingMat = new Material(sh) { name = "M_CollectorGiltRing", enableInstancing = true };
+                    if (collectorRingMat.HasProperty("_BaseColor")) collectorRingMat.SetColor("_BaseColor", new Color(0.98f, 0.80f, 0.24f, 1f));
+                    if (collectorRingMat.HasProperty("_EmissionColor")) collectorRingMat.SetColor("_EmissionColor", new Color(0.36f, 0.26f, 0.06f, 1f));
+                }
+                var mr = ringGo.GetComponent<MeshRenderer>();
+                mr.sharedMaterial = collectorRingMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+            }
+
             if (a.Troop.Special == "sapper")
             {
                 // 爆破兵：整个人偏橙红（身上绑着炸药的感觉），一眼和狂战士分开
                 var mpb = new MaterialPropertyBlock();
                 foreach (var r in v.Root.GetComponentsInChildren<Renderer>(true))
                 {
+                    if (r.name == "CollectorGiltRing") continue;
                     r.GetPropertyBlock(mpb);
                     var baseCol = r.sharedMaterial && r.sharedMaterial.HasProperty("_BaseColor") ? r.sharedMaterial.GetColor("_BaseColor") : Color.white;
                     mpb.SetColor("_BaseColor", baseCol * new Color(1.35f, 0.72f, 0.42f, 1f)); r.SetPropertyBlock(mpb);
                 }
             }
+            else if (a.Troop.Special == "standard" && v.Root)
+            {
+                // 战旗官：背后立起一面按沙盘米制比例缩放的黄金战旗饰杆，一眼可识别士气光环中心
+                var flagPole = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                flagPole.name = "StandardBannerProp";
+                Destroy(flagPole.GetComponent<Collider>());
+                flagPole.transform.SetParent(v.Root.transform, false);
+                flagPole.transform.localPosition = new Vector3(-0.003f, 0.020f, -0.004f);
+                flagPole.transform.localScale = new Vector3(0.0014f, 0.038f, 0.0014f);
+                var cloth = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                cloth.name = "StandardBannerCloth";
+                Destroy(cloth.GetComponent<Collider>());
+                cloth.transform.SetParent(v.Root.transform, false);
+                cloth.transform.localPosition = new Vector3(-0.003f, 0.033f, -0.010f);
+                cloth.transform.localScale = new Vector3(0.0010f, 0.012f, 0.011f);
+                var shB = Shader.Find("WarTable/StylizedMini") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                if (!bannerPoleMat)
+                {
+                    bannerPoleMat = new Material(shB) { name = "M_StandardBannerPole", enableInstancing = true };
+                    if (bannerPoleMat.HasProperty("_BaseColor")) bannerPoleMat.SetColor("_BaseColor", new Color(0.95f, 0.78f, 0.28f));
+                }
+                Material clothMat;
+                if (a.Team == 0)
+                {
+                    if (!bannerClothBlueMat)
+                    {
+                        bannerClothBlueMat = new Material(shB) { name = "M_StandardClothBlue", enableInstancing = true };
+                        if (bannerClothBlueMat.HasProperty("_BaseColor")) bannerClothBlueMat.SetColor("_BaseColor", new Color(0.24f, 0.66f, 0.98f));
+                        if (bannerClothBlueMat.HasProperty("_EmissionColor")) bannerClothBlueMat.SetColor("_EmissionColor", new Color(0.18f, 0.55f, 0.95f) * 0.4f);
+                    }
+                    clothMat = bannerClothBlueMat;
+                }
+                else
+                {
+                    if (!bannerClothRedMat)
+                    {
+                        bannerClothRedMat = new Material(shB) { name = "M_StandardClothRed", enableInstancing = true };
+                        if (bannerClothRedMat.HasProperty("_BaseColor")) bannerClothRedMat.SetColor("_BaseColor", new Color(0.92f, 0.24f, 0.18f));
+                        if (bannerClothRedMat.HasProperty("_EmissionColor")) bannerClothRedMat.SetColor("_EmissionColor", new Color(0.85f, 0.22f, 0.12f) * 0.4f);
+                    }
+                    clothMat = bannerClothRedMat;
+                }
+                flagPole.GetComponent<Renderer>().sharedMaterial = bannerPoleMat;
+                cloth.GetComponent<Renderer>().sharedMaterial = clothMat;
+                flagPole.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                cloth.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
         }
 
-        /// <summary>地形网格上 Unity 本地坐标 (x, z) 码处的落点（本地米）和法线（本地）。</summary>
+        void BakeGroundTable()
+        {
+            if (groundBaked || !board) return;
+            groundY = new float[GridW * GridH];
+            groundN = new Vector3[GridW * GridH];
+            float rayLen = 5f * Mathf.Max(1f, board.lossyScale.y);
+            var down = -board.up;
+            for (int gz = 0; gz < GridH; gz++)
+            {
+                float uz = gz - 70f;
+                for (int gx = 0; gx < GridW; gx++)
+                {
+                    float ux = gx - 82f;
+                    int idx = gz * GridW + gx;
+                    if (terrainCollider)
+                    {
+                        var wp = board.TransformPoint(new Vector3(ux, 30f, uz) * BoardMap.Yard);
+                        if (terrainCollider.Raycast(new Ray(wp, down), out var hit, rayLen))
+                        {
+                            groundY[idx] = board.InverseTransformPoint(hit.point).y;
+                            groundN[idx] = board.InverseTransformDirection(hit.normal).normalized;
+                            continue;
+                        }
+                    }
+                    groundY[idx] = BoardMap.Height(ux, uz) * BoardMap.Yard;
+                    float hL = BoardMap.Height(ux - 0.5f, uz);
+                    float hR = BoardMap.Height(ux + 0.5f, uz);
+                    float hD = BoardMap.Height(ux, uz - 0.5f);
+                    float hU = BoardMap.Height(ux, uz + 0.5f);
+                    groundN[idx] = new Vector3(hL - hR, 1f, hD - hU).normalized;
+                }
+            }
+            groundBaked = true;
+        }
+
+        /// <summary>地形网格上 Unity 本地坐标 (x, z) 码处的落点（本地米）和法线（本地）。优先查预烘焙高度表零 Raycast。</summary>
         public (Vector3 pos, Vector3 up) Ground(float ux, float uz)
         {
+            if (groundBaked)
+            {
+                float fx = Mathf.Clamp(ux + 82f, 0f, GridW - 1.001f);
+                float fz = Mathf.Clamp(uz + 70f, 0f, GridH - 1.001f);
+                int x0 = (int)fx, z0 = (int)fz;
+                float tx = fx - x0, tz = fz - z0;
+                int row0 = z0 * GridW + x0, row1 = row0 + GridW;
+                float y = (groundY[row0] * (1f - tx) + groundY[row0 + 1] * tx) * (1f - tz)
+                        + (groundY[row1] * (1f - tx) + groundY[row1 + 1] * tx) * tz;
+                Vector3 n = (groundN[row0] * (1f - tx) + groundN[row0 + 1] * tx) * (1f - tz)
+                          + (groundN[row1] * (1f - tx) + groundN[row1 + 1] * tx) * tz;
+                return (new Vector3(ux * BoardMap.Yard, y, uz * BoardMap.Yard), n.sqrMagnitude > 1e-6f ? n.normalized : Vector3.up);
+            }
             var wp = board.TransformPoint(new Vector3(ux, 30f, uz) * BoardMap.Yard);
             if (terrainCollider && terrainCollider.Raycast(new Ray(wp, -board.up), out var hit, 5f))
                 return (board.InverseTransformPoint(hit.point), board.InverseTransformDirection(hit.normal).normalized);
@@ -194,18 +352,39 @@ namespace WarTable.Game
                         }
                     }
                 }
+            if (views.Count < battle.Agents.Count)
+                foreach (var a in battle.Agents)
+                    if (!views.ContainsKey(a.Id)) Spawn(a);
             if (battle.Winner.HasValue) FigureView.Victor = battle.Winner;
             if (mobaView && battle.Moba != null) mobaView.SyncFromSim(battle.Moba, events, dt);
-            foreach (var v in views.Values) v.Update(dt);
+            if (fogView) fogView.Sync(dt);
+            bool hasFog = battle.Moba != null && !battle.Winner.HasValue;
+            foreach (var v in views.Values)
+            {
+                if (hasFog)
+                {
+                    bool vis = v.Agent.Alive
+                        ? battle.Moba!.Fog.IsAgentVisibleTo(0, v.Agent, battle)
+                        : (v.Agent.Team == 0 || battle.Moba!.Fog.IsPointVisible(0, v.Agent.X, v.Agent.Z));
+                    v.SetFogVisible(vis);
+                }
+                else
+                {
+                    v.SetFogVisible(true);
+                }
+                v.Update(dt);
+            }
             SyncMissiles();
         }
 
         void SyncMissiles()
         {
             int na = 0, nj = 0, nb = 0; bool tracer = Settings.Era == 2 && boltMatTracer; bool space = Settings.Era == 4 && boltMatSpaceOurs; bool bolts = (Settings.Era == 3 || tracer || space) && boltPrefab;
+            bool hasFog = battle?.Moba != null && !battle.Winner.HasValue;
             foreach (var p in battle.Projectiles)
             {
                 if (p.Taken) continue;
+                if (hasFog && p.Team != 0 && !battle!.Moba!.Fog.IsPointVisible(0, p.X, p.Z)) continue;
                 if (bolts && !(tracer && p.Kind == "javelin"))
                 {
                     if (p.Stuck) continue;   // 光束命中就没了

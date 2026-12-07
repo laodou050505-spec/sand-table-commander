@@ -33,20 +33,20 @@ namespace WarTable.XR
     /// </summary>
     public static class TrayRules
     {
-        /// <summary>玩家缩放范围：0.5×（整盘约 75 cm）到 2×（俯看细节）。</summary>
-        public const float MinScale = 0.5f, MaxScale = 2f;
+        /// <summary>玩家缩放范围：0.42×（适配 164×140 扩容浮岛）到 2×（俯看细节）。</summary>
+        public const float MinScale = 0.42f, MaxScale = 2f;
         /// <summary>托盘近边离头的最小水平距离：别让托盘戳进肚子。</summary>
         public const float NearGap = 0.22f;
         /// <summary>
-        /// 11-09 别人试玩：一摆下来沙盘太大、贴在脸前，看不到东西。第一次摆放：缩到 0.8×（整盘约 1.2 × 1.0 m），
-        /// 近边离头水平 PlaceGap，正对玩家视线方向（不再跟手掌偏到一边）；手掌只用来定桌面高度。之后双手捏圆扣可以挪 / 缩放。
+        /// 适配 164 × 140 码 1.4× 扩容沙盘：默认初始缩放 0.62×（约 1.02 × 0.87 m），
+        /// 坐姿下既能一眼尽览双路四塔与野区、又不至于贴脸压迫；近边离头水平 PlaceGap，正对玩家视线方向。
         /// </summary>
-        public const float FirstScale = 0.8f, PlaceGap = 0.3f;
+        public const float FirstScale = 0.62f, PlaceGap = 0.36f;
         /// <summary>
         /// 11-16 用户：有人坐着玩、有人站着玩，沙盘要能上下调 → 不再要求先用手掌按桌面：沙盘直接出现在玩家正前方、
-        /// 眼睛下方 EyeDrop（坐着约等于桌面高度，站着约在腰上），之后捏住把手可以连高度一起挪。
+        /// 眼睛下方 EyeDrop（微抬头可见前缘与就位钮，兼顾自然伸手高度），之后捏住把手可以连高度一起挪。
         /// </summary>
-        public const float EyeDrop = 0.5f;
+        public const float EyeDrop = 0.38f;
         /// <summary>沉浸模式（11-16 用户选 A：铺满房间地面、兵到脚踝小腿）：默认 8 倍（整盘约 11 × 9 m，兵高约 17 cm），双手可在 4–14 倍之间缩放。</summary>
         public const float ImmScale = 8f, ImmMin = 4f, ImmMax = 14f;
 

@@ -25,7 +25,7 @@ namespace WarTable.XR
         public Transform sun;
         Quaternion sunLocal;
         /// <summary>1× 时托盘外沿半宽（米，含边框）：沙盘本地 (内沿 + 框宽) × BoardScale。</summary>
-        public float halfX = 0.7475f, halfZ = 0.632f;
+        public float halfX = 0.87f, halfZ = 0.75f;
         /// <summary>沙盘根节点在托盘底面上方多高（米，1× 时）：地台基面到桌面 4.5 cm × BoardScale。</summary>
         public float lift = 0.052f;
 
@@ -92,6 +92,9 @@ namespace WarTable.XR
 
         void Start()
         {
+            // 按当前沙盘尺寸强同步外沿半宽与半深（防止场景序列化旧值造成位置穿模）
+            halfX = (WarTable.BoardMap.HalfX * WarTable.BoardMap.Yard + 0.05f) * WarTable.BoardMap.BoardScale;
+            halfZ = (WarTable.BoardMap.HalfZ * WarTable.BoardMap.Yard + 0.05f) * WarTable.BoardMap.BoardScale;
             started = true;
             if (sun) sunLocal = Quaternion.Inverse(board.rotation) * sun.rotation;
             if (!xr) { Placed = true; return; }   // 编辑器：沙盘在原地（封面阶段由 WarGame 藏起来）
@@ -143,7 +146,8 @@ namespace WarTable.XR
                 var f = input.cam.transform.forward; f.y = 0; f = f.sqrMagnitude < 1e-4f ? Vector3.forward : f.normalized;
                 float yaw = Mathf.Atan2(-f.x, -f.z) * Mathf.Rad2Deg, s = LifeScale;
                 Immersive = true;
-                Pose = new TrayPose { pos = PosFor(0, BoardMap.HalfZ - 12, yaw, s), yaw = yaw, scale = s };
+                // 站于蓝方内城门石道中央 (0, 40.5)：避开首发骑士 (0, 29.0) 与主堡内部 (0, 49.0)，前望宽阔己方军阵与战场
+                Pose = new TrayPose { pos = PosFor(0, 40.5, yaw, s), yaw = yaw, scale = s };
             }
             else { Immersive = false; Pose = tablePose; }
             Apply();

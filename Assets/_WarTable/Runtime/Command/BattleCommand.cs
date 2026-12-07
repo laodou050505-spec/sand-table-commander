@@ -45,6 +45,7 @@ namespace WarTable.Command
         readonly Dictionary<string, MobaPickTarget> queuedMoba = new();
         double lastAmbushSayT = -10.0;
         public MobaState? Moba => battle.Moba;
+        public double BattleTime => battle.Time;
         double attackClock;
         /// <summary>离目标敌军多近（码）开始冲锋。</summary>
         const double AttackRange = 12, RangedAttackRange = 40;
@@ -66,6 +67,8 @@ namespace WarTable.Command
         readonly Dictionary<string, int> startCounts = new();
         /// <summary>本局布阵期或交战期玩家是否已经下过至少一次指令。</summary>
         public bool AnyPlayerCommand { get; private set; }
+        /// <summary>桌面键鼠预览允许左键直接单击蓝旗选中/取消，头显端保持 false 防误触。</summary>
+        public bool AllowClickSelect;
         /// <summary>布阵期预定了进攻目标或战略点目标的部队数。</summary>
         public int QueuedCount => queued.Count + queuedMoba.Count;
         /// <summary>交战中是否全部我军都还处于原地待命（玩家未下令）。</summary>
@@ -164,17 +167,31 @@ namespace WarTable.Command
             IEnumerable<Agent> list = g != null ? groupsNow[team][g] : AllGroups.SelectMany(k => groupsNow[team][k]);
             double x = 0, z = 0; int n = 0;
             foreach (var a in list) { x += a.X; z += a.Z; n++; }
-            if (n == 0) n = 1;
+            if (n == 0)
+            {
+                if (battle.Moba != null)
+                {
+                    var kp = battle.Moba.KeepOf(team);
+                    if (kp != null) return new P2(kp.Cx, kp.Cz);
+                    return new P2(0.0, team == Foe ? -49.0 : 49.0);
+                }
+                return new P2(0.0, 0.0);
+            }
             return new P2(x / n, z / n);
         }
 
         void RefreshGroups()
         {
+            bool isMoba = battle.Moba != null;
             foreach (var team in new[] { Me, Foe }) foreach (var g in AllGroups) groupsNow[team][g].Clear();
             foreach (var a in battle.Agents)
             {
                 if (!a.Alive || a.Gone || a.Routed) continue;
-                groupsNow[a.Team][Groups.GroupOf(a.Troop.Role)].Add(a);
+                if (isMoba && a.IsLaneMinion) continue;
+                // 真战争迷雾过滤：仅当场终局揭示、或处于己方实时视野且非草丛隐身时，敌军才进入可见旗牌/索敌分组
+                if (isMoba && a.Team == Foe && !battle.Winner.HasValue && !battle.Moba!.Fog.IsAgentVisibleTo(Me, a, battle))
+                    continue;
+                groupsNow[a.Team][Groups.GroupOf(a, isMoba)].Add(a);
             }
             foreach (var g in AllGroups) if (groupsNow[Me][g].Count == 0) { Selected.Remove(g); following.Remove(g); attacking.Remove(g); }
         }
@@ -250,6 +267,74 @@ namespace WarTable.Command
                     case CommanderUltimateEvent cu when cu.Team == Me:
                         Say(Loc.T("say.ultCast"), true);
                         break;
+                    case EnemyIntentEvent ei:
+                        Say(ei.Label, true);
+                        break;
+                    case ReinforceSummonEvent rs:
+                    {
+                        bool zh = Loc.Current == Loc.Lang.Zh;
+                        string laneZh = rs.Lane < 0 ? "西路" : "东路";
+                        string kindZh = rs.Kind == "siege" ? "攻城重装" : rs.Kind == "spear" ? "反骑枪阵" : "奇兵突袭";
+                        if (rs.Team == Me)
+                            Say(zh ? $"空降精锐至{laneZh}：【{kindZh}】×{rs.Count} 已投入战斗！" : $"Reinforcements dropped {(rs.Lane < 0 ? "West" : "East")}: {rs.Kind} x{rs.Count}");
+                        else
+                            Say(zh ? $"敌军在{laneZh}召出【{kindZh}】援军！" : $"Enemy summoned {rs.Kind} in {(rs.Lane < 0 ? "West" : "East")}!", true);
+                        break;
+                    }
+                    case ColossusAwakenEvent:
+                    {
+                        bool zh = Loc.Current == Loc.Lang.Zh;
+                        Say(zh ? "⚠ 灭世警报：红方远古【黑曜熔岩巨神】破地参战！" : "⚠ TITAN AWAKENS: Obsidian Colossus rises on enemy front!", true);
+                        break;
+                    }
+                    case ColossusTelegraphEvent:
+                    {
+                        bool zh = Loc.Current == Loc.Lang.Zh;
+                        Say(zh ? "⚠ 【黑曜巨神】抬锤蓄力重砸！用【天剑】劈向红圈或巨神可打断并奖+20功！" : "⚠ COLOSSUS SMASH incoming! Strike red zone with [Skyblade] to interrupt (+20 Merit)!", true);
+                        break;
+                    }
+                    case ColossusInterruptEvent ci:
+                    {
+                        bool zh = Loc.Current == Loc.Lang.Zh;
+                        Say(zh ? $"★ 天剑显威！成功打断巨神重砸并返奖 +{ci.BonusMerit} 功与 +80 金！" : $"★ TITAN INTERRUPTED by Skyblade! +{ci.BonusMerit} Merit & +80g!", true);
+                        break;
+                    }
+                    case TechUpgradeEvent tu when tu.Team == Me:
+                    {
+                        bool zh = Loc.Current == Loc.Lang.Zh;
+                        if (tu.Started)
+                            Say(zh ? $"★ 正在研发【T{tu.NewTier} 科技】！解锁更强兵种" : $"★ Researching [Tech T{tu.NewTier}]!", true);
+                        else
+                            Say(zh ? $"★ 【T{tu.NewTier} 科技】研发完成！高阶兵种已全面解锁" : $"★ [Tech T{tu.NewTier}] Complete! Elite units unlocked!", true);
+                        break;
+                    }
+                    case CapturePointEvent cp:
+                    {
+                        bool zh = Loc.Current == Loc.Lang.Zh;
+                        if (cp.Team == Me)
+                            Say(zh ? $"★ 占领【{cp.PointName}】！军费收入显著提升" : $"★ Captured [{cp.PointName}]! +Income Boost", true);
+                        else
+                            Say(zh ? $"⚠ 敌军夺占【{cp.PointName}】！我方失去该处视野与矿税" : $"⚠ Enemy captured [{cp.PointName}]!", true);
+                        break;
+                    }
+                    case UnitTrainedEvent ut when ut.Team == Me:
+                    {
+                        bool zh = Loc.Current == Loc.Lang.Zh;
+                        var ld = battle.Moba?.Loadouts != null && Me < battle.Moba.Loadouts.Length ? battle.Moba.Loadouts[Me] : null;
+                        var rec = TeamEconomy.GetTrainRecipe(Me, ut.Kind, ut.TechTier, ld);
+                        string laneZh = ut.Lane < 0 ? "西路" : "东路";
+                        Say(zh ? $"出兵【{rec.NameZh}】×{ut.Count} 至{laneZh}防线（消耗 {ut.Cost:0} 金）" : $"Trained [{rec.NameEn}] x{ut.Count} ({ut.Cost:0}g)");
+                        break;
+                    }
+                    case DragonStrikeEvent ds:
+                    {
+                        bool zh = Loc.Current == Loc.Lang.Zh;
+                        if (ds.Team == Me)
+                            Say(zh ? $"★ 我方夺取战旗！" : "★ War Banner Captured!", true);
+                        else
+                            Say(zh ? $"⚠ 敌军夺占战旗！" : "⚠ Enemy seized War Banner!", true);
+                        break;
+                    }
                 }
             }
         }
@@ -259,11 +344,26 @@ namespace WarTable.Command
         static Grp ToGrp(string g) => g == Groups.Arch ? Grp.Arch : g == Groups.Cav ? Grp.Cav : g == Groups.Ha ? Grp.Ha : Grp.Inf;
         static string FromGrp(Grp g) => g == Grp.Arch ? Groups.Arch : g == Grp.Cav ? Groups.Cav : g == Grp.Ha ? Groups.Ha : Groups.Inf;
 
-        string SelectedLabel() => string.Join(Loc.T("group.join"), Selected.Select(g => Loc.T("group." + g)));
+        /// <summary>返回当前模式下的编组显示名称（MOBA 下突出战术职能分工）。</summary>
+        public string GroupLabel(string g)
+        {
+            if (battle.Moba == null) return Loc.T("group." + g);
+            bool zh = Loc.Current == Loc.Lang.Zh;
+            return g switch
+            {
+                Groups.Inf  => zh ? "攻城队" : "Siege Squad",
+                Groups.Arch => zh ? "远程队" : "Ranged Squad",
+                Groups.Cav  => zh ? "奇兵队" : "Raider Squad",
+                Groups.Ha   => zh ? "枪阵队" : "Spear Line",
+                _           => Loc.T("group." + g),
+            };
+        }
+
+        string SelectedLabel() => string.Join(Loc.T("group.join"), Selected.Select(GroupLabel));
 
         // ------------------------------------------------------------ 军令
 
-        List<BlockPlan> BlocksOf(string g) => plan.Where(b => b.Team == Me && Deploy.BlockGroup(b) == g).ToList();
+        List<BlockPlan> BlocksOf(string g) => plan.Where(b => b.Team == Me && Deploy.BlockGroup(b, battle.Moba != null) == g).ToList();
 
         void SendPlan()
         {
@@ -342,6 +442,23 @@ namespace WarTable.Command
                 };
             }
 
+            foreach (var cp in moba.CapturePoints)
+            {
+                double cpd = Math.Sqrt((at.x - cp.Cx) * (at.x - cp.Cx) + (at.z - cp.Cz) * (at.z - cp.Cz));
+                if (cpd <= cp.Radius + 2.5)
+                {
+                    return new MobaPickTarget
+                    {
+                        kind = MobaOrderKind.CaptureAltar,
+                        id = cp.Id,
+                        label = cp.Name,
+                        x = cp.Cx,
+                        z = cp.Cz,
+                        radius = cp.Radius,
+                    };
+                }
+            }
+
             var altar = moba.Altar;
             double ad = Math.Sqrt((at.x - altar.Cx) * (at.x - altar.Cx) + (at.z - altar.Cz) * (at.z - altar.Cz));
             if (ad <= altar.Radius + 2.5)
@@ -349,29 +466,12 @@ namespace WarTable.Command
                 return new MobaPickTarget
                 {
                     kind = MobaOrderKind.CaptureAltar,
-                    id = "altar",
+                    id = "center",
                     label = Loc.T("moba.altar"),
                     x = altar.Cx,
                     z = altar.Cz,
                     radius = altar.Radius,
                 };
-            }
-
-            foreach (var r in moba.Runes)
-            {
-                double rd = Math.Sqrt((at.x - r.Cx) * (at.x - r.Cx) + (at.z - r.Cz) * (at.z - r.Cz));
-                if (rd <= r.Radius + 3.2)
-                {
-                    return new MobaPickTarget
-                    {
-                        kind = MobaOrderKind.TakeRune,
-                        id = r.Id,
-                        label = Loc.T("moba.rune." + r.Id),
-                        x = r.Cx,
-                        z = r.Cz,
-                        radius = r.Radius + 0.8,
-                    };
-                }
             }
 
             foreach (var bz in moba.Bushes)
@@ -397,8 +497,9 @@ namespace WarTable.Command
         public void ExecMobaOrder(string g, MobaPickTarget mt)
         {
             if (groupsNow[Me][g].Count == 0) return;
-            string label = Loc.T("group." + g);
+            string label = GroupLabel(g);
             AnyPlayerCommand = true;
+            battle.Moba?.CommandLog.Record(Me, battle.Time, MatchCommandKind.MobaOrder, new[] { g }, mt.x, mt.z, stringArg: mt.id, intArg: (int)mt.kind);
             if (Deploying)
             {
                 queued.Remove(g);
@@ -418,19 +519,231 @@ namespace WarTable.Command
             attacking.Remove(g);
             holdGround.Remove(g);
             falling.Remove(g);
+            if (mt.kind == MobaOrderKind.AmbushBush)
+                ai.SetStance(Me, new List<string> { g }, UnitStance.StealthHold);
+            else if (ai.GetStance(Me, g) == UnitStance.StealthHold)
+                ai.SetStance(Me, new List<string> { g }, mt.kind == MobaOrderKind.AttackStruct ? UnitStance.Aggressive : UnitStance.Guard);
             ai.SetMobaOrder(Me, new List<string> { g }, mt.kind, mt.id, mt.x, mt.z);
-            string liveKey = mt.kind switch
+            bool zh = Loc.Current == Loc.Lang.Zh;
+            if (mt.kind == MobaOrderKind.CaptureAltar)
+                Say(zh ? $"派【{label}】前去占领【{mt.label}】！" : $"Sending [{label}] to capture [{mt.label}]");
+            else if (mt.kind == MobaOrderKind.AmbushBush)
+                Say(zh ? $"【{label}】已切[静默潜伏]并潜入草丛（未经指令绝不破隐）" : $"[{label}] sneaking into brush [StealthHold]");
+            else
             {
-                MobaOrderKind.AttackStruct => "say.mobaStruct",
-                MobaOrderKind.CaptureAltar => "say.mobaAltar",
-                MobaOrderKind.TakeRune => "say.mobaRune",
-                _ => "say.mobaBush",
-            };
-            Say(Loc.F(liveKey, label, mt.label));
+                string liveKey = mt.kind == MobaOrderKind.AttackStruct ? "say.mobaStruct" : "say.mobaRune";
+                Say(Loc.F(liveKey, label, mt.label));
+            }
             Ordered?.Invoke(mt.kind == MobaOrderKind.AttackStruct ? "attack" : "move", new[] { g });
         }
 
-        /// <summary>主动释放指挥官军功技：天剑破界大招（可在指定落点轰击或自动追索密集敌群）。</summary>
+        /// <summary>轻 RTS 核心造兵：花费军费按当前科技阶训练并部署至指定分路（-1=西路, +1=东路）。</summary>
+        public bool TrainUnit(string kind, int lane)
+        {
+            var moba = battle.Moba;
+            if (moba == null || Winner != null || Deploying)
+            {
+                Say(Loc.T("say.notYet"));
+                Feedback?.Invoke("deny");
+                return false;
+            }
+            if (kind is not ("siege" or "spear" or "raid" or "archer"))
+            {
+                Say(Loc.Current == Loc.Lang.Zh ? $"未知兵种指令：{kind}" : $"Unknown unit kind: {kind}");
+                Feedback?.Invoke("deny");
+                return false;
+            }
+
+            var eco = moba.Economy[Me];
+            var ld = moba.Loadouts != null && Me < moba.Loadouts.Length ? moba.Loadouts[Me] : null;
+            var recipe = TeamEconomy.GetTrainRecipe(Me, kind, eco.TechTier, ld);
+            if (eco.Gold < recipe.Cost)
+            {
+                int cur = (int)Math.Floor(eco.Gold);
+                Say(Loc.Current == Loc.Lang.Zh
+                    ? $"军费不足（{cur}/{(int)recipe.Cost}金）：占领资源据点或击杀敌军可加速获取"
+                    : $"Need {(int)recipe.Cost} Gold ({cur}/{(int)recipe.Cost})");
+                Feedback?.Invoke("deny");
+                return false;
+            }
+
+            int alive = battle.CountAlive(Me, excludeRouted: true);
+            if (alive + recipe.TroopIds.Length > TeamEconomy.PopCap)
+            {
+                Say(Loc.Current == Loc.Lang.Zh
+                    ? $"人口已近上限（{alive}/{TeamEconomy.PopCap}），请先调遣现有部队作战！"
+                    : $"Population cap ({alive}/{TeamEconomy.PopCap}) reached!");
+                Feedback?.Invoke("deny");
+                return false;
+            }
+
+            string grp = kind == "siege" ? Groups.Inf : kind == "spear" ? Groups.Ha : kind == "archer" ? Groups.Arch : Groups.Cav;
+            int prevCount = groupsNow[Me][grp].Count;
+            if (!battle.TryTrainUnit(Me, kind, lane))
+            {
+                Feedback?.Invoke("deny");
+                return false;
+            }
+
+            AnyPlayerCommand = true;
+            RefreshGroups();
+            int normLane = lane < 0 ? -1 : 1;
+
+            if (prevCount == 0)
+            {
+                Selected.Clear();
+                Selected.Add(grp);
+                var gc = Centroid(Me, grp);
+                ai.SetStance(Me, new List<string> { grp }, UnitStance.Guard);
+                ai.MoveTo(Me, new List<string> { grp }, gc.x, gc.z, CommandLogic.YawToward(0.0 - gc.x, -49.0 - gc.z));
+                Say(Loc.Current == Loc.Lang.Zh
+                    ? $"✦ 【{recipe.NameZh}】出营集结！已选中可右键沙盘调遣"
+                    : $"✦ [{recipe.NameEn}] Ready! Right-click to deploy", true);
+            }
+
+            moba.CommandLog.Record(Me, battle.Time, MatchCommandKind.TrainUnit, new[] { grp }, stringArg: kind, intArg: normLane);
+            Feedback?.Invoke("select");
+            Ordered?.Invoke("move", new[] { grp });
+            return true;
+        }
+
+        /// <summary>轻 RTS 科技升本（T1→T2→T3）：消耗军费开启研究并在结束后解锁高阶精锐兵种。</summary>
+        public bool UpgradeTech()
+        {
+            var moba = battle.Moba;
+            if (moba == null || Winner != null || Deploying)
+            {
+                Say(Loc.T("say.notYet"));
+                Feedback?.Invoke("deny");
+                return false;
+            }
+            var eco = moba.Economy[Me];
+            if (eco.TechTier >= 3)
+            {
+                Say(Loc.Current == Loc.Lang.Zh ? "科技已达最高阶 T3（重锤/骑士/重弩全解锁）" : "Already at Max Tech T3!");
+                Feedback?.Invoke("deny");
+                return false;
+            }
+            if (eco.UpgradingTech)
+            {
+                Say(Loc.Current == Loc.Lang.Zh
+                    ? $"T{eco.TechTier + 1} 科技研发中（剩余 {Math.Ceiling(eco.TechUpgradeRemaining):0}s）"
+                    : $"Upgrading to T{eco.TechTier + 1} ({Math.Ceiling(eco.TechUpgradeRemaining):0}s left)");
+                Feedback?.Invoke("deny");
+                return false;
+            }
+            double cost = eco.NextTechCost();
+            if (eco.Gold < cost)
+            {
+                Say(Loc.Current == Loc.Lang.Zh
+                    ? $"升本 T{eco.TechTier + 1} 需 {cost:0} 金（当前 {(int)Math.Floor(eco.Gold)} 金）"
+                    : $"Need {cost:0} Gold for Tech T{eco.TechTier + 1} (have {(int)Math.Floor(eco.Gold)})");
+                Feedback?.Invoke("deny");
+                return false;
+            }
+            if (!battle.TryUpgradeTech(Me))
+            {
+                Feedback?.Invoke("deny");
+                return false;
+            }
+            AnyPlayerCommand = true;
+            moba.CommandLog.Record(Me, battle.Time, MatchCommandKind.UpgradeTech, intArg: eco.TechTier + 1);
+            Feedback?.Invoke("select");
+            Say(Loc.Current == Loc.Lang.Zh
+                ? $"★ 开始研发【T{eco.TechTier + 1} 科技】（耗时 {eco.TechUpgradeTotal:0}s）！"
+                : $"★ Researching Tech T{eco.TechTier + 1} ({eco.TechUpgradeTotal:0}s)!", true);
+            return true;
+        }
+
+        /// <summary>查询己方指定编组当前交战姿态。</summary>
+        public UnitStance StanceOf(string g) => ai.GetStance(Me, g);
+
+        /// <summary>查询己方指定编组姿态短徽标。</summary>
+        public string StanceShortZh(string g) => StanceOf(g) switch
+        {
+            UnitStance.Aggressive => Loc.Current == Loc.Lang.Zh ? "攻" : "ATK",
+            UnitStance.StealthHold => Loc.Current == Loc.Lang.Zh ? "潜" : "STL",
+            _ => Loc.Current == Loc.Lang.Zh ? "守" : "GRD",
+        };
+
+        /// <summary>循环切换选中编组的三态交战姿态：Guard(守) -> StealthHold(潜) -> Aggressive(攻)。</summary>
+        public UnitStance CycleSelectedStance()
+        {
+            RefreshGroups();
+            var targets = Selected.Where(g => groupsNow[Me][g].Count > 0).ToList();
+            if (targets.Count == 0)
+                targets = AllGroups.Where(g => groupsNow[Me][g].Count > 0).ToList();
+            if (targets.Count == 0)
+            {
+                Feedback?.Invoke("deny");
+                return UnitStance.Guard;
+            }
+            var cur = ai.GetStance(Me, targets[0]);
+            var next = cur switch
+            {
+                UnitStance.Guard => UnitStance.StealthHold,
+                UnitStance.StealthHold => UnitStance.Aggressive,
+                _ => UnitStance.Guard,
+            };
+            SetSelectedStance(next, targets);
+            return next;
+        }
+
+        /// <summary>为指定或当前选中编组设定明确的交战姿态。</summary>
+        public bool SetSelectedStance(UnitStance stance, List<string>? explicitGroups = null)
+        {
+            if (Winner != null) return false;
+            RefreshGroups();
+            var targets = explicitGroups ?? Selected.Where(g => groupsNow[Me][g].Count > 0).ToList();
+            if (targets.Count == 0)
+                targets = AllGroups.Where(g => groupsNow[Me][g].Count > 0).ToList();
+            if (targets.Count == 0) return false;
+
+            ai.SetStance(Me, targets, stance);
+            if (!Deploying && stance == UnitStance.StealthHold)
+            {
+                foreach (var g in targets)
+                {
+                    attacking.Remove(g);
+                    following.Remove(g);
+                    var mo = ai.MobaOrderMap[Me][g];
+                    if (mo.Kind == MobaOrderKind.AttackStruct)
+                    {
+                        ai.ClearMobaOrder(Me, new List<string> { g });
+                        var gc = Centroid(Me, g);
+                        ai.MoveTo(Me, new List<string> { g }, gc.x, gc.z, CommandLogic.YawToward(0.0 - gc.x, -49.0 - gc.z));
+                    }
+                }
+            }
+            else if (!Deploying && stance == UnitStance.Aggressive)
+            {
+                foreach (var g in targets)
+                {
+                    if (ai.OrdersMap[Me][g].Order == Orders.Hold && (!ai.MobaOrderMap[Me].TryGetValue(g, out var mo) || mo.Kind == MobaOrderKind.None))
+                        ai.SetOrder(Me, new List<string> { g }, Orders.Auto, 0, 0, 0);
+                }
+            }
+
+            AnyPlayerCommand = true;
+            battle.Moba?.CommandLog.Record(Me, battle.Time, MatchCommandKind.SetStance, targets.ToArray(), intArg: (int)stance);
+            bool zh = Loc.Current == Loc.Lang.Zh;
+            string lbl = string.Join(Loc.T("group.join"), targets.Select(GroupLabel));
+            string desc = stance switch
+            {
+                UnitStance.StealthHold => zh ? $"【{lbl}】姿态切为 [静默潜伏]：不主动开火或追击破隐" : $"[{lbl}] Stance -> [Stealth Hold]",
+                UnitStance.Aggressive => zh ? $"【{lbl}】姿态切为 [主动进攻]：积极索敌与推塔" : $"[{lbl}] Stance -> [Aggressive]",
+                _ => zh ? $"【{lbl}】姿态切为 [原地警戒]：驻守防线反击近敌" : $"[{lbl}] Stance -> [Guard]",
+            };
+            Say(desc);
+            Feedback?.Invoke("select");
+            Ordered?.Invoke("hold", targets);
+            return true;
+        }
+
+        /// <summary>兼容旧调用签名：直接转发到轻 RTS 自主造兵 TrainUnit。</summary>
+        public bool SummonReinforcement(string kind, int lane) => TrainUnit(kind, lane);
+
+        /// <summary>主动释放指挥官军功技：天剑破界大招（传入坐标时精准手选轰击，未传则锁密集敌群）。</summary>
         public bool CastUltimate(double? tx = null, double? tz = null)
         {
             var moba = battle.Moba;
@@ -450,6 +763,7 @@ namespace WarTable.Command
             if (battle.TryCastUltimate(Me, tx, tz))
             {
                 AnyPlayerCommand = true;
+                moba.CommandLog.Record(Me, battle.Time, MatchCommandKind.CastUltimate, x: tx ?? 0.0, z: tz ?? 0.0);
                 Say(Loc.T("say.ultCast"), true);
                 Feedback?.Invoke("boom");
                 return true;
@@ -490,6 +804,175 @@ namespace WarTable.Command
             Selected.Clear();
         }
 
+        /// <summary>查询我方指定兵种军团当前的存活人数。</summary>
+        public int CountGroup(string g) => groupsNow[Me].TryGetValue(g, out var list) ? list.Count : 0;
+
+        /// <summary>检查当前是否存在任意存活我方单位落于 (x, z) 半径 radius 码内（供箭塔射程警戒圈使用）。</summary>
+        public bool HasOwnAgentWithin(double x, double z, double radius)
+        {
+            double r2 = radius * radius;
+            foreach (var a in battle.Agents)
+            {
+                if (!a.Alive || a.Gone || a.Routed || a.Team != Me) continue;
+                double dx = a.X - x, dz = a.Z - z;
+                if (dx * dx + dz * dz <= r2) return true;
+            }
+            return false;
+        }
+
+        /// <summary>单选指定我方主力军团（从 3D 指挥台左侧快捷编组棋座拍按触发）。</summary>
+        public bool SelectOnly(string g)
+        {
+            RefreshGroups();
+            if (!groupsNow[Me].TryGetValue(g, out var list) || list.Count == 0) return false;
+            Selected.Clear();
+            Selected.Add(g);
+            AnyPlayerCommand = true;
+            Feedback?.Invoke("select");
+            Say(Loc.Current == Loc.Lang.Zh
+                ? $"已选中【{GroupLabel(g)}】— 在沙盘点地/滑线即可调兵"
+                : $"Selected [{GroupLabel(g)}] — tap or drag on board");
+            return true;
+        }
+
+        /// <summary>将指定我方主力军团直接派往沙盘目标点（从 3D 指挥台左侧棋座捏拖直派）。</summary>
+        public bool OrderSquadTo(string g, double x, double z)
+        {
+            RefreshGroups();
+            if (!groupsNow[Me].TryGetValue(g, out var list) || list.Count == 0) return false;
+            var at = new P2(x, z);
+            Selected.Clear();
+            Selected.Add(g);
+            var foe = FoeAt(at);
+            var mt = MobaTargetAt(at);
+            bool preferStruct = mt.HasValue && mt.Value.kind == MobaOrderKind.AttackStruct
+                && Math.Sqrt((at.x - mt.Value.x) * (at.x - mt.Value.x) + (at.z - mt.Value.z) * (at.z - mt.Value.z)) <= mt.Value.radius + 2.2;
+            if (mt.HasValue && (preferStruct || foe == null)) ExecMobaOrder(g, mt.Value);
+            else if (foe != null && Deploying) Queue(foe);
+            else if (foe != null) Exec("attack:" + foe);
+            else { queuedMoba.Remove(g); MoveSelected(at); }
+            return true;
+        }
+
+        /// <summary>
+        /// 桌面 RTS 右键智能指派：保持当前 Selected 不清空，根据落点优先指派 MOBA 战略点（红塔/红堡/战旗/补给/草丛）、
+        /// 其次敌军目标，否则下达整队行军（并自动记录进 MatchCommandLog）。
+        /// </summary>
+        public bool SmartOrderSelectedTo(double x, double z)
+        {
+            if (Winner != null) return false;
+            RefreshGroups();
+            var groups = Selected.Where(g => groupsNow[Me][g].Count > 0).ToList();
+            if (groups.Count == 0) return false;
+
+            var at = new P2(x, z);
+            var foe = FoeAt(at);
+            var mt = MobaTargetAt(at);
+            bool preferStruct = mt.HasValue && mt.Value.kind == MobaOrderKind.AttackStruct
+                && Math.Sqrt((at.x - mt.Value.x) * (at.x - mt.Value.x) + (at.z - mt.Value.z) * (at.z - mt.Value.z)) <= mt.Value.radius + 2.2;
+
+            if (mt.HasValue && (preferStruct || foe == null))
+            {
+                foreach (var g in groups) ExecMobaOrder(g, mt.Value);
+                return true;
+            }
+            if (foe != null)
+            {
+                if (Deploying) Queue(foe);
+                else Exec("attack:" + foe);
+                return true;
+            }
+            foreach (var g in groups) queuedMoba.Remove(g);
+            MoveSelected(at);
+            return true;
+        }
+
+        /// <summary>
+        /// 联机 / 回放统一指令分发入口：支持蓝方(0)与红方(1)双边接收标准 MatchCommand 载荷执行并审计入流。
+        /// </summary>
+        public bool DispatchTeamCommand(int team, in MatchCommand cmd)
+        {
+            if (Winner != null || team < 0 || team > 1) return false;
+            RefreshGroups();
+            var groups = (cmd.Groups != null && cmd.Groups.Length > 0 ? cmd.Groups : AllGroups)
+                .Where(g => groupsNow[team][g].Count > 0)
+                .ToList();
+
+            switch (cmd.Kind)
+            {
+                case MatchCommandKind.SummonReinforce:
+                case MatchCommandKind.TrainUnit:
+                {
+                    if (battle.Moba == null) return false;
+                    string kind = string.IsNullOrEmpty(cmd.StringArg) ? "spear" : cmd.StringArg;
+                    if (!battle.TryTrainUnit(team, kind, cmd.IntArg)) return false;
+                    battle.Moba.CommandLog.Record(team, battle.Time, cmd.Kind, groups.ToArray(), cmd.X, cmd.Z, stringArg: kind, intArg: cmd.IntArg);
+                    return true;
+                }
+                case MatchCommandKind.UpgradeTech:
+                {
+                    if (battle.Moba == null) return false;
+                    if (!battle.TryUpgradeTech(team)) return false;
+                    battle.Moba.CommandLog.Record(team, battle.Time, MatchCommandKind.UpgradeTech, intArg: battle.Moba.Economy[team].TechTier + 1);
+                    return true;
+                }
+                case MatchCommandKind.SetStance:
+                {
+                    if (groups.Count == 0) return false;
+                    var stance = (UnitStance)Math.Clamp(cmd.IntArg, 0, 2);
+                    ai.SetStance(team, groups, stance);
+                    battle.Moba?.CommandLog.Record(team, battle.Time, MatchCommandKind.SetStance, groups.ToArray(), intArg: (int)stance);
+                    return true;
+                }
+                case MatchCommandKind.CastUltimate:
+                {
+                    if (battle.Moba == null) return false;
+                    if (!battle.TryCastUltimate(team, cmd.X, cmd.Z)) return false;
+                    battle.Moba.CommandLog.Record(team, battle.Time, MatchCommandKind.CastUltimate, x: cmd.X, z: cmd.Z);
+                    return true;
+                }
+                case MatchCommandKind.MobaOrder:
+                {
+                    if (battle.Moba == null || groups.Count == 0) return false;
+                    ai.SetMobaOrder(team, groups, (MobaOrderKind)cmd.IntArg, cmd.StringArg, cmd.X, cmd.Z);
+                    battle.Moba.CommandLog.Record(team, battle.Time, MatchCommandKind.MobaOrder, groups.ToArray(), cmd.X, cmd.Z, stringArg: cmd.StringArg, intArg: cmd.IntArg);
+                    return true;
+                }
+                case MatchCommandKind.Move:
+                {
+                    if (groups.Count == 0) return false;
+                    ai.ClearMobaOrder(team, groups);
+                    var enemyC = Centroid(1 - team, null);
+                    double yaw = CommandLogic.YawToward(enemyC.x - cmd.X, enemyC.z - cmd.Z);
+                    ai.MoveTo(team, groups, cmd.X, cmd.Z, yaw);
+                    battle.Moba?.CommandLog.Record(team, battle.Time, MatchCommandKind.Move, groups.ToArray(), cmd.X, cmd.Z);
+                    return true;
+                }
+                case MatchCommandKind.AttackGroup:
+                {
+                    if (groups.Count == 0) return false;
+                    ai.ClearMobaOrder(team, groups);
+                    var foeC = Centroid(1 - team, string.IsNullOrEmpty(cmd.StringArg) ? null : cmd.StringArg);
+                    ai.SetOrder(team, groups, Orders.Charge, foeC.x, foeC.z, 0);
+                    battle.Moba?.CommandLog.Record(team, battle.Time, MatchCommandKind.AttackGroup, groups.ToArray(), stringArg: cmd.StringArg);
+                    return true;
+                }
+                case MatchCommandKind.SquadOrder:
+                case MatchCommandKind.GlobalOrder:
+                {
+                    if (groups.Count == 0) return false;
+                    var ord = cmd.IntArg == 2 ? Orders.Retreat : cmd.IntArg == 1 ? Orders.Hold : Orders.Charge;
+                    ai.ClearMobaOrder(team, groups);
+                    var tc = Centroid(team, null);
+                    ai.SetOrder(team, groups, ord, tc.x, tc.z, 0);
+                    battle.Moba?.CommandLog.Record(team, battle.Time, cmd.Kind, groups.ToArray(), stringArg: cmd.StringArg, intArg: cmd.IntArg);
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        }
+
         /// <summary>小队令（11-20）：只给这一队下冲锋 / 坚守 / 撤退（临时只选它，用完清掉）。</summary>
         public static readonly string[] SquadOrders = { "charge", "hold", "retreat" };
         /// <summary>最近一次小队令（界面层闪图标）：哪支、哪道令、什么时候。</summary>
@@ -518,17 +1001,33 @@ namespace WarTable.Command
             }
             foreach (var x in sel) queued[x] = foe;
             AnyPlayerCommand = true;
-            Say(Loc.F("say.attack", SelectedLabel(), Loc.T("group." + foe)));
+            Say(Loc.F("say.attack", SelectedLabel(), GroupLabel(foe)));
             Ordered?.Invoke("aim", sel);   // 界面层：落令声、旗牌脉冲、金箭头、“目标·××”小牌
         }
 
         void MoveSelected(P2 at)
         {
             var groups = Selected.ToList();
+            if (groups.Count == 0) return;
+            if (battle.Moba != null)
+            {
+                var mt = MobaTargetAt(at);
+                if (mt.HasValue)
+                {
+                    foreach (var g in groups) ExecMobaOrder(g, mt.Value);
+                    return;
+                }
+            }
             var enemy = Centroid(Foe, null);
             double yaw = CommandLogic.YawToward(enemy.x - at.x, enemy.z - at.z);
             if (Deploying)
             {
+                if (battle.Moba != null)
+                {
+                    foreach (var g in groups)
+                        if (ai.GetStance(Me, g) == UnitStance.StealthHold)
+                            ai.SetStance(Me, new List<string> { g }, UnitStance.Guard);
+                }
                 double span = groups.Count > 1 ? 14 : 0;
                 for (int i = 0; i < groups.Count; i++)
                 {
@@ -539,10 +1038,17 @@ namespace WarTable.Command
             }
             else
             {
+                if (battle.Moba != null)
+                {
+                    foreach (var g in groups)
+                        if (ai.GetStance(Me, g) == UnitStance.StealthHold)
+                            ai.SetStance(Me, new List<string> { g }, UnitStance.Guard);
+                }
                 foreach (var g in groups) { following.Remove(g); attacking.Remove(g); holdGround.Remove(g); }
                 ai.MoveTo(Me, groups, at.x, at.z, yaw);
             }
             AnyPlayerCommand = true;
+            battle.Moba?.CommandLog.Record(Me, battle.Time, MatchCommandKind.Move, groups.ToArray(), at.x, at.z);
             Say(Loc.F("say.move", SelectedLabel()));
             Ordered?.Invoke("move", Selected.ToList());
         }
@@ -566,6 +1072,7 @@ namespace WarTable.Command
                 }
             }
             if (Deploying) SendPlan();
+            battle.Moba?.CommandLog.Record(Me, battle.Time, MatchCommandKind.Line, groups.ToArray(), x0, z0, x1, z1);
             Say(Loc.F("say.line", SelectedLabel()));
             Ordered?.Invoke("line", groups);
         }
@@ -625,19 +1132,24 @@ namespace WarTable.Command
             }
             if (cmd.StartsWith("attack:"))
             {
-                // 冲向指定的那支敌军：模拟层的冲锋是每个士兵各找最近的敌人、不认目标，
-                // 所以离得远时先列队开到它跟前（UpdateAttacks 每 0.5 秒跟着它走），进到 AttackRange 以内再冲锋
                 var foe = cmd.Substring(7);
+                ai.SetStance(Me, groups, UnitStance.Aggressive);
                 foreach (var g in groups) { attacking[g] = foe; holdGround.Remove(g); }
                 attackClock = 0;
                 UpdateAttacks(0);
-                Say(Loc.F("say.attack", label, Loc.T("group." + foe)));
+                battle.Moba?.CommandLog.Record(Me, battle.Time, MatchCommandKind.AttackGroup, groups.ToArray(), stringArg: foe);
+                Say(Loc.F("say.attack", label, GroupLabel(foe)));
                 Ordered?.Invoke("attack", groups);
                 return;
             }
             switch (cmd)
             {
-                case "charge": foreach (var g in groups) { holdGround.Remove(g); falling.Remove(g); } ai.SetOrder(Me, groups, Orders.Charge, c.x, c.z, 0); Say(Loc.F("say.charge", label)); break;
+                case "charge":
+                    ai.SetStance(Me, groups, UnitStance.Aggressive);
+                    foreach (var g in groups) { holdGround.Remove(g); falling.Remove(g); }
+                    ai.SetOrder(Me, groups, Orders.Charge, c.x, c.z, 0);
+                    Say(Loc.F("say.charge", label));
+                    break;
                 case "hold":
                     // 就地坚守：各部队站在自己现在的位置，面朝敌军
                     foreach (var g in groups)
@@ -645,6 +1157,7 @@ namespace WarTable.Command
                         var at = Centroid(Me, g); var enemy = Centroid(Foe, null);
                         ai.MoveTo(Me, new List<string> { g }, at.x, at.z, CommandLogic.YawToward(enemy.x - at.x, enemy.z - at.z));
                     }
+                    if (battle.Moba != null) ai.SetStance(Me, groups, UnitStance.Guard);
                     foreach (var g in groups) { holdGround.Add(g); attacking.Remove(g); following.Remove(g); }
                     Say(Loc.F("say.hold", label));
                     break;
@@ -679,6 +1192,11 @@ namespace WarTable.Command
                 case "tighter": ai.SetSpacing(Me, groups, 0.8); Say(Loc.F("say.tighter", label)); break;
                 case "looser": ai.SetSpacing(Me, groups, 1.25); Say(Loc.F("say.looser", label)); break;
                 case "holdFire":
+                    if (battle.Moba != null)
+                    {
+                        CycleSelectedStance();
+                        return;
+                    }
                     {
                         bool hold = !ai.HoldFireMap[Me][groups[0]];
                         ai.SetHoldFire(Me, groups, hold);
@@ -686,6 +1204,7 @@ namespace WarTable.Command
                         break;
                     }
             }
+            battle.Moba?.CommandLog.Record(Me, battle.Time, MatchCommandKind.GlobalOrder, groups.ToArray(), stringArg: cmd);
             Ordered?.Invoke(cmd, groups);
         }
 
@@ -745,7 +1264,20 @@ namespace WarTable.Command
             switch (t.kind)
             {
                 case TargetKind.Own:
-                    // 11-09 用户：只留拖动——捏住令牌没拖开就松手，什么都不发生（不再“点一下 = 选中”）
+                    if (!AllowClickSelect || groupsNow[Me][g].Count == 0) break;
+                    if (Selected.Contains(g))
+                    {
+                        Selected.Remove(g);
+                        Feedback?.Invoke("deselect");
+                    }
+                    else
+                    {
+                        Selected.Add(g);
+                        Feedback?.Invoke("select");
+                        Say(Loc.Current == Loc.Lang.Zh
+                            ? $"已选中【{GroupLabel(g)}】：左键点箭楼/战旗/补给/草丛或地面下令"
+                            : $"Selected [{GroupLabel(g)}]: click tower/banner/supply/brush or ground");
+                    }
                     break;
                 case TargetKind.Foe:
                     if (Deploying)
@@ -777,20 +1309,23 @@ namespace WarTable.Command
             foreach (var g in AllGroups)
             {
                 if (groupsNow[Me][g].Count == 0) continue;
-                if (battle.Moba != null)
-                    ai.SetOrder(Me, new List<string> { g }, Orders.Auto, 0, 0, 0);
-                else
-                {
-                    var at = Centroid(Me, g);
-                    ai.MoveTo(Me, new List<string> { g }, at.x, at.z, CommandLogic.YawToward(enemy.x - at.x, enemy.z - at.z));
-                }
+                var at = Centroid(Me, g);
+                // 取消 MOBA 挂机保姆托管：未下令的核心分队原地警戒驻守，玩家必须通过战略点指赢下博弈
+                ai.MoveTo(Me, new List<string> { g }, at.x, at.z, CommandLogic.YawToward(enemy.x - at.x, enemy.z - at.z));
             }
             // 布阵时预定了目标的部队：开战即进攻/争夺战略点
             foreach (var (g, foe) in queued)
                 if (groupsNow[Me][g].Count > 0 && groupsNow[Foe][foe].Count > 0) { attacking[g] = foe; holdGround.Remove(g); }
             queued.Clear();
             foreach (var (g, mt) in queuedMoba)
-                if (groupsNow[Me][g].Count > 0) ai.SetMobaOrder(Me, new List<string> { g }, mt.kind, mt.id, mt.x, mt.z);
+            {
+                if (groupsNow[Me][g].Count == 0) continue;
+                if (mt.kind == MobaOrderKind.AmbushBush)
+                    ai.SetStance(Me, new List<string> { g }, UnitStance.StealthHold);
+                else if (ai.GetStance(Me, g) == UnitStance.StealthHold)
+                    ai.SetStance(Me, new List<string> { g }, mt.kind == MobaOrderKind.AttackStruct ? UnitStance.Aggressive : UnitStance.Guard);
+                ai.SetMobaOrder(Me, new List<string> { g }, mt.kind, mt.id, mt.x, mt.z);
+            }
             queuedMoba.Clear();
             if (attacking.Count > 0) { attackClock = 0; UpdateAttacks(0); }
             Say(Loc.T("say.fight"));
@@ -803,15 +1338,28 @@ namespace WarTable.Command
             foreach (var (g, foe) in attacking.ToList())
             {
                 if (groupsNow[Me][g].Count == 0) { attacking.Remove(g); continue; }
-                // 目标没了（被歼灭 / 溃散）：就近冲锋
-                if (groupsNow[Foe][foe].Count == 0) { attacking.Remove(g); ai.SetOrder(Me, new List<string> { g }, Orders.Charge, 0, 0, 0); continue; }
+                // 目标消失（被歼灭 / 溃散 / 遁入战争迷雾与草丛）：野战就近冲锋，RTS 下停止盲追改原地警戒
+                if (groupsNow[Foe][foe].Count == 0)
+                {
+                    attacking.Remove(g);
+                    if (battle.Moba == null)
+                    {
+                        ai.SetOrder(Me, new List<string> { g }, Orders.Charge, 0, 0, 0);
+                    }
+                    else
+                    {
+                        var atC = Centroid(Me, g);
+                        ai.MoveTo(Me, new List<string> { g }, atC.x, atC.z, CommandLogic.YawToward(0.0 - atC.x, -49.0 - atC.z));
+                    }
+                    continue;
+                }
                 var me = Centroid(Me, g); var them = Centroid(Foe, foe);
                 double dx = them.x - me.x, dz = them.z - me.z, d = Math.Sqrt(dx * dx + dz * dz);
                 // 11-07：队形厚时两队中心可能一直隔着 12 码以上（前排早贴上了）→ 也看双方最近的士兵，10 码内就冲
                 double near = double.MaxValue;
                 foreach (var a in groupsNow[Me][g]) foreach (var e in groupsNow[Foe][foe]) near = Math.Min(near, (e.X - a.X) * (e.X - a.X) + (e.Z - a.Z) * (e.Z - a.Z));
                 // 11-08：弓兵 / 骑射不用贴到 12 码——进到 RangedAttackRange 就放开射（模拟层里远程的“冲锋”是边退边射，不会冲进肉搏）
-                bool ranged = g == Groups.Arch || g == Groups.Ha;
+                bool ranged = g == Groups.Arch || (battle.Moba == null && g == Groups.Ha);
                 if (d <= (ranged ? RangedAttackRange : AttackRange) || near < 100) { attacking.Remove(g); ai.SetOrder(Me, new List<string> { g }, Orders.Charge, them.x, them.z, 0); continue; }
                 double k = Math.Max(0, d - 4) / d;
                 ai.MoveTo(Me, new List<string> { g }, me.x + dx * k, me.z + dz * k, CommandLogic.YawToward(dx, dz));
@@ -826,7 +1374,7 @@ namespace WarTable.Command
         /// </summary>
         void UpdateEngage(double dt)
         {
-            if (Deploying || (engageClock -= dt) > 0) return;
+            if (battle.Moba != null || Deploying || (engageClock -= dt) > 0) return;
             engageClock = 0.5;
             foreach (var g in new[] { Groups.Inf, Groups.Cav })
             {
@@ -879,7 +1427,7 @@ namespace WarTable.Command
             }
             if (contact) return "fight";
             if (attacking.ContainsKey(g)) return "attack";
-            if (o.Order == Orders.Charge || o.Order == Orders.Auto) return g == Groups.Arch || g == Groups.Ha ? "attack" : "charge";   // 远程的“冲锋”是放开射，牌子写“进攻”
+            if (o.Order == Orders.Charge || o.Order == Orders.Auto) return (g == Groups.Arch || (battle.Moba == null && g == Groups.Ha)) ? "attack" : "charge";   // 远程的“冲锋”是放开射，牌子写“进攻”
             if (following.Contains(g)) return "move";
             if (o.Order == Orders.Hold)
             {

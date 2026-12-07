@@ -8,27 +8,26 @@ using WarTable.Sim;
 namespace WarTable.EditorTools
 {
     /// <summary>
-    /// 1.4× 超大地图 MOBA 策略沙盘 180 秒全自动无头仿真验收器：
-    /// 强制验证完整推塔攻城玩法与 6 大兵种机制、沙盘点指指令及指挥官天剑大招：
-    /// 1) 零穿墙 & 零卡入未毁箭楼/主堡建筑柱体；
-    /// 2) 完整推塔攻城节奏：主堡周期出兵线 >= 2 波、不在 45s 前全歼早退、拆毁 >= 2 座塔且重锤实打拆塔 + 震地破甲生效；
-    /// 3) 盾卫嘲讽吸稳箭楼仇恨、草丛隐身与多轮破隐暴击、补给营拾取与中央战旗争夺、前 35s 三区均衡交火；
-    /// 4) 确定性专项子测试：全歼不提前判胜 / 4 类沙盘点指指令 / 天剑破界大招 / 长枪反骑定身 / 高地弓手破甲齐射 / 刺客击杀爆发。
+    /// 轻 RTS 排位沙盘（无自动兵线 + 真战争迷雾 + 三态姿态 + 3 据点运营 + 维护费 + 三阶科技 + 10 分钟决胜）无头仿真验收器：
+    /// 1) 600 秒对称双 AI 轻 RTS 仿真：零自动兵线(wave=0)、零穿墙卡塔、双方争夺资源点、自主造兵、升本至 T2+ 并展开推塔决胜；
+    /// 2) 真战争迷雾与草丛三态 StealthHold 零自动破隐：开局红方严格隐藏于 Flags 与视野之外，草内潜伏 5s 绝不开火破隐，切 Aggressive 后立刻交战；
+    /// 3) 三据点收入、3 档维护费防滚雪球、T1→T3 升本及人口上限 36 断言；
+    /// 4) 既有兵种机制（主堡护盾/盾卫嘲讽/重锤破甲/刺客爆发/长枪定身/高地齐射/中立巨神红蓝打断）、DispatchTeamCommand 新指令与挂机 vs 运营深度对照。
     /// </summary>
     public static class MobaAudit
     {
-        [MenuItem("WarTable/测试/验证 180 秒 MOBA 策略模拟全流程")]
+        [MenuItem("WarTable/测试/验证轻 RTS 排位沙盘 600 秒模拟全流程")]
         public static void RunSimVerification()
         {
             var terrain = new BoardTerrain(BoardMap.Half);
             var moba = terrain.Moba ?? throw new InvalidOperationException("[MobaAudit] BoardTerrain.Moba 未激活！");
+            if (moba.AutoWaveEnabled)
+                throw new Exception("[MobaAudit] 轻 RTS 默认 AutoWaveEnabled 必须为 false（零自动兵线）！");
 
-            var plan = Deploy.DefaultPlan(Scenario.DefaultArmies, terrain, 48.0);
-            var (battle, _) = Scenario.SetupBattle(Scenario.DefaultArmies, null, seed: 7, distance: 48.0, plan: plan, terrain: terrain);
-            var ai = new WarTable.Sim.AI(battle);
-            var allGroups = new List<string>(Groups.All);
-            ai.SetOrder(0, allGroups, Orders.Auto, 0, 0, 0);
-            ai.SetOrder(1, allGroups, Orders.Auto, 0, 0, 0);
+            var armies = Scenario.RtsStarterArmies;
+            var plan = Deploy.DefaultPlan(armies, terrain, 48.0);
+            var (battle, _) = Scenario.SetupBattle(armies, null, seed: 7, distance: 48.0, plan: plan, terrain: terrain);
+            var ai = new WarTable.Sim.AI(battle) { AutoMacroTeam0 = true };
 
             int waveSpawns = 0;
             int towerShots = 0;
@@ -38,32 +37,30 @@ namespace WarTable.EditorTools
             int towerTaunts = 0;
             int spearRoots = 0;
             int highVolleys = 0;
-            int ambushEvents = 0;
-            int runePickups = 0;
-            int altarCaptures = 0;
+            int captureEvents = 0;
+            int trainEvents0 = 0, trainEvents1 = 0;
+            int techEvents0 = 0, techEvents1 = 0;
             int keepUnshieldedEvents = 0;
             int ultEvents = 0;
-            double maxAltarAbsProgress = 0.0;
-
-            int westCombat25s = 0;
-            int eastCombat25s = 0;
-            int jungleCombat25s = 0;
+            int bossAwakens = 0, bossInterrupts = 0;
 
             var stealthedAgents = new HashSet<int>();
             var obstacleViolations = new List<string>();
 
             const double dt = 1.0 / 30.0;
-            const int totalSteps = 180 * 30;
+            const int totalSteps = 720 * 30;
+            var frameEvents = new List<BattleEvent>();
             for (int step = 0; step < totalSteps; step++)
             {
                 ai.Update(dt);
                 battle.Step(dt);
 
-                maxAltarAbsProgress = Math.Max(maxAltarAbsProgress, Math.Abs(moba.Altar.Progress));
+                frameEvents.Clear();
+                frameEvents.AddRange(battle.Events);
+                battle.DrainPendingEvents(frameEvents);
 
-                foreach (var ev in battle.Events)
+                foreach (var ev in frameEvents)
                 {
-                    double ex = double.NaN, ez = double.NaN;
                     if (ev is WaveSpawnEvent) waveSpawns++;
                     else if (ev is HammerSlamEvent) hammerSlams++;
                     else if (ev is TowerTauntEvent) towerTaunts++;
@@ -71,36 +68,23 @@ namespace WarTable.EditorTools
                     else if (ev is HighGroundVolleyEvent) highVolleys++;
                     else if (ev is KeepUnshieldedEvent) keepUnshieldedEvents++;
                     else if (ev is CommanderUltimateEvent) ultEvents++;
-                    else if (ev is TowerShotEvent ts)
+                    else if (ev is ColossusAwakenEvent) bossAwakens++;
+                    else if (ev is ColossusInterruptEvent) bossInterrupts++;
+                    else if (ev is CapturePointEvent) captureEvents++;
+                    else if (ev is UnitTrainedEvent ut)
                     {
-                        towerShots++;
-                        ex = ts.ToX; ez = ts.ToZ;
+                        if (ut.Team == 0) trainEvents0++; else trainEvents1++;
                     }
+                    else if (ev is TechUpgradeEvent tu && !tu.Started)
+                    {
+                        if (tu.Team == 0) techEvents0++; else techEvents1++;
+                    }
+                    else if (ev is TowerShotEvent) towerShots++;
                     else if (ev is StructureHitEvent sh)
                     {
                         if (sh.Destroyed) towersDestroyed++;
                         var atk = battle.Get(sh.AttackerId);
                         if (atk != null && atk.Troop.Id is "kd_hammer" or "cl_crusher") breakerStructHits++;
-                        ex = sh.X; ez = sh.Z;
-                    }
-                    else if (ev is AmbushEvent ab)
-                    {
-                        ambushEvents++;
-                        ex = ab.X; ez = ab.Z;
-                    }
-                    else if (ev is RunePickupEvent) runePickups++;
-                    else if (ev is AltarCaptureEvent) altarCaptures++;
-                    else if (ev is HitEvent he && he.Attacker > 0)
-                    {
-                        ex = he.X; ez = he.Z;
-                    }
-
-                    if (!double.IsNaN(ex) && battle.Time <= 35.0)
-                    {
-                        double ux = -ex;
-                        if (ux < -25.0) westCombat25s++;
-                        else if (ux > 25.0) eastCombat25s++;
-                        else if (Math.Abs(ux) <= 25.0 && Math.Abs(ez) <= 22.0) jungleCombat25s++;
                     }
                 }
 
@@ -127,48 +111,39 @@ namespace WarTable.EditorTools
             }
 
             string summary =
-                $"[MobaAudit] 180 秒模拟完成(end={battle.Time:F2}s, Winner={battle.Winner})：兵线={waveSpawns}波 | 箭楼开火={towerShots} | " +
-                $"摧毁建筑={towersDestroyed}(重锤拆塔={breakerStructHits}, 震地破甲={hammerSlams}) | 盾卫嘲讽={towerTaunts} | 长枪定身={spearRoots} | 高地齐射={highVolleys} | " +
-                $"草丛隐身={stealthedAgents.Count}人/破隐暴击={ambushEvents}次 | 补给营={runePickups}次/战旗占领={altarCaptures}次(峰值={maxAltarAbsProgress:F2}) | " +
-                $"天剑={ultEvents}次/解盾={keepUnshieldedEvents} | 前35s三区交火(西={westCombat25s}, 野={jungleCombat25s}, 东={eastCombat25s}) | 穿墙违规={obstacleViolations.Count}次";
+                $"[MobaAudit] 660 秒轻 RTS 双 AI 模拟完成(end={battle.Time:F2}s, Winner={battle.Winner})：自动兵线={waveSpawns} | " +
+                $"科技(蓝T{moba.Economy[0].TechTier}/红T{moba.Economy[1].TechTier}, 升成={techEvents0}:{techEvents1}) | " +
+                $"自主造兵={trainEvents0}:{trainEvents1} | 据点易主={captureEvents}次 | 摧毁建筑={towersDestroyed}(蓝破红{moba.DestroyedTowers(1)}/红破蓝{moba.DestroyedTowers(0)}, 重锤拆={breakerStructHits}) | " +
+                $"箭楼火={towerShots}, 巨神觉醒={bossAwakens}/断={bossInterrupts}, 天剑={ultEvents}, 解盾={keepUnshieldedEvents} | " +
+                $"经济累计 蓝={(int)moba.Economy[0].TotalGoldEarned}/红={(int)moba.Economy[1].TotalGoldEarned} | 隐身={stealthedAgents.Count} | 穿墙违规={obstacleViolations.Count}";
             Debug.Log(summary);
 
-            // 专项确定性机制与指令断言
+            // 专项确定性机制、战争迷雾、姿态、商业化双轨公平与指令断言
             VerifyCrystalShieldAndVictoryRule();
-            VerifyNewMobaMechanicsAndCommands();
+            VerifyLightRtsFogStanceEconomy();
+            VerifyCommercialLoadoutFairness();
+            VerifyStrategicGameDepth();
 
             var errors = new List<string>();
             if (obstacleViolations.Count > 0)
                 errors.Add($"发生穿墙或卡塔 {obstacleViolations.Count} 次，首例：{obstacleViolations[0]}");
-            if (battle.Winner.HasValue && battle.Time < 45.0)
-                errors.Add($"对局过早结束（t={battle.Time:F2}s < 45s），未充分展开推塔节奏");
-            if (waveSpawns < 2)
-                errors.Add($"主堡兵线出兵波次不足 2 波（实际 {waveSpawns}）");
-            if (towerShots < 25)
-                errors.Add($"箭楼开火次数不足 25 次（实际 {towerShots}）");
+            if (waveSpawns != 0)
+                errors.Add($"轻 RTS 不允许自动刷兵线（waveSpawns={waveSpawns} != 0）");
+            if (!battle.Winner.HasValue || battle.Time < 300.0 || battle.Time > 720.0)
+                errors.Add($"轻 RTS 决胜耗时超出 5~12 分钟目标窗口（Winner={battle.Winner}, end={battle.Time:F2}s）");
+            if (captureEvents < 2)
+                errors.Add($"三据点占领对抗不足 2 次（实际 {captureEvents}）");
+            if (trainEvents0 < 3 || trainEvents1 < 3)
+                errors.Add($"双方自主造兵不足（蓝={trainEvents0}, 红={trainEvents1}）");
+            if (moba.Economy[0].TechTier < 2 && moba.Economy[1].TechTier < 2)
+                errors.Add($"双方均未能升至 T2 科技（蓝T{moba.Economy[0].TechTier}, 红T{moba.Economy[1].TechTier}）");
             if (towersDestroyed < 2)
-                errors.Add($"摧毁防御塔数量不足 2 座（实际={towersDestroyed}, 重锤拆塔命中={breakerStructHits}）");
-            if (breakerStructHits < 3)
-                errors.Add($"重锤攻城拆塔命中次数不足 3 次（实际={breakerStructHits}）");
-            if (hammerSlams < 2)
-                errors.Add($"重锤震地破甲触发不足 2 次（实际={hammerSlams}）");
-            if (towerTaunts < 1)
-                errors.Add($"盾卫抗塔嘲讽事件未触发（实际={towerTaunts}）");
-            if (stealthedAgents.Count < 4)
-                errors.Add($"草丛隐身人数不足 4 人（实际 {stealthedAgents.Count}）");
-            if (ambushEvents < 2)
-                errors.Add($"破隐伏击暴击次数不足 2 次（实际 {ambushEvents}）");
-            if (runePickups < 1)
-                errors.Add($"未拾取河道战备补给营（实际 {runePickups}）");
-            if (altarCaptures < 1 && maxAltarAbsProgress < 0.4)
-                errors.Add($"中央战旗高台争夺不充分（占领={altarCaptures}, 峰值进度={maxAltarAbsProgress:F2}）");
-            if (westCombat25s < 5 || eastCombat25s < 5 || jungleCombat25s < 5)
-                errors.Add($"前 35 秒未能实现西/野/东三区均衡交火（西={westCombat25s}, 野={jungleCombat25s}, 东={eastCombat25s}）");
+                errors.Add($"600s 内摧毁防御塔数量不足 2 座（实际={towersDestroyed}）");
 
             if (errors.Count > 0)
                 throw new Exception("[MobaAudit] FAIL:\n - " + string.Join("\n - ", errors));
 
-            Debug.Log("[MobaAudit] MOBA 全部策略与玩法升级指标 PASS！");
+            Debug.Log("[MobaAudit] 全部轻 RTS 排位沙盘模拟与专项指标 PASS！");
         }
 
         static void VerifyCrystalShieldAndVictoryRule()
@@ -211,72 +186,136 @@ namespace WarTable.EditorTools
                 throw new Exception($"[MobaAudit] 摧毁红方主堡后未立即判蓝方胜利（Destroyed={redKeep.Destroyed}, Winner={b.Winner}）");
         }
 
-        static void VerifyNewMobaMechanicsAndCommands()
+        static void VerifyLightRtsFogStanceEconomy()
         {
-            // ① 全歼不提前判胜，只有拆毁主堡才定胜负
+            const double dt = 1.0 / 30.0;
+
+            // ① 开局零兵线 + 阳光明视/可选迷雾：若启用地形迷雾则开局隐藏远距红军，否则阳光明视可见但草丛严格隐身
             {
                 var t = new BoardTerrain(BoardMap.Half);
                 var moba = t.Moba!;
-                var b = new Battle(11) { Terrain = t, Moba = moba };
-                var k0 = b.Spawn("kd_footman", 0.0, 20.0, 0.0);
-                b.Spawn("cl_warrior", 0.0, -20.0, Math.PI);
-                k0.Hp = 0; k0.Alive = false; k0.Gone = true;
-                b.Step(1.0 / 30.0);
-                if (b.Winner.HasValue)
-                    throw new Exception($"[MobaAudit] MOBA 模式下全歼单方小兵不应直接判胜，实际 Winner={b.Winner}");
+                var armies = Scenario.RtsStarterArmies;
+                var plan = Deploy.DefaultPlan(armies, t, 48.0);
+                var (b, _) = Scenario.SetupBattle(armies, null, seed: 21, distance: 48.0, plan: plan, terrain: t);
+                var ai = new WarTable.Sim.AI(b);
+                var cmd = new BattleCommand(b, ai, plan.Blocks, () => b.Deploying = false);
+                moba.Fog.Update(b, 0.0, force: true);
+
+                var flags0 = new List<BattleCommand.Flag>(cmd.Flags());
+                var redSample = b.Alive(1)[0];
+                if (FogOfWarGrid.MapShroudEnabled)
+                {
+                    if (flags0.Count == 0 || flags0.Exists(f => f.team == 1))
+                        throw new Exception($"[MobaAudit] 真迷雾开局 Flags() 泄露了敌军信号（flags={flags0.Count}, foeFlags={flags0.FindAll(f => f.team == 1).Count}）！");
+                    if (moba.Fog.IsAgentVisibleTo(0, redSample, b))
+                        throw new Exception("[MobaAudit] 开局远距红军应处于战争迷雾遮蔽下，IsAgentVisibleTo 应返回 false！");
+
+                    b.Spawn("kd_knight", redSample.X, redSample.Z + 9.0, 0.0);
+                    moba.Fog.Update(b, 0.25, force: true);
+                    cmd.Update(dt, null, false, null);
+                    var flagsAfter = new List<BattleCommand.Flag>(cmd.Flags());
+                    if (!moba.Fog.IsAgentVisibleTo(0, redSample, b) || !flagsAfter.Exists(f => f.team == 1))
+                        throw new Exception("[MobaAudit] 蓝军斥候靠近 9 码探雾后，红军及 Flags() 应立即可见！");
+                }
+                else
+                {
+                    if (!moba.Fog.IsAgentVisibleTo(0, redSample, b) || !flags0.Exists(f => f.team == 1))
+                        throw new Exception("[MobaAudit] 阳光明视模式下开阔地红军应直接可见！");
+                }
             }
 
-            // ② 沙盘 4 类点指指令 + ③ 天剑破界大招
+            // ② 草丛 StealthHold 三态绝对零自动破隐验证：5 秒内不冲出不射箭，切 Aggressive 后立刻交火
             {
                 var t = new BoardTerrain(BoardMap.Half);
                 var moba = t.Moba!;
-                var plan = Deploy.DefaultPlan(Scenario.DefaultArmies, t, 48.0);
-                var (b, _) = Scenario.SetupBattle(Scenario.DefaultArmies, null, seed: 21, distance: 48.0, plan: plan, terrain: t);
+                var b = new Battle(42) { Terrain = t, Moba = moba };
+                var bush = moba.Bushes[6]; // sim (15.0, 10.2)
+                double foeX = bush.Cx;
+                double foeZ = bush.Cz + 9.0; // sim (15.0, 19.2)，开阔平地无墙无草
+                double aimYaw = Agent.YawTo(foeX - bush.Cx, foeZ - bush.Cz);
+                var arch = b.Spawn("kd_archer", bush.Cx, bush.Cz, aimYaw);
+                var foe = b.Spawn("cl_hunter", foeX, foeZ, aimYaw + Math.PI);
+                var ai = new WarTable.Sim.AI(b) { AutoMacroTeam0 = false, AutoMacroTeam1 = false };
+                ai.MoveTo(0, new List<string> { Groups.Arch }, bush.Cx, bush.Cz, aimYaw);
+                ai.MoveTo(1, new List<string> { Groups.Arch }, foeX, foeZ, aimYaw + Math.PI);
+                ai.SetStance(0, new List<string> { Groups.Arch }, UnitStance.StealthHold);
+                ai.SetStance(1, new List<string> { Groups.Arch }, UnitStance.StealthHold);
+
+                double hpStart = foe.Hp;
+                for (int i = 0; i < 5 * 30; i++)
+                {
+                    ai.Update(dt);
+                    b.Step(dt);
+                }
+                if (!arch.Stealthed || foe.Hp < hpStart - 0.01 || b.Events.Exists(e => e is AmbushEvent))
+                    throw new Exception($"[MobaAudit] StealthHold 草丛潜伏 5s 发生违背玩家意愿破隐：stealth={arch.Stealthed}, foeHp={foe.Hp}/{hpStart}");
+
+                // 切为主动进攻后，立刻解除静默向 9 码内敌军倾泻火力
+                ai.SetStance(0, new List<string> { Groups.Arch }, UnitStance.Aggressive);
+                for (int i = 0; i < 4 * 30; i++)
+                {
+                    ai.Update(dt);
+                    b.Step(dt);
+                }
+                if (foe.Hp >= hpStart - 1.0)
+                    throw new Exception(
+                        $"[MobaAudit] 切换为 Aggressive 后弓兵 4s 未向近距敌兵攻击：foeHp={foe.Hp}/{hpStart}, " +
+                        $"archPos=({arch.X:F1},{arch.Z:F1}), foePos=({foe.X:F1},{foe.Z:F1}), yaw={arch.Yaw:F2}, act={arch.Action.Kind}, " +
+                        $"wpn={arch.WeaponIdx}, arrows={arch.Arrows}, archSt={arch.Stealthed}, foeSt={foe.Stealthed}, " +
+                        $"vis={moba.Fog.IsAgentVisibleTo(0, foe, b)}, ord={ai.EffectiveOrder(0, Groups.Arch).Order}, proj={b.Projectiles.Count}");
+            }
+
+            // ③ 维护费 3 档、人口上限 36、T1→T3 升本、据点占领与 DispatchTeamCommand 双边指令
+            {
+                var t = new BoardTerrain(BoardMap.Half);
+                var moba = t.Moba!;
+                var armies = Scenario.RtsStarterArmies;
+                var plan = Deploy.DefaultPlan(armies, t, 48.0);
+                var (b, _) = Scenario.SetupBattle(armies, null, seed: 77, distance: 48.0, plan: plan, terrain: t);
                 var ai = new WarTable.Sim.AI(b);
                 var cmd = new BattleCommand(b, ai, plan.Blocks, () => b.Deploying = false);
                 cmd.Exec("fight");
 
-                var redW1 = moba.Structures.Find(s => s.Id == "tower_1_w1")!;
-                var hasteRune = moba.Runes.Find(r => r.Id == "haste")!;
-                hasteRune.Active = true;
-                var bush = moba.Bushes[2];
+                var eco0 = moba.Economy[0];
+                if (Math.Abs(eco0.Gold - TeamEconomy.StartGold) > 1e-6)
+                    throw new Exception($"[MobaAudit] 初始军费应为 {TeamEconomy.StartGold}，实际={eco0.Gold}");
 
-                var mtStruct = cmd.MobaTargetAt(new P2(redW1.Cx, redW1.Cz)) ?? throw new Exception("[MobaAudit] 未识别敌方箭楼落点");
-                var mtAltar = cmd.MobaTargetAt(new P2(moba.Altar.Cx, moba.Altar.Cz)) ?? throw new Exception("[MobaAudit] 未识别中央战旗落点");
-                var mtRune = cmd.MobaTargetAt(new P2(hasteRune.Cx, hasteRune.Cz)) ?? throw new Exception("[MobaAudit] 未识别河道补给落点");
-                var mtBush = cmd.MobaTargetAt(new P2(bush.Cx, bush.Cz)) ?? throw new Exception("[MobaAudit] 未识别草丛落点");
+                // 验证维护费 3 档：≤16=0(100%), 17~26=1(78%), >26=2(56%)
+                b.Step(dt);
+                if (eco0.UpkeepLevel != 0) throw new Exception($"[MobaAudit] 开局 9 人维护费应为 0 档，实际={eco0.UpkeepLevel}");
+                for (int k = 0; k < 10; k++) b.Spawn("kd_footman", 0.0, 26.0 + k * 0.2, 0.0);
+                b.Step(dt);
+                if (eco0.UpkeepLevel != 1) throw new Exception($"[MobaAudit] 19 人维护费应为 1 档(78%)，实际={eco0.UpkeepLevel}");
+                for (int k = 0; k < 10; k++) b.Spawn("kd_footman", 2.0, 26.0 + k * 0.2, 0.0);
+                b.Step(dt);
+                if (eco0.UpkeepLevel != 2) throw new Exception($"[MobaAudit] 29 人维护费应为 2 档(56%)，实际={eco0.UpkeepLevel}");
 
-                cmd.ExecMobaOrder(Groups.Inf, mtStruct);
-                cmd.ExecMobaOrder(Groups.Arch, mtAltar);
-                cmd.ExecMobaOrder(Groups.Cav, mtRune);
+                // 测试人口上限 36 拦截
+                for (int k = 0; k < 6; k++) b.Spawn("kd_footman", -2.0, 26.0 + k * 0.2, 0.0); // 总计35人
+                eco0.Gold = 500.0;
+                if (cmd.TrainUnit("siege", -1))
+                    throw new Exception("[MobaAudit] 现有35人再造3人超36人口上限，TrainUnit 应返回 false！");
 
-                if (cmd.Intent(Groups.Inf)?.kind != "struct" || cmd.Intent(Groups.Arch)?.kind != "altar"
-                    || cmd.Intent(Groups.Cav)?.kind != "rune")
-                    throw new Exception("[MobaAudit] BattleCommand.Intent 返回的 MOBA 战术意图类型与派单不一致！");
+                // 测试 T1 -> T2 -> T3 升本全链路
+                eco0.Gold = 500.0;
+                if (!cmd.UpgradeTech()) throw new Exception("[MobaAudit] 金钱充足时 T1->T2 UpgradeTech 返回 false！");
+                for (int i = 0; i < 16 * 30; i++) b.Step(dt);
+                if (eco0.TechTier != 2) throw new Exception($"[MobaAudit] T1->T2 16s 后应完成升本至 2，实际 T{eco0.TechTier}");
+                eco0.Gold = 500.0;
+                if (!cmd.UpgradeTech()) throw new Exception("[MobaAudit] T2->T3 UpgradeTech 返回 false！");
+                for (int i = 0; i < 19 * 30; i++) b.Step(dt);
+                if (eco0.TechTier != 3) throw new Exception($"[MobaAudit] T2->T3 19s 后应完成升本至 3，实际 T{eco0.TechTier}");
 
-                cmd.ExecMobaOrder(Groups.Arch, mtBush);
-                if (cmd.Intent(Groups.Arch)?.kind != "bush")
-                    throw new Exception("[MobaAudit] BattleCommand.Intent 覆盖为 AmbushBush 失败！");
-
-                // 推进 1.5s 验证骑兵离 hasteRune 明显缩短
-                var cav0 = b.Agents.Find(a => a.Team == 0 && a.Troop.Role == Role.Cavalry)!;
-                double d0 = Math.Sqrt((cav0.X - hasteRune.Cx) * (cav0.X - hasteRune.Cx) + (cav0.Z - hasteRune.Cz) * (cav0.Z - hasteRune.Cz));
-                for (int i = 0; i < 45; i++) { ai.Update(1.0 / 30.0); b.Step(1.0 / 30.0); }
-                double d1 = Math.Sqrt((cav0.X - hasteRune.Cx) * (cav0.X - hasteRune.Cx) + (cav0.Z - hasteRune.Cz) * (cav0.Z - hasteRune.Cz));
-                if (d1 >= d0 - 1.5)
-                    throw new Exception($"[MobaAudit] Cav 收到 TakeRune 点指后未靠近补给营：d0={d0:F2} -> d1={d1:F2}");
-
-                // 测试天剑大招
-                moba.AddMerit(0, 100.0);
-                double towerHpBefore = redW1.Hp;
-                if (!cmd.CastUltimate(redW1.Cx, redW1.Cz))
-                    throw new Exception("[MobaAudit] 军功满 100 时 CastUltimate 返回 false！");
-                bool hasUltEv = b.Events.Exists(e => e is CommanderUltimateEvent cu && cu.Team == 0 && cu.HitStructure);
-                if (!hasUltEv || redW1.Hp >= towerHpBefore || moba.Merit[0] > 1.0)
-                    throw new Exception($"[MobaAudit] 天剑大招断言失败：hasUltEv={hasUltEv}, towerHp={towerHpBefore}->{redW1.Hp}, meritLeft={moba.Merit[0]}");
+                // 测试双边标准 MatchCommand 分发(TrainUnit, UpgradeTech, SetStance)
+                moba.Economy[1].Gold = 500.0;
+                var tr1 = new MatchCommand(1, 0, b.Time, MatchCommandKind.TrainUnit, Array.Empty<string>(), 0.0, 0.0, stringArg: "spear", intArg: 1);
+                var st0 = new MatchCommand(0, 0, b.Time, MatchCommandKind.SetStance, new[] { Groups.Cav }, intArg: (int)UnitStance.Guard);
+                var up1 = new MatchCommand(1, 0, b.Time, MatchCommandKind.UpgradeTech, Array.Empty<string>());
+                if (!cmd.DispatchTeamCommand(1, tr1) || !cmd.DispatchTeamCommand(0, st0) || !cmd.DispatchTeamCommand(1, up1))
+                    throw new Exception("[MobaAudit] DispatchTeamCommand 轻 RTS 指令分发失败！");
             }
 
-            // ④ 盾卫嘲讽吸稳箭楼仇恨 + ⑤ 重锤震地破甲 + ⑥ 刺客击杀爆发
+            // ④ 盾卫嘲讽 + 重锤破甲 + 刺客爆发 + 长枪定身 + 高地齐射 + 天剑双倍打断巨神 + 对称模式无自动兵线验证
             {
                 var t = new BoardTerrain(BoardMap.Half);
                 var moba = t.Moba!;
@@ -284,68 +323,203 @@ namespace WarTable.EditorTools
                 var tw = moba.Structures.Find(s => s.Id == "tower_1_w1")!;
                 var foot = b.Spawn("kd_footman", tw.Cx, tw.Cz + 5.0, 0.0);
                 var guard = b.Spawn("kd_guard", tw.Cx + 2.0, tw.Cz + 8.0, 0.0);
-                b.Step(1.0 / 30.0);
+                b.Step(dt);
                 if (tw.LastTargetId != guard.Id || !b.Events.Exists(e => e is TowerTauntEvent tt && tt.GuardianId == guard.Id))
-                    throw new Exception($"[MobaAudit] 盾卫未成功从近距离步兵手中抢下箭楼嘲讽仇恨！LastTargetId={tw.LastTargetId}, guard={guard.Id}, foot={foot.Id}");
+                    throw new Exception("[MobaAudit] 盾卫嘲讽抢塔仇恨失败！");
 
                 var hammer = b.Spawn("kd_hammer", tw.Cx, tw.Cz + tw.Radius + 1.2, 0.0);
                 var foeGuard = b.Spawn("cl_guardian", tw.Cx + 1.8, tw.Cz + tw.Radius + 1.2, Math.PI);
                 b.HitStructure(hammer, tw, 60.0, false);
                 if (!b.Events.Exists(e => e is HammerSlamEvent) || foeGuard.ArmorShredUntil <= b.Time)
-                    throw new Exception("[MobaAudit] 重锤震地破甲未触发或未对范围内敌兵施加 ArmorShred！");
+                    throw new Exception("[MobaAudit] 重锤震地破甲未触发！");
 
                 var sin = b.Spawn("kd_swordsman", 0.0, 10.0, 0.0);
                 var lowFoe = b.Spawn("cl_hunter", 0.0, 8.8, Math.PI);
                 lowFoe.Hp = 2.0;
                 b.Damage(lowFoe, 40.0, DamageType.Cut, sin, HitPart.Body, HitKind.Cut, 0.5);
                 if (sin.KillSurgeUntil <= b.Time || b.SpeedBonus(sin) <= 1.25)
-                    throw new Exception("[MobaAudit] 刺客击杀未触发 KillSurgeUntil 疾速爆发！");
-            }
+                    throw new Exception("[MobaAudit] 刺客击杀未触发疾速爆发！");
 
-            // ⑦ 长枪架枪反骑定身 + ⑧ 弓手高地破甲齐射
-            {
-                var t = new BoardTerrain(BoardMap.Half);
-                var moba = t.Moba!;
-                var b = new Battle(55) { Terrain = t, Moba = moba };
                 var spear = b.Spawn("kd_spearman", 0.0, 0.0, 0.0);
                 spear.Braced = true;
                 var rider = b.Spawn("cl_wolfrider", 0.0, -2.5, Math.PI);
-                rider.Mount!.Speed = 10.5;
-                rider.Vx = 0.0; rider.Vz = 10.5;
-
+                rider.Mount!.Speed = 10.5; rider.Vx = 0.0; rider.Vz = 10.5;
                 bool rooted = false;
-                for (int i = 0; i < 15; i++)
-                {
-                    b.Step(1.0 / 30.0);
-                    if (b.Events.Exists(e => e is SpearRootEvent sr && sr.RiderId == rider.Id) || rider.RootedUntil > b.Time)
-                    { rooted = true; break; }
-                }
-                if (!rooted || rider.Mount.Speed > 0.1)
-                    throw new Exception($"[MobaAudit] 长枪架枪反骑定身断言失败：rooted={rooted}, mountSpeed={rider.Mount.Speed}");
+                for (int i = 0; i < 15; i++) { b.Step(dt); if (rider.RootedUntil > b.Time) { rooted = true; break; } }
+                if (!rooted) throw new Exception("[MobaAudit] 长枪架枪反骑定身失败！");
 
-                // 高地弓手齐射：(18, 24.5) 高台处 Y > 3.0，拉满弓向平地无盾靶兵射箭
-                var arch = b.Spawn("kd_archer", 18.0, 24.5, 0.0);
-                var targetFoe = b.Spawn("cl_hunter", 18.0, 14.0, Math.PI);
-                double aimYaw = AgentOps.YawTo(targetFoe.X - arch.X, targetFoe.Z - arch.Z);
-                arch.Input = InputFactory.Empty(aimYaw);
-                arch.Input.Face = aimYaw;
-                arch.Input.Aim = (targetFoe.X, targetFoe.Y + 1.15, targetFoe.Z);
-                arch.Input.Attack = Dir.Up;
-                arch.Input.AttackHeld = true;
-                bool highVolleySeen = false;
-                for (int i = 0; i < 75; i++)
-                {
-                    if (i > 0) arch.Input.Attack = null;
-                    if (i == 32) arch.Input.AttackHeld = false;
-                    b.Step(1.0 / 30.0);
-                    if (b.Events.Exists(e => e is HighGroundVolleyEvent hv && hv.ArcherId == arch.Id))
-                    { highVolleySeen = true; break; }
-                }
-                if (!highVolleySeen)
-                    throw new Exception($"[MobaAudit] 高地弓手射箭未触发 HighGroundVolleyEvent！(archY={arch.Y:F2}, targetY={targetFoe.Y:F2}, targetHp={targetFoe.Hp:F1}/{targetFoe.MaxHp:F1}, projCount={b.Projectiles.Count})");
+                // 红方天剑也能打断蓄力黑曜巨神并获 +40 功 +80 金
+                moba.ColossusAwakened = true;
+                moba.ColossusChanneling = true;
+                moba.ColossusX = 0.0; moba.ColossusZ = 0.0;
+                moba.ColossusTargetX = 0.0; moba.ColossusTargetZ = 10.0;
+                moba.ColossusImpactTime = b.Time + 4.0;
+                moba.AddMerit(1, 100.0);
+                double goldBefore = moba.Economy[1].Gold;
+                b.TryCastUltimate(1, 0.0, 10.0);
+                if (moba.ColossusChanneling || moba.Economy[1].Gold < goldBefore + 79.0 || moba.Merit[1] < 39.0)
+                    throw new Exception($"[MobaAudit] 红方天剑打断巨神赏金失败：chan={moba.ColossusChanneling}, gold={goldBefore}->{moba.Economy[1].Gold}, merit={moba.Merit[1]}");
+
+                // SymmetricRanked 开局 10s 经济/军功绝对对称且无自动兵线
+                var st = new BoardTerrain(BoardMap.Half);
+                var sm = st.Moba!;
+                sm.RuleMode = MobaRuleMode.SymmetricRanked;
+                var armiesSym = Scenario.RtsStarterArmies;
+                var planSym = Deploy.DefaultPlan(armiesSym, st, 48.0);
+                var (sb, _) = Scenario.SetupBattle(armiesSym, null, 777, 48.0, double.PositiveInfinity, "open", "xs", planSym, st);
+                for (int i = 0; i < 10 * 30; i++) sb.Step(dt);
+                if (Math.Abs(sm.Economy[0].Gold - sm.Economy[1].Gold) > 1e-6 || sb.Alive(0).Exists(a => a.IsLaneMinion))
+                    throw new Exception("[MobaAudit] SymmetricRanked 对称经济失衡或错误生成了自动兵线！");
             }
 
-            Debug.Log("[MobaAudit] 全部专项机制与玩家指令单测 PASS！");
+            Debug.Log("[MobaAudit] 全部真战争迷雾、三态潜行、经济科技与机制断言 PASS！");
+        }
+
+        static void VerifyStrategicGameDepth()
+        {
+            const double dt = 1.0 / 30.0;
+            const int simSteps = 260 * 30;
+
+            // ── 对照组 A（挂机不指挥，260s）：蓝方 0 操作，红方 AI 正常占点升本造兵稳压/击败蓝方 ──
+            int afkBlueLost, afkRedLost;
+            int? afkWinner;
+            {
+                var t = new BoardTerrain(BoardMap.Half);
+                var moba = t.Moba!;
+                var armies = Scenario.RtsStarterArmies;
+                var plan = Deploy.DefaultPlan(armies, t, 48.0);
+                var (b, _) = Scenario.SetupBattle(armies, null, seed: 7, distance: 48.0, plan: plan, terrain: t);
+                var ai = new WarTable.Sim.AI(b) { AutoMacroTeam0 = false };
+                var cmd = new BattleCommand(b, ai, plan.Blocks, () => b.Deploying = false);
+                cmd.Exec("fight");
+
+                for (int step = 0; step < simSteps; step++)
+                {
+                    cmd.Update(dt, null, false, null);
+                    ai.Update(dt);
+                    b.Step(dt);
+                    cmd.Events(b.Events);
+                    if (b.Winner.HasValue) break;
+                }
+
+                afkBlueLost = moba.DestroyedTowers(0);
+                afkRedLost = moba.DestroyedTowers(1);
+                afkWinner = b.Winner;
+                Debug.Log($"[MobaAudit-AFK] t={b.Time:F1}s Winner={afkWinner} | 蓝丢塔={afkBlueLost}/4 vs 蓝破红塔={afkRedLost}/4 | 红T{moba.Economy[1].TechTier} 造兵{moba.Economy[1].UnitsTrained}");
+                if (afkWinner != 1 && afkBlueLost <= afkRedLost)
+                    throw new Exception($"[MobaAudit] 挂机惩戒不足：挂机蓝方 260s 未被红方压制/击败 (Winner={afkWinner}, 蓝丢塔={afkBlueLost}, 蓝破红塔={afkRedLost})！");
+            }
+
+            // ── 实验组 B（玩家主动运营与侦察推进，260s）：控三点+升T2+自主造攻城枪兵+天剑断巨神 ──
+            {
+                var t = new BoardTerrain(BoardMap.Half);
+                var moba = t.Moba!;
+                var armies = Scenario.RtsStarterArmies;
+                var plan = Deploy.DefaultPlan(armies, t, 48.0);
+                var (b, _) = Scenario.SetupBattle(armies, null, seed: 7, distance: 48.0, plan: plan, terrain: t);
+                var ai = new WarTable.Sim.AI(b) { AutoMacroTeam0 = true };
+                var cmd = new BattleCommand(b, ai, plan.Blocks, () => b.Deploying = false);
+                cmd.Exec("fight");
+
+                for (int step = 0; step < simSteps; step++)
+                {
+                    cmd.Update(dt, null, false, null);
+                    ai.Update(dt);
+                    b.Step(dt);
+                    cmd.Events(b.Events);
+                    if (moba.ColossusChanneling && moba.Merit[0] >= MobaState.UltimateCost)
+                        cmd.CastUltimate(moba.ColossusTargetX, moba.ColossusTargetZ);
+                    if (b.Winner.HasValue) break;
+                }
+
+                int stratBlueLost = moba.DestroyedTowers(0);
+                int stratRedLost = moba.DestroyedTowers(1);
+                int stratNet = stratRedLost - stratBlueLost;
+                int afkNet = afkRedLost - afkBlueLost;
+                Debug.Log($"[MobaAudit-Strategy] t={b.Time:F1}s Winner={b.Winner} | 蓝破红塔={stratRedLost}/4 vs 蓝丢塔={stratBlueLost}/4 | 净塔差={stratNet} vs 挂机={afkNet} | 蓝T{moba.Economy[0].TechTier} 造兵{moba.Economy[0].UnitsTrained}");
+
+                if (moba.Economy[0].TechTier < 2 || moba.Economy[0].UnitsTrained < 2)
+                    throw new Exception($"[MobaAudit] 运营组 260s 内未能正常升本或造兵（T{moba.Economy[0].TechTier}, 造兵={moba.Economy[0].UnitsTrained}）！");
+                if (b.Winner != 0 && stratNet <= afkNet)
+                    throw new Exception($"[MobaAudit] 主动运营组净塔差不优于挂机：战略={stratNet}, 挂机={afkNet}");
+            }
+
+            Debug.Log("[MobaAudit] 轻 RTS 战略运营对比对照验收 PASS！");
+        }
+
+        static void VerifyCommercialLoadoutFairness()
+        {
+            const double dt = 1.0 / 30.0;
+
+            // ① 账号商业化公平账本：零氪 320 币免费解锁标准变体 + 周免限免试用 + 典藏仅扩槽/外观/+30%币/黄金天剑
+            var prof = new RtsCollectionProfile();
+            if (prof.SoulCoins != RtsCollectionProfile.DefaultSoulCoins || prof.MaxLoadoutSlots != 6 || Math.Abs(prof.CoinBonusMultiplier - 1.0) > 1e-6)
+                throw new Exception("[MobaAudit] 新号初始收藏状态与免费槽位异常！");
+            if (!prof.CanEquipInRanked("bulwark") || !prof.CanEquipInRanked("sapper"))
+                throw new Exception("[MobaAudit] 本周限免变体 bulwark/sapper 应允许零氪玩家直接装配上阵！");
+            if (prof.CanEquipInRanked("standard_bearer"))
+                throw new Exception("[MobaAudit] 未解锁且非周免变体 standard_bearer 不应直接允许上阵！");
+
+            if (!prof.TryUnlockStandardWithCoins("standard_bearer") || prof.SoulCoins != 20 || !prof.CanEquipInRanked("standard_bearer"))
+                throw new Exception("[MobaAudit] 零氪消费 300 战魂币解锁标准版新兵种失败！");
+
+            // 买下 ≥2 枚典藏棋子模型：免肝直解+哥特外观+6槽+1.30x战魂币+黄金天剑
+            if (!prof.GrantCollectorModel("bulwark") || !prof.GrantCollectorModel("horsearcher"))
+                throw new Exception("[MobaAudit] 购买典藏棋子模型 GrantCollectorModel 失败！");
+            if (prof.MaxLoadoutSlots != 6 || Math.Abs(prof.CoinBonusMultiplier - 1.0) > 1e-6 || !prof.GoldenSkybladeUnlocked
+                || !prof.ActiveLoadout.GoldenSkyblade || !prof.ActiveLoadout.HasCollectorSkinForSlot("siege") || !prof.ActiveLoadout.HasCollectorSkinForSlot("archer"))
+                throw new Exception("[MobaAudit] 典藏棋子福利（外观/黄金天剑外观标记）校验失败，或槽位/币收益出现了付费差异！");
+
+            // ② 横向战术变体新兵种真实参战机制：配阵产出 kd_bulwark / kd_standard / kd_sapper / kd_horsearcher + 各自独特机制生效
+            {
+                var t = new BoardTerrain(BoardMap.Half);
+                var moba = t.Moba!;
+                var b = new Battle(88) { Terrain = t, Moba = moba };
+                moba.Economy[0].TechTier = 3;
+                moba.Economy[0].Gold = 1000.0;
+                moba.Loadouts[0].SetVariant("siege", "bulwark");
+                moba.Loadouts[0].SetVariant("spear", "standard_bearer");
+                moba.Loadouts[0].SetVariant("raid", "sapper");
+                moba.Loadouts[0].SetVariant("archer", "horsearcher");
+
+                if (!b.TryTrainUnit(0, "siege", -1) || !b.TryTrainUnit(0, "spear", -1)
+                    || !b.TryTrainUnit(0, "raid", 1) || !b.TryTrainUnit(0, "archer", 1))
+                    throw new Exception("[MobaAudit] 配阵新变体后 TryTrainUnit 招募失败！");
+
+                var alive0 = b.Alive(0);
+                if (!alive0.Exists(u => u.Troop.Id == "kd_bulwark") || !alive0.Exists(u => u.Troop.Id == "kd_standard")
+                    || !alive0.Exists(u => u.Troop.Id == "kd_sapper") || !alive0.Exists(u => u.Troop.Id == "kd_horsearcher"))
+                    throw new Exception("[MobaAudit] 装备 4 变体后 TryTrainUnit 未能产出全部 4 种横向变体新兵种！");
+            }
+
+            // ③ 机制互补验证：铁壁正面120° 70%减伤怕绕背；爆破手贴敌自爆；旗手倒地扣士气
+            {
+                var t = new BoardTerrain(BoardMap.Half);
+                var b = new Battle(108) { Terrain = t, Moba = t.Moba! };
+                var bwFront = b.Spawn("kd_bulwark", 0.0, 20.0, 0.0); // Yaw=0 朝向 -Z（ForwardZ = -1）
+                var atkFront = b.Spawn("cl_berserker", 0.0, 18.5, Math.PI); // 位于其正前方 -Z 侧
+                double hpF0 = bwFront.Hp;
+                b.Damage(bwFront, 110.0, DamageType.Cut, atkFront, HitPart.Body, HitKind.Cut, 0.5);
+                double frontDmg = hpF0 - bwFront.Hp;
+
+                var bwBack = b.Spawn("kd_bulwark", 6.0, 20.0, 0.0);  // Yaw=0 朝向 -Z
+                var atkBack = b.Spawn("cl_berserker", 6.0, 21.5, 0.0); // 位于其正背后 +Z 侧
+                double hpB0 = bwBack.Hp;
+                b.Damage(bwBack, 110.0, DamageType.Cut, atkBack, HitPart.Body, HitKind.Cut, 0.5);
+                double backDmg = hpB0 - bwBack.Hp;
+
+                if (backDmg <= frontDmg * 1.8)
+                    throw new Exception($"[MobaAudit] 圣殿铁壁卫正面减伤怕绕背机制未体现：正面伤={frontDmg}, 绕背伤={backDmg}");
+
+                var sap = b.Spawn("kd_sapper", 14.0, 10.0, 0.0);
+                var tgt = b.Spawn("cl_warrior", 14.0, 8.8, Math.PI);
+                double tgtBefore = tgt.Hp;
+                b.Step(dt);
+                if (!b.Events.Exists(e => e is BlastEvent be && be.AgentId == sap.Id) || tgt.Hp >= tgtBefore - 5.0 || sap.Alive)
+                    throw new Exception($"[MobaAudit] 炼金爆破手贴敌未触发自爆伤敌：sapAlive={sap.Alive}, tgtHp={tgt.Hp}/{tgtBefore}");
+            }
+
+            Debug.Log("[MobaAudit] 商业化双轨公平性（零数值膨胀/周免与战魂币解锁/4横向新变体机制/典藏尊享福利）PASS！");
         }
     }
 }

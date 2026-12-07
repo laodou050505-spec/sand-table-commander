@@ -320,7 +320,7 @@ namespace WarTable.EditorTools
                 // 沉浸模式的舞台：藏木框 / 铜包角，出天空和四周的大地
                 var st = go.AddComponent<ImmersiveStage>();
                 st.board = board; st.xrCam = xrCam; st.editorCam = game.previewCamera;
-                st.tableOnly = new[] { "Frame" }.Select(n => board.Find(n)).Where(t => t).Select(t => t.gameObject).ToArray();
+                st.tableOnly = new[] { "Frame", "Waterfalls" }.Select(n => board.Find(n)).Where(t => t).Select(t => t.gameObject).ToArray();
                 // 11-17 用户：去掉沙盘四角的金色包角
                 var bc = board.Find("BrassCorners"); if (bc) Object.DestroyImmediate(bc.gameObject);
                 DeckArt.FillStage(st, board);

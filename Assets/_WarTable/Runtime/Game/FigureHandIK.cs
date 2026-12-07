@@ -58,27 +58,29 @@ namespace WarTable.Game
         }
 
         /// <summary>在每帧动画与脊柱朝向算完后叠加宽肩矫正、左手 IK 与头部 LookAt。</summary>
-        public void Apply(float dt, Transform figureRoot, Vector3 lookDirWS, bool twoHanded, Transform weaponBaseSocket, float gripBlend)
+        public void Apply(float dt, Transform figureRoot, Vector3 lookDirWS, bool twoHanded, Transform weaponBaseSocket, float gripBlend, bool applyShoulderAbduct = true)
         {
             if (!initialized) Init(figureRoot);
             if (!chest) return;
 
-            // 1. Q 版宽肩甲外展矫正（绕胸腔本地轴旋转上臂，躺倒/起跳时跟着身体走）
+            // 1. Q 版宽肩甲外展矫正（绕胸腔本地轴旋转上臂；若棋子已有 BodyFit 拟合矫正则跳过，防双重抬臂）
             Vector3 up = chest.TransformDirection(chestUpLocal);
             Vector3 right = chest.TransformDirection(chestRightLocal);
             Vector3 fwd = chest.TransformDirection(chestFwdLocal);
-            if (shoulderAbduct != 0f || shoulderForward != 0f)
+            if (applyShoulderAbduct && (shoulderAbduct != 0f || shoulderForward != 0f))
             {
                 ApplyAbduct(lArm, up, -right, fwd, shoulderAbduct, shoulderForward);
                 ApplyAbduct(rArm, up, right, fwd, shoulderAbduct * 0.8f, shoulderForward);
             }
 
-            // 2. 双手武器解析 2-Bone 左手吸附 IK
+            // 2. 双手武器解析 2-Bone 左手吸附 IK（按前臂长度自适应偏移，适配沙盘 0.01 与 1:1 双尺度）
             if (twoHanded && gripBlend > 0.01f && lArm && lFore && lHand && rHand)
             {
+                float armLen = (lHand.position - lFore.position).magnitude;
+                float gripOff = Mathf.Max(0.0005f, armLen * 0.35f);
                 Vector3 targetHand = weaponBaseSocket
-                    ? weaponBaseSocket.position - rHand.forward * 0.015f
-                    : rHand.position - rHand.up * 0.018f;
+                    ? weaponBaseSocket.position - rHand.forward * (gripOff * 0.65f)
+                    : rHand.position - rHand.up * gripOff;
                 SolveTwoBoneIK(lArm, lFore, lHand, targetHand, -right * 0.6f - fwd * 0.4f, Mathf.Clamp01(twoHandGripWeight * gripBlend));
             }
 

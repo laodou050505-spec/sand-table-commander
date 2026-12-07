@@ -103,6 +103,8 @@ namespace WarTable.Sim
         private readonly int[,] _next;
         private readonly double[,] _dist;
         private readonly MobaState _arena;
+        private readonly double[] _ds, _dg;
+        private readonly bool[] _startOk, _goalOk;
 
         public MobaNav(MobaState arena)
         {
@@ -136,6 +138,10 @@ namespace WarTable.Sim
             };
 
             int n = Nodes.Length;
+            _ds = new double[n];
+            _dg = new double[n];
+            _startOk = new bool[n];
+            _goalOk = new bool[n];
             _next = new int[n, n];
             _dist = new double[n, n];
             for (int i = 0; i < n; i++)
@@ -175,51 +181,111 @@ namespace WarTable.Sim
                 }
         }
 
-        /// <summary>线段视线与通行检测：判断是否无隔墙或未摧毁塔柱阻挡。</summary>
+        /// <summary>线段视线与通行检测：采用解析 Slab（AABB）与线段最近点（圆）精确求交，O(墙+塔) 零步进。</summary>
         public bool HasLineOfSight(double x0, double z0, double x1, double z1, double pad = 0.85, MobaStructure? ignoreStruct = null)
         {
             double dx = x1 - x0, dz = z1 - z0;
-            double len = Math.Sqrt(dx * dx + dz * dz);
-            if (len < 1e-4) return true;
-            int steps = Math.Max(4, (int)Math.Ceiling(len / 0.75));
-            for (int i = 1; i < steps; i++)
+            double len2 = dx * dx + dz * dz;
+            if (len2 < 1e-8) return true;
+
+            // 与原离散采样首尾点严格对齐，避免贴墙/贴塔身位在起止点被膨胀壳自锁
+            double steps = Math.Max(4.0, Math.Ceiling(Math.Sqrt(len2) / 0.75));
+            double tStart = 1.0 / steps;
+            double tEnd = 1.0 - tStart;
+
+            // 1. 线段-AABB 精确 Slab 求交
+            var walls = _arena.Walls;
+            for (int wi = 0; wi < walls.Count; wi++)
             {
-                double t = i / (double)steps;
-                double px = x0 + dx * t, pz = z0 + dz * t;
-                foreach (var w in _arena.Walls)
-                    if (w.Contains(px, pz, pad)) return false;
-                foreach (var s in _arena.Structures)
+                var w = walls[wi];
+                double hx = w.HalfW + pad, hz = w.HalfD + pad;
+                double minX = w.Cx - hx, maxX = w.Cx + hx;
+                double minZ = w.Cz - hz, maxZ = w.Cz + hz;
+
+                double tMin = tStart, tMax = tEnd;
+                if (Math.Abs(dx) < 1e-9)
                 {
-                    if (s.Destroyed || s == ignoreStruct) continue;
-                    double sd2 = (px - s.Cx) * (px - s.Cx) + (pz - s.Cz) * (pz - s.Cz);
-                    double minR = s.Radius + pad * 0.75;
-                    if (sd2 <= minR * minR) return false;
+                    if (x0 < minX || x0 > maxX) continue;
                 }
+                else
+                {
+                    double invDx = 1.0 / dx;
+                    double t1 = (minX - x0) * invDx;
+                    double t2 = (maxX - x0) * invDx;
+                    if (t1 > t2) (t1, t2) = (t2, t1);
+                    if (t1 > tMin) tMin = t1;
+                    if (t2 < tMax) tMax = t2;
+                    if (tMin > tMax) continue;
+                }
+
+                if (Math.Abs(dz) < 1e-9)
+                {
+                    if (z0 < minZ || z0 > maxZ) continue;
+                }
+                else
+                {
+                    double invDz = 1.0 / dz;
+                    double t1 = (minZ - z0) * invDz;
+                    double t2 = (maxZ - z0) * invDz;
+                    if (t1 > t2) (t1, t2) = (t2, t1);
+                    if (t1 > tMin) tMin = t1;
+                    if (t2 < tMax) tMax = t2;
+                    if (tMin > tMax) continue;
+                }
+                return false;
+            }
+
+            // 2. 线段-圆精确最近点检测（防御箭楼/主堡）
+            double invLen2 = 1.0 / len2;
+            var structs = _arena.Structures;
+            for (int si = 0; si < structs.Count; si++)
+            {
+                var s = structs[si];
+                if (s.Destroyed || s == ignoreStruct) continue;
+                double proj = ((s.Cx - x0) * dx + (s.Cz - z0) * dz) * invLen2;
+                if (proj < tStart) proj = tStart;
+                else if (proj > tEnd) proj = tEnd;
+                double px = x0 + dx * proj - s.Cx;
+                double pz = z0 + dz * proj - s.Cz;
+                double minR = s.Radius + pad * 0.75;
+                if (px * px + pz * pz <= minR * minR) return false;
             }
             return true;
         }
 
-        /// <summary>给定起点与终点（可选忽略目标防御塔本身），返回下一帧应当直接朝向移动的无障路点。</summary>
+        /// <summary>给定起点与终点（可选忽略目标防御塔本身），O(N) 预判起终可见性后纯查表返回下一帧移动路点。</summary>
         public (double X, double Z) SteerTarget(double x, double z, double tx, double tz, double pad = 0.9, MobaStructure? ignoreTarget = null)
         {
             if (HasLineOfSight(x, z, tx, tz, pad, ignoreTarget))
                 return (tx, tz);
 
-            int bestStart = -1, bestGoal = -1;
-            double bestCost = 1e9;
             int n = Nodes.Length;
-
-            // 先选出起/终各自视线直连或最近且可通的节点候选，寻找总距离最短的路径起点
             for (int s = 0; s < n; s++)
             {
-                double ds = Math.Sqrt((Nodes[s].X - x) * (Nodes[s].X - x) + (Nodes[s].Z - z) * (Nodes[s].Z - z));
-                if (!HasLineOfSight(x, z, Nodes[s].X, Nodes[s].Z, 0.75) && ds > 3.5) continue;
+                double nx = Nodes[s].X - x, nz = Nodes[s].Z - z;
+                double d = Math.Sqrt(nx * nx + nz * nz);
+                _ds[s] = d;
+                _startOk[s] = d <= 3.5 || HasLineOfSight(x, z, Nodes[s].X, Nodes[s].Z, 0.75);
+            }
+            for (int g = 0; g < n; g++)
+            {
+                double gx = Nodes[g].X - tx, gz = Nodes[g].Z - tz;
+                double d = Math.Sqrt(gx * gx + gz * gz);
+                _dg[g] = d;
+                _goalOk[g] = d <= 5.0 || HasLineOfSight(Nodes[g].X, Nodes[g].Z, tx, tz, 0.75, ignoreTarget);
+            }
+
+            int bestStart = -1, bestGoal = -1;
+            double bestCost = 1e9;
+            for (int s = 0; s < n; s++)
+            {
+                if (!_startOk[s]) continue;
+                double ds = _ds[s];
                 for (int g = 0; g < n; g++)
                 {
+                    if (!_goalOk[g]) continue;
                     if (_next[s, g] < 0 && s != g) continue;
-                    double dg = Math.Sqrt((Nodes[g].X - tx) * (Nodes[g].X - tx) + (Nodes[g].Z - tz) * (Nodes[g].Z - tz));
-                    if (!HasLineOfSight(Nodes[g].X, Nodes[g].Z, tx, tz, 0.75, ignoreTarget) && dg > 5.0) continue;
-                    double total = ds + _dist[s, g] + dg;
+                    double total = ds + _dist[s, g] + _dg[g];
                     if (total < bestCost) { bestCost = total; bestStart = s; bestGoal = g; }
                 }
             }
@@ -227,8 +293,7 @@ namespace WarTable.Sim
             if (bestStart >= 0)
             {
                 // 如果已非常靠近 bestStart，前跳到 _next[bestStart, bestGoal] 避免原地拐弯停顿
-                double ds0 = Math.Sqrt((Nodes[bestStart].X - x) * (Nodes[bestStart].X - x) + (Nodes[bestStart].Z - z) * (Nodes[bestStart].Z - z));
-                if (ds0 < 2.5 && _next[bestStart, bestGoal] >= 0)
+                if (_ds[bestStart] < 2.5 && _next[bestStart, bestGoal] >= 0)
                     bestStart = _next[bestStart, bestGoal];
                 return Nodes[bestStart];
             }
@@ -238,8 +303,8 @@ namespace WarTable.Sim
             double fBest = 1e9;
             for (int i = 0; i < n; i++)
             {
-                double d = (Nodes[i].X - x) * (Nodes[i].X - x) + (Nodes[i].Z - z) * (Nodes[i].Z - z);
-                if (HasLineOfSight(x, z, Nodes[i].X, Nodes[i].Z, 0.4) && d < fBest) { fBest = d; fallback = i; }
+                double d2 = _ds[i] * _ds[i];
+                if (HasLineOfSight(x, z, Nodes[i].X, Nodes[i].Z, 0.4) && d2 < fBest) { fBest = d2; fallback = i; }
             }
             return Nodes[fallback];
         }
@@ -255,14 +320,92 @@ namespace WarTable.Sim
         public List<MobaRune> Runes { get; } = new();
         public MobaNav Nav { get; private set; } = null!;
 
-        // ── 完整 MOBA 对局周期波次、兵力上限、军功大招与主堡防线状态 ──
+        // ── 轻 RTS 核心状态：禁自动兵线、双边真战争迷雾、3 处可占资源据点与三阶科技经济 ──
+        public bool AutoWaveEnabled = false;
+        public FogOfWarGrid Fog { get; } = new();
+        public TeamEconomy[] Economy = { new TeamEconomy(), new TeamEconomy() };
+        public List<RtsCapturePoint> CapturePoints { get; } = new();
+        public readonly TeamLoadout[] Loadouts = { new(), new() };
+        public bool SuddenEscalationTriggered;
+        /// <summary>MOBA 局伤害系数（覆盖 Battle.DamageScale，只影响轻 RTS，不动战役 / 经典模式）。</summary>
+        public double DamageScale = 2.2;
+        /// <summary>MOBA 局整体收入倍率（基础收入 + 据点收入一起缩放）：决定产兵速度，也就决定了阵亡节奏。</summary>
+        public double IncomeScale = 0.75;   // 12-04 扫描：阵亡速度与收入同比，0.75 让玩家需要管理的造兵量少 1/4
+
+        // ── 兼容字段与军功、战略目标状态 ─────────────────────────────────────────
         public double WaveInterval = 18.0;
-        public double NextWaveTime = 10.0;
+        public double NextWaveTime = 9.0;
         public int WaveCount;
-        public const int MaxAlivePerTeam = 52;
+        public const int MaxAlivePerTeam = TeamEconomy.PopCap;
         public const double UltimateCost = 100.0;
+        /// <summary>军功储能上限（满 100 即可放剑，继续积攒至 150 可为巨神蓄力战术留剑不溢出）。</summary>
+        public const double MaxMerit = 150.0;
+        /// <summary>决胜总攻三档起点（秒）：收入加成/拆塔倍率逐档提高，逼近 6~7 分钟内分胜负。</summary>
+        public const double RushStart = 210.0, RushStep2 = 280.0, RushStep3 = 340.0;
+        // 军功收入（12 局双 AI 实测：旧值 0.48/秒 + 夺点 10 + 击杀 6 + 伏击 7 让天剑每方每局放 5~11 次，天剑击杀占对方阵亡 40%~89%）
+        public const double PassiveMeritPerSec = 0.30;
+        public const double CaptureMerit = 5.0;
+        public const double KillMerit = 2.0;
+        public const double AmbushMerit = 4.0;
+        // 天剑：对称排位双方用同一组值；单机模式下红方 AI 用 *Ai 让分值（人机难度，而非隐藏不对称）
+        public const double SkybladeRadius = 12.5, SkybladeUnitDmg = 52.0, SkybladeStructDmg = 200.0;
+        public const double SkybladeRadiusAi = 10.5, SkybladeUnitDmgAi = 42.0, SkybladeStructDmgAi = 150.0;
+
+        /// <summary>
+        /// 轻 RTS 兵种校准（血量倍率, 护甲倍率），只在 MOBA 局生成单位时生效，不动战役 / 经典模式共用的兵种定义。
+        /// 兽人碰撞半径 0.5（人类 0.42）、身高 2.05，受击面更大，镜像对撞系统性吃亏；骑士骑枪冲锋后只有刺击，缠斗输给长柄刀狼骑。
+        /// </summary>
+        public static readonly Dictionary<string, (double Hp, double Armor)> TroopTuning = new()
+        {
+            ["cl_warrior"] = (1.20, 1.0),
+            ["cl_guardian"] = (1.20, 1.25),
+            ["cl_crusher"] = (1.20, 1.25),
+            ["cl_pikeman"] = (1.20, 1.0),
+            ["cl_halberdier"] = (1.20, 1.0),
+            ["cl_standard"] = (1.20, 1.0),
+            ["cl_bulwark"] = (1.20, 1.0),
+            ["cl_hunter"] = (1.10, 1.0),
+            ["cl_wolfarcher"] = (1.35, 1.20),
+            ["kd_knight"] = (1.30, 1.25),
+        };
+        public enum EnemyPlanKind { None, PushWest, PushEast, ContestAltar, SplitPressure }
+        public EnemyPlanKind ActiveEnemyPlan = EnemyPlanKind.None;
+        public double EnemyPlanX, EnemyPlanZ;
+        public double NextEnemyPlanTime = 4.0;
+        public double EnemyReinforceCooldown = 18.0;
+        public int EnemyPlanCycle;
         public double[] Merit = { 0.0, 0.0 };
         public bool[] KeepWasShielded = { true, true };
+        public int ColossusInterruptCount;
+
+        // ── 未来联机 / 排位扩展字段：对称规则开关、双边战绩账本与操作流水 ──────
+        public MobaRuleMode RuleMode = MobaRuleMode.SymmetricRanked;
+        public TeamMatchStats[] TeamStats = { new TeamMatchStats(), new TeamMatchStats() };
+        public MatchCommandLog CommandLog { get; } = new();
+
+        // ── 黑曜熔岩巨神（中立限时战略目标）状态与预警坐标 ───────────────────────
+        public bool ColossusAwakened;
+        public bool ColossusChanneling;
+        public double ColossusX = -66.0;
+        public double ColossusZ = -72.0;
+        public double ColossusTargetX = 0.0;
+        public double ColossusTargetZ = 16.0;
+        public double ColossusRadius = 11.5;
+        public double ColossusNextCastTime = 140.0;
+        public double ColossusImpactTime = 0.0;
+        public double ColossusInterruptUntil = 0.0;
+        public double ColossusLastCastAt = -100.0;
+        public double ColossusLastStrikeAt = -100.0;
+        public double ColossusLastInterruptAt = -100.0;
+
+        /// <summary>统计指定阵营当前掌控的地图资源/视野据点数量（0~3）。</summary>
+        public int OwnedCapturePoints(int team)
+        {
+            int c = 0;
+            for (int i = 0; i < CapturePoints.Count; i++)
+                if (CapturePoints[i].Owner == team) c++;
+            return c;
+        }
 
         /// <summary>统计指定阵营当前尚存的外塔/高地防御箭楼数（0~4，不含主堡）。</summary>
         public int AliveTowers(int team)
@@ -284,11 +427,15 @@ namespace WarTable.Sim
             return null;
         }
 
-        /// <summary>为指定阵营累计军功（用于主动释放天剑破界大招），上限 UltimateCost。</summary>
+        /// <summary>为指定阵营累计军功（满 UltimateCost 可放剑，上限 MaxMerit 支持留剑），并计入战绩账本。</summary>
         public void AddMerit(int team, double amount)
         {
             if (team < 0 || team > 1 || amount <= 0.0) return;
-            Merit[team] = Math.Min(UltimateCost, Merit[team] + amount);
+            double prev = Merit[team];
+            double next = Math.Min(MaxMerit, prev + amount);
+            Merit[team] = next;
+            if (TeamStats != null && team < TeamStats.Length)
+                TeamStats[team].MeritEarned += Math.Max(0.0, next - prev);
         }
 
         public static MobaState CreateFromBoardMap()
@@ -352,7 +499,7 @@ namespace WarTable.Sim
                 Cz = BoardMap.MobaHasteRunePos.y,
                 Radius = BoardMap.MobaRuneRadius,
                 Active = false,
-                RespawnTimer = 3.0,
+                RespawnTimer = 99999.0,
             });
             st.Runes.Add(new MobaRune
             {
@@ -361,7 +508,48 @@ namespace WarTable.Sim
                 Cz = BoardMap.MobaShieldRunePos.y,
                 Radius = BoardMap.MobaRuneRadius,
                 Active = false,
-                RespawnTimer = 3.0,
+                RespawnTimer = 99999.0,
+            });
+
+            // 3 处可争夺战略资源与视野据点：中路圣泉高台 + 东西双哨塔资源点
+            st.CapturePoints.Add(new RtsCapturePoint
+            {
+                Id = "center",
+                Name = "圣泉核心点",
+                Cx = -BoardMap.MobaAltarPos.x,
+                Cz = BoardMap.MobaAltarPos.y,
+                Radius = BoardMap.MobaAltarRadius,
+                IncomePerSec = 2.4,
+                VisionRadius = 20.0,
+                CaptureSeconds = 5.0,
+                Owner = -1,
+                Progress = 0.0,
+            });
+            st.CapturePoints.Add(new RtsCapturePoint
+            {
+                Id = "west",
+                Name = "西矿脉哨塔",
+                Cx = -BoardMap.MobaHasteRunePos.x,
+                Cz = BoardMap.MobaHasteRunePos.y,
+                Radius = 4.5,
+                IncomePerSec = 1.6,
+                VisionRadius = 18.0,
+                CaptureSeconds = 4.5,
+                Owner = -1,
+                Progress = 0.0,
+            });
+            st.CapturePoints.Add(new RtsCapturePoint
+            {
+                Id = "east",
+                Name = "东伐木哨塔",
+                Cx = -BoardMap.MobaShieldRunePos.x,
+                Cz = BoardMap.MobaShieldRunePos.y,
+                Radius = 4.5,
+                IncomePerSec = 1.6,
+                VisionRadius = 18.0,
+                CaptureSeconds = 4.5,
+                Owner = -1,
+                Progress = 0.0,
             });
 
             st.Nav = new MobaNav(st);

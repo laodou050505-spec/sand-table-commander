@@ -768,9 +768,14 @@ def main():
             process_building(b, src_root=AUTUMN_MODELS)
         return
     want = set(args) if args and "all" not in args else {"kd_guard", "cl_guardian", "arming_sword", "clan_axe", "Watchtower_Ruin"}
-    for c in ("kd_guard", "cl_guardian"):
-        if c in want:
-            process_character(c)
+    known_props = {"arming_sword", "clan_axe"}
+    known_buildings = set(AUTUMN_BUILDINGS) | {"Watchtower_Ruin"}
+    # 支持任意在 StylizedCartoon/models/<id>/ 下拥有 rig.glb 或智能模型的兵种批量重定向导出
+    for name in (args if (args and "all" not in args) else ("kd_guard", "cl_guardian")):
+        if name in known_props or name in known_buildings:
+            continue
+        if (SLICE_MODELS / name).exists() and (TROOPS_DIR / f"{name}.fbx").exists():
+            process_character(name)
     for p in ("arming_sword", "clan_axe"):
         if p in want:
             process_prop(p)

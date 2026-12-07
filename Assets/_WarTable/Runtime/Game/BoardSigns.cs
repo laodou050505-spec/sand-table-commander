@@ -41,7 +41,7 @@ namespace WarTable.Game
         public MRInput mr;
         public Transform editorEye;
         // 11-07 用户：远处的敌军不用那么大，正常大小就行 → 旗牌改成固定的实物大小（随沙盘缩放），不再按距离放大
-        [Tooltip("旗牌高度（米，沙盘 1× 时）")] public float tileSize = 0.06f;
+        [Tooltip("旗牌高度（米，沙盘 1× 时）")] public float tileSize = 0.046f;
 
         static readonly string[] Groups = BattleCommand.AllGroups;
         readonly Dictionary<string, Renderer> tiles = new();
@@ -49,7 +49,15 @@ namespace WarTable.Game
         MaterialPropertyBlock mpb;
         static readonly int ColorId = Shader.PropertyToID("_BaseColor"), MapId = Shader.PropertyToID("_BaseMap");
 
-        Transform Eye => mr && mr.Active ? mr.cam.transform : editorEye;
+        Transform Eye
+        {
+            get
+            {
+                if (mr && mr.Active && mr.cam) return mr.cam.transform;
+                if (FlyCam.On && FlyCam.Cam) return FlyCam.Cam.transform;
+                return editorEye;
+            }
+        }
 
         Renderer Quad(string name, int queue)
         {
@@ -127,6 +135,7 @@ namespace WarTable.Game
 
         readonly List<(Transform t, float dist, float h, float w)> placed = new();
         readonly List<(string g, Transform t, float h)> ownTiles = new();
+        readonly HashSet<string> seen = new(), badgeSeen = new();
         readonly Dictionary<string, int> lastCount = new();
         readonly Dictionary<string, float> lossT = new();
         readonly Dictionary<string, Renderer> badges = new();
@@ -167,7 +176,7 @@ namespace WarTable.Game
             float t = Time.time;
 
             // ── 部队旗牌
-            var seen = new HashSet<string>(); placed.Clear(); ownTiles.Clear();
+            seen.Clear(); placed.Clear(); ownTiles.Clear();
             int era = Settings.Era;
             if (cmd != null)
                 foreach (var f in cmd.Flags())
@@ -179,30 +188,43 @@ namespace WarTable.Game
                     int ix = f.team * 4 + gi; if (era > 0 && tilesZh.Length >= (era + 1) * 8 && tilesZh[era * 8 + ix]) ix += era * 8;   // 11-11：哥特时代用后 8 张（兵种名 / 图标不同）
                     bool aimed = f.team != BattleCommand.Me && (cmd.DragFoe == f.group || cmd.QueuedTarget(f.group));   // 正被拖过来的部队瞄准
                     bool hot = f.hover || aimed;
+                    bool isMobaBoard = g.Battle?.Moba != null;
                     var hotSet = zh ? tilesHotZh : tilesHotEn;
-                    var tex = hot && hotSet != null && hotSet[ix] ? hotSet[ix] : (zh ? tilesZh : tilesEn)[ix];
-                    var at = g.SimToWorld(f.x, g.Battle.Terrain!.Height(f.x, f.z) + 7, f.z);
+                    var tex = isMobaBoard
+                        ? GetMobaTileTex(f.team, gi, hot)
+                        : (hot && hotSet != null && hotSet[ix] ? hotSet[ix] : (zh ? tilesZh : tilesEn)[ix]);
+                    var at = g.SimToWorld(f.x, g.Battle.Terrain!.Height(f.x, f.z) + 6.0, f.z);
                     // 11-08 用户：直接用手把这支部队的旗牌拖到地方 → 捏住时旗牌跟着手的落点走，松手部队就开过去
                     var held = cmd.Pinch.Holding;
                     bool dragged = f.team == BattleCommand.Me && held.HasValue && held.Value.unit.kind == TargetKind.Own && GroupName(held.Value.unit.group) == f.group;
-                    if (dragged) { var e2 = held.Value.end; at = g.SimToWorld(e2.x, g.Battle.Terrain!.Height(e2.x, e2.z) + 9, e2.z); hot = true; tex = hotSet != null && hotSet[ix] ? hotSet[ix] : tex; }
+                    if (dragged)
+                    {
+                        var e2 = held.Value.end;
+                        at = g.SimToWorld(e2.x, g.Battle.Terrain!.Height(e2.x, e2.z) + 9, e2.z);
+                        hot = true;
+                        tex = isMobaBoard ? GetMobaTileTex(f.team, gi, true) : (hotSet != null && hotSet[ix] ? hotSet[ix] : tex);
+                    }
                     float dist = Vector3.Distance(eye.position, at);
                     float pop = f.selected ? 1.12f + 0.03f * Mathf.Sin(t * 4f) : hot ? 1.06f : 1f;   // 主要靠换图，只轻轻放大
                     float scaleK = board.lossyScale.x / BoardMap.BoardScale;
                     if (tray && tray.Immersive) scaleK = Mathf.Pow(scaleK, 0.62f);   // 11-16 沉浸：旗牌不跟着等比放大，否则近处的一块半米大
+                    float nearK = (tray && tray.Immersive) ? 1f : Mathf.Lerp(0.46f, 1f, Mathf.InverseLerp(0.18f, 0.72f, dist));
                     // 11-08 用户：攻击看着像打不中 → 这支部队死了人，旗牌抖一下、闪一下（敌人掉人闪金、我军掉人闪红），远处也看得到
                     if (lastCount.TryGetValue(key, out int lc) && f.count < lc) lossT[key] = t;
                     lastCount[key] = f.count;
                     float since = lossT.TryGetValue(key, out float lt0) ? t - lt0 : 9f;
                     float shake = since < 0.35f ? (1f - since / 0.35f) : 0f;
                     var tr = r.transform;
-                    tr.position = at + Vector3.up * (tileSize * scaleK * pop * 0.5f)
+                    float h = tileSize * scaleK * pop * nearK;
+                    tr.position = at + Vector3.up * (h * 0.5f)
                                   + (eye.right * Mathf.Sin(t * 70f) * 0.004f + Vector3.up * 0.003f * Mathf.Sin(t * 53f)) * shake * scaleK;
                     tr.rotation = Quaternion.LookRotation(tr.position - eye.position, Vector3.up);
-                    float h = tileSize * scaleK * pop;
                     tr.localScale = new Vector3(h * UiAspect.Of(tex, 0.78f), h, 1f);
-                    // 没选中时敌军略淡；选中我军后敌军全亮（= 可以点它冲锋）
-                    float a = f.team == BattleCommand.Me ? 1f : cmd.Selected.Count > 0 || f.hover ? 1f : 0.82f;
+                    // 没选中时敌军略淡；桌面近景未选中非悬停棋牌柔和半隐以免遮挡士兵动作
+                    float baseA = f.team == BattleCommand.Me ? 1f : cmd.Selected.Count > 0 || f.hover ? 1f : 0.82f;
+                    float nearFade = (!f.selected && !hot && !dragged && !(tray && tray.Immersive) && dist < 0.38f)
+                        ? Mathf.Lerp(0.66f, 1f, Mathf.InverseLerp(0.18f, 0.38f, dist)) : 1f;
+                    float a = baseA * nearFade;
                     var c = f.selected ? new Color(1f, 0.93f, 0.7f, a) : new Color(1f, 1f, 1f, a);
                     if (shake > 0f) c = Color.Lerp(c, f.team == BattleCommand.Me ? new Color(1f, 0.35f, 0.3f, 1f) : new Color(1f, 0.9f, 0.45f, 1f), shake);
                     r.GetPropertyBlock(mpb); mpb.SetTexture(MapId, tex); mpb.SetColor(ColorId, c); r.SetPropertyBlock(mpb);
@@ -215,7 +237,7 @@ namespace WarTable.Game
             Separate(eye);
             foreach (var kv in tiles) if (!seen.Contains(kv.Key)) Show(kv.Value, false);
             // 状态小牌：我军旗牌正上方（11-08 用户：都站着，不知道他们在干嘛）
-            var badgeSeen = new HashSet<string>();
+            badgeSeen.Clear();
             if (cmd != null)
                 foreach (var (grp, tr, th) in ownTiles)
                 {
@@ -229,7 +251,7 @@ namespace WarTable.Game
                         if (es != null && ei < es.Length && es[ei]) stTex = es[ei];
                     }
                     if (!badges.TryGetValue(grp, out var br)) badges[grp] = br = Quad("State_" + grp, 0);
-                    float bh = th * 0.36f;
+                    float bh = th * 0.30f;
                     var bt = br.transform;
                     bt.SetPositionAndRotation(tr.position + tr.up * (th * 0.5f + bh * 0.6f), tr.rotation);
                     bt.localScale = new Vector3(bh * UiAspect.Of(stTex, 2.4f), bh, 1f);
@@ -259,19 +281,27 @@ namespace WarTable.Game
                 }
                 else
                 {
-                    // 收起：只留一块小牌，停在原来标题栏的位置
-                    var tex = zh ? legendTabZh : legendTabEn;
-                    float th = 0.05f * (legendTabHot ? 1.06f : 1f);
-                    var tt = legendTab.transform; tt.SetPositionAndRotation(lp + rot * Vector3.up * (lh * 0.5f - th * 0.5f), rot);
-                    tt.localScale = new Vector3(th * UiAspect.Of(tex, 3.4f), th, 1f);
-                    legendTab.GetPropertyBlock(mpb); mpb.SetTexture(MapId, tex); mpb.SetColor(ColorId, legendTabHot ? Color.white : new Color(1f, 1f, 1f, 0.9f)); legendTab.SetPropertyBlock(mpb);
-                    Show(legendTab, true); Show(legend, false);
+                    // 桌面非 XR 预览及 1:1 沉浸模式下默认不悬空摆“操作·兵法”小签（防止穿帮挡视线），按 [I] 可随时展开完整卷轴
+                    if (DesktopPreview || (tray && tray.Immersive))
+                    {
+                        Show(legendTab, false);
+                        Show(legend, false);
+                    }
+                    else
+                    {
+                        var tex = zh ? legendTabZh : legendTabEn;
+                        float th = 0.042f * (legendTabHot ? 1.06f : 1f);
+                        var tt = legendTab.transform; tt.SetPositionAndRotation(lp + rot * Vector3.up * (lh * 0.5f - th * 0.5f), rot);
+                        tt.localScale = new Vector3(th * UiAspect.Of(tex, 3.4f), th, 1f);
+                        legendTab.GetPropertyBlock(mpb); mpb.SetTexture(MapId, tex); mpb.SetColor(ColorId, legendTabHot ? Color.white : new Color(1f, 1f, 1f, 0.9f)); legendTab.SetPropertyBlock(mpb);
+                        Show(legendTab, true); Show(legend, false);
+                    }
                 }
                 LegendTaps();
             }
             else { Show(legend, false); Show(legendTab, false); }
 
-            if (tray && tray.Placed && handleTex && !tray.Immersive)
+            if (!DesktopPreview && tray && tray.Placed && handleTex && !tray.Immersive)
             {
                 for (int i = 0; i < 2; i++)
                 {
@@ -307,13 +337,17 @@ namespace WarTable.Game
                 WarTable.Sim.Agent a = null;
                 if (cmd != null && tex && g.Battle != null && g.Battle.Commander[team].HasValue)
                     foreach (var x in g.Battle.Agents) if (x.Id == g.Battle.Commander[team].Value) { a = x; break; }
-                if (a == null || !a.Alive || a.Gone) { Show(r, false); continue; }
+                bool fogOk = team == BattleCommand.Me || g.Battle?.Moba == null || g.Battle.Winner.HasValue
+                             || (a != null && g.Battle.Moba.Fog.IsAgentVisibleTo(BattleCommand.Me, a, g.Battle));
+                if (a == null || !a.Alive || a.Gone || !fogOk) { Show(r, false); continue; }
                 float k = board.lossyScale.x / BoardMap.BoardScale;
                 if (g.tray && g.tray.Immersive) k = Mathf.Pow(k, 0.62f);
                 bool mounted = a.Mount != null && a.Mount.Alive;
                 var at = g.SimToWorld(a.X, a.Y + (mounted ? 5.2 : 4.0), a.Z) + Vector3.up * (0.003f * Mathf.Sin(t * 2.2f + team));
+                float dist = Vector3.Distance(eye.position, at);
+                float nearK = (g.tray && g.tray.Immersive) ? 1f : Mathf.Lerp(0.48f, 1f, Mathf.InverseLerp(0.18f, 0.72f, dist));
                 var tr = r.transform; tr.SetPositionAndRotation(at, Quaternion.LookRotation(at - eye.position, Vector3.up));
-                float sz = 0.032f * k; tr.localScale = new Vector3(sz, sz, 1f);
+                float sz = 0.032f * k * nearK; tr.localScale = new Vector3(sz, sz, 1f);
                 r.GetPropertyBlock(mpb); mpb.SetTexture(MapId, tex); mpb.SetColor(ColorId, Color.white); r.SetPropertyBlock(mpb);
                 Show(r, true);
             }
@@ -370,7 +404,7 @@ namespace WarTable.Game
             else legendPos = Vector3.Lerp(legendPos, target, 1f - Mathf.Exp(-Time.deltaTime * 4f));
             return legendPos;
         }
-        const float LegendYaw = 40f, LegendDist = 0.42f, LegendH = 0.266f;   // 11-17 晚：画布四周多了露出来的纸边（1440 → 1600），面板跟着放大，字的实际大小不变
+        const float LegendYaw = 25f, LegendDist = 0.50f, LegendH = 0.266f;   // 12-07 实机收角：25° 与 0.50m 避免 80° FOV 左上角裁切
 
         // ── 说明面板：收起 / 展开、手势页 / 兵法页（11-07 用户：让玩家可以收起这个面板）
         const string LegendKey = "wartable.legend.open";
@@ -380,10 +414,11 @@ namespace WarTable.Game
         // 11-14 用户：玩过新手教学之后不该每次都再提醒 → 教学结束以后（Tutorial.Done），操作说明牌默认收成右前角的小牌，想看再点开；
         // 玩家这次游戏里自己展开 / 收起过，就按他的来
         static bool sessionTouched;
-        void Awake() => legendOpen = sessionTouched ? sessionOpen : !Tutorial.Done;
+        bool DesktopPreview => !(mr && mr.Active);
+        void Awake() => legendOpen = sessionTouched ? sessionOpen : (!DesktopPreview && !Tutorial.Done && !BoardMap.MobaEnabled);
         void OnEnable() => SyncLegend();
-        /// <summary>每局开始时调用：玩家这次游戏里没动过说明牌，就按“教学结束了没有”定展开还是收起（刚打完第一局、再来一局时就收起来了）。</summary>
-        public void SyncLegend() { if (!sessionTouched) legendOpen = !Tutorial.Done; }
+        /// <summary>每局开始时调用：桌面预览及 MOBA 模式默认收起旧版羊皮纸卷轴以免挡手或误导，玩家可随时按 [I] 或点小签展开。</summary>
+        public void SyncLegend() { if (!sessionTouched) legendOpen = !DesktopPreview && !Tutorial.Done && !BoardMap.MobaEnabled; }
         int legendPage;
         float tapAwayT = 9f, tapT = -9f;
         // 标题栏三格（贴图 1000 × 1440：标题栏 y 26–176，三格等分 x 26–966）——和 make_field_ui.py 一致
@@ -441,10 +476,10 @@ namespace WarTable.Game
         /// <summary>手指直接点标题栏的格子 / 小牌（防抖：指尖先离开 0.4 秒再碰上才算，切换后 0.6 秒内不再认）。</summary>
         void LegendTaps()
         {
-            if (Keyboard.current != null && !FlyCam.Looking)   // 编辑器：G 收起 / 展开，T 切页
+            if (Keyboard.current != null && !FlyCam.Looking)   // 编辑器：I 收起 / 展开说明牌，O 切页（避免与 G 天剑 / T 慢动作冲突）
             {
-                if (Keyboard.current.gKey.wasPressedThisFrame) SetOpen(!legendOpen);
-                if (Keyboard.current.tKey.wasPressedThisFrame) legendPage = 1 - legendPage;
+                if (Keyboard.current.iKey.wasPressedThisFrame) SetOpen(!legendOpen);
+                if (Keyboard.current.oKey.wasPressedThisFrame) legendPage = 1 - legendPage;
             }
             if (!mr || !mr.Active) return;
             int hit = -2;
@@ -464,5 +499,121 @@ namespace WarTable.Game
         }
 
         static Vector3 Flat(Vector3 v) { v.y = 0; return v.sqrMagnitude < 1e-6f ? Vector3.zero : v.normalized; }
+
+        static Texture2D[] mobaTiles;
+
+        /// <summary>生成并缓存 MOBA 专属纹章盾形战旗（攻城=战锤、远程=弓箭、奇兵=飞翼剑、枪阵=交叉双戟），与指挥台/兵力条名称彻底统一。</summary>
+        static Texture2D GetMobaTileTex(int team, int groupIdx, bool hot)
+        {
+            mobaTiles ??= new Texture2D[16];
+            int ti = Mathf.Clamp(team, 0, 1);
+            int gi = Mathf.Clamp(groupIdx, 0, 3);
+            int key = ti * 8 + gi * 2 + (hot ? 1 : 0);
+            if (!mobaTiles[key]) mobaTiles[key] = BuildMobaTileTexture(ti == 0, gi, hot);
+            return mobaTiles[key];
+        }
+
+        static Texture2D BuildMobaTileTexture(bool blue, int groupIdx, bool hot)
+        {
+            const int W = 128, H = 160;
+            var tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color[W * H];
+
+            float DistSeg(float sx, float sy, float ax, float ay, float bx, float by)
+            {
+                float vx = bx - ax, vy = by - ay;
+                float l2 = vx * vx + vy * vy;
+                float t = l2 > 1e-6f ? Mathf.Clamp01(((sx - ax) * vx + (sy - ay) * vy) / l2) : 0f;
+                float dx = sx - (ax + vx * t), dy = sy - (ay + vy * t);
+                return Mathf.Sqrt(dx * dx + dy * dy);
+            }
+            float SdfBox(float sx, float sy, float cx, float cy, float rx, float ry)
+            {
+                float dx = Mathf.Abs(sx - cx) - rx, dy = Mathf.Abs(sy - cy) - ry;
+                return Mathf.Sqrt(Mathf.Max(dx, 0f) * Mathf.Max(dx, 0f) + Mathf.Max(dy, 0f) * Mathf.Max(dy, 0f)) + Mathf.Min(Mathf.Max(dx, dy), 0f);
+            }
+
+            Color bgTop = blue ? new Color(0.11f, 0.25f, 0.56f, 1f) : new Color(0.54f, 0.12f, 0.11f, 1f);
+            Color bgBot = blue ? new Color(0.06f, 0.14f, 0.34f, 1f) : new Color(0.32f, 0.06f, 0.06f, 1f);
+            Color borderCol = hot ? new Color(1.0f, 0.88f, 0.36f, 1f) : new Color(0.87f, 0.72f, 0.40f, 1f);
+            Color symCol = hot ? new Color(1.0f, 0.98f, 0.86f, 1f) : new Color(0.95f, 0.91f, 0.78f, 1f);
+
+            for (int y = 0; y < H; y++)
+            {
+                float v = (y + 0.5f) / H * 2f - 1f; // -1(底)..1(顶)
+                for (int x = 0; x < W; x++)
+                {
+                    float u = (x + 0.5f) / W * 2f - 1f; // -1..1
+                    // 经典中世纪盾牌轮廓：上方平宽、下半收束至盾尖
+                    float halfWidth = v >= -0.15f ? 0.84f : 0.84f * Mathf.Max(0f, 1f - Mathf.Pow((-0.15f - v) / 0.76f, 1.35f));
+                    float dxEdge = Mathf.Abs(u) - halfWidth;
+                    float dyTop = v - 0.86f;
+                    float dyBot = -0.90f - v;
+                    float dOut = Mathf.Max(dxEdge, Mathf.Max(dyTop, dyBot));
+
+                    if (dOut > 0.03f) { px[y * W + x] = Color.clear; continue; }
+
+                    float edgeA = Mathf.Clamp01((0.025f - dOut) / 0.045f);
+                    float grad = (v + 1f) * 0.5f;
+                    Color baseCol = Color.Lerp(bgBot, bgTop, grad);
+                    if (hot) baseCol = Color.Lerp(baseCol, new Color(0.95f, 0.78f, 0.32f, 1f), 0.18f);
+
+                    // 盾边金框
+                    bool onRim = dOut > (hot ? -0.13f : -0.10f);
+                    Color col = onRim ? borderCol : baseCol;
+
+                    // 居中象牙金职业纹章 (坐标稍上移到盾腹重心)
+                    float sv = v - 0.08f;
+                    float sym = 0f;
+                    switch (groupIdx)
+                    {
+                        case 0: // 攻城：双头战锤
+                        {
+                            float hdl = Mathf.Clamp01((0.080f - DistSeg(u, sv, 0f, -0.52f, 0f, 0.42f)) / 0.028f);
+                            float hd = Mathf.Clamp01((0.022f - SdfBox(u, sv, 0f, 0.28f, 0.44f, 0.18f)) / 0.028f);
+                            sym = Mathf.Max(hdl, hd);
+                            break;
+                        }
+                        case 1: // 远程：弓与搭弦利箭
+                        {
+                            float rBow = Mathf.Sqrt((u + 0.16f) * (u + 0.16f) + sv * sv);
+                            float arc = (u > -0.22f && Mathf.Abs(sv) < 0.50f) ? Mathf.Clamp01((0.065f - Mathf.Abs(rBow - 0.46f)) / 0.028f) : 0f;
+                            float strg = Mathf.Clamp01((0.032f - DistSeg(u, sv, -0.02f, -0.44f, -0.02f, 0.44f)) / 0.025f);
+                            float arrow = Mathf.Clamp01((0.055f - DistSeg(u, sv, -0.44f, 0f, 0.46f, 0f)) / 0.026f);
+                            float tipA = Mathf.Clamp01((0.062f - DistSeg(u, sv, 0.48f, 0f, 0.24f, 0.20f)) / 0.026f);
+                            float tipB = Mathf.Clamp01((0.062f - DistSeg(u, sv, 0.48f, 0f, 0.24f, -0.20f)) / 0.026f);
+                            sym = Mathf.Max(Mathf.Max(arc, strg), Mathf.Max(arrow, Mathf.Max(tipA, tipB)));
+                            break;
+                        }
+                        case 2: // 奇兵：展翼突击锐剑
+                        {
+                            float blade = Mathf.Clamp01((0.075f - DistSeg(u, sv, 0f, -0.22f, 0f, 0.54f)) / 0.028f);
+                            float grd = Mathf.Clamp01((0.060f - DistSeg(u, sv, -0.36f, -0.20f, 0.36f, -0.20f)) / 0.026f);
+                            float hilt = Mathf.Clamp01((0.056f - DistSeg(u, sv, 0f, -0.50f, 0f, -0.20f)) / 0.026f);
+                            float wL = Mathf.Clamp01((0.060f - DistSeg(u, sv, -0.06f, 0.04f, -0.50f, 0.36f)) / 0.026f);
+                            float wR = Mathf.Clamp01((0.060f - DistSeg(u, sv, 0.06f, 0.04f, 0.50f, 0.36f)) / 0.026f);
+                            sym = Mathf.Max(Mathf.Max(blade, grd), Mathf.Max(hilt, Mathf.Max(wL, wR)));
+                            break;
+                        }
+                        default: // 枪阵：交叉双戟
+                        {
+                            float s1 = Mathf.Clamp01((0.058f - DistSeg(u, sv, -0.44f, -0.46f, 0.38f, 0.36f)) / 0.026f);
+                            float s2 = Mathf.Clamp01((0.058f - DistSeg(u, sv, 0.44f, -0.46f, -0.38f, 0.36f)) / 0.026f);
+                            float sp1 = Mathf.Clamp01((0.11f - (Mathf.Abs(u - 0.38f) + Mathf.Abs(sv - 0.38f)) * 0.52f) / 0.028f);
+                            float sp2 = Mathf.Clamp01((0.11f - (Mathf.Abs(u + 0.38f) + Mathf.Abs(sv - 0.38f)) * 0.52f) / 0.028f);
+                            sym = Mathf.Max(Mathf.Max(s1, s2), Mathf.Max(sp1, sp2));
+                            break;
+                        }
+                    }
+
+                    if (sym > 0.02f && !onRim) col = Color.Lerp(col, symCol, sym);
+                    col.a = edgeA;
+                    px[y * W + x] = col;
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply(false, true);
+            return tex;
+        }
     }
 }

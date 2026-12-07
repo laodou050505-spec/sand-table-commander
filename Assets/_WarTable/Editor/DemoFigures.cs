@@ -86,6 +86,41 @@ namespace WarTable.EditorTools
             // 不受光照影响；虚空蜂群再加一圈淡紫边缘光，深色甲片的轮廓看得清
             var emis = tex ? AssetDatabase.LoadAssetAtPath<Texture2D>(AssetDatabase.GetAssetPath(tex).Replace("/Color_", "/Emis_")) : null;
             bool swarm = name.StartsWith("f_cl_") || name == "f_wolf" || name == "f_skimmer" || SwarmProps.Contains(name);
+            bool eraSpecial = name.StartsWith("f_") || name.StartsWith("g_") || name.StartsWith("m_") || name.StartsWith("s_") || SwarmProps.Contains(name);
+            if (!eraSpecial)
+            {
+                bool metallic = kind == "props"
+                    || name.Contains("knight") || name.Contains("guard") || name.Contains("swordsman")
+                    || name.Contains("spearman") || name.Contains("halberdier") || name.Contains("hammer")
+                    || name.Contains("pikeman") || name.Contains("warrior") || name.Contains("guardian")
+                    || name.Contains("crusher");
+                var matSt = BoardBuilder.Mat($"M_Demo_{name}", "WarTable/StylizedMini", m =>
+                {
+                    if (tex) m.SetTexture("_BaseMap", tex);
+                    m.SetColor("_BaseColor", Color.white);
+                    m.SetFloat("_UseVertexColor", 0);
+                    m.SetColor("_ShadowColor", new Color(0.34f, 0.37f, 0.54f, 1f));
+                    m.SetColor("_WarmLightTint", new Color(1.04f, 1.00f, 0.93f, 1f));
+                    m.SetFloat("_RampThreshold", 0.48f);
+                    m.SetFloat("_RampSmooth", 0.22f);
+                    m.SetFloat("_Gloss", metallic ? 0.24f : 0.16f);
+                    m.SetFloat("_GlossSize", metallic ? 36f : 24f);
+                    m.SetFloat("_DryBrushStrength", 0.18f);
+                    m.SetFloat("_GradLow", 0.80f);
+                    m.SetFloat("_GradHigh", 1.15f);
+                    m.SetFloat("_ModelHeight", 2.0f);
+                    m.SetFloat("_RimPower", 2.8f);
+                    m.SetFloat("_RimStrength", 0.36f);
+                    m.SetFloat("_Ambient", 0.54f);
+                    m.SetFloat("_MetalBoost", metallic ? 0.80f : 0.45f);
+                    m.SetFloat("_MicroRelief", 0.35f);
+                    m.SetFloat("_OutlineHint", 0.14f);
+                    m.SetColor("_WorldTint", Color.white);
+                    m.SetTexture("_EmissionMap", emis ? emis : Texture2D.whiteTexture);
+                    m.SetColor("_EmissionColor", emis ? new Color(0.55f, 0.6f, 0.62f) : Color.black);
+                });
+                return matSt;
+            }
             var mat = BoardBuilder.Mat($"M_Demo_{name}", "WarTable/MiniLit", m =>
             {
                 m.SetTexture("_BaseMap", tex); m.SetFloat("_Gloss", 0.15f); m.SetFloat("_UseVertexColor", 0);

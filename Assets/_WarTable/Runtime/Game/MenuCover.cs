@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 using WarTable.XR;
 
 namespace WarTable.Game
@@ -145,8 +146,76 @@ namespace WarTable.Game
             if (introSeal) sealScale = introSeal.localScale;
         }
 
+        Transform modeTagGo;
+        Text modeTagText;
+
+        void EnsureModeTag()
+        {
+            if (modeTagGo) return;
+            var go = new GameObject("CoverModeTag");
+            go.transform.SetParent(transform, false);
+            var cv = go.AddComponent<Canvas>();
+            cv.renderMode = RenderMode.WorldSpace;
+            cv.sortingOrder = 55;
+            var rt = go.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(720f, 40f);
+            // 位于 TRIPO 出品署名正下方并保持面向玩家(+Z)正向文字
+            float baseY = -0.262f;
+            float baseZ = 0.015f;
+            var refObj = creditZh ? creditZh : creditEn;
+            if (refObj)
+            {
+                baseY = refObj.transform.localPosition.y - 0.044f;
+                baseZ = Mathf.Max(0.015f, refObj.transform.localPosition.z + 0.002f);
+            }
+            rt.localPosition = new Vector3(0f, baseY, baseZ);
+            rt.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            rt.localScale = Vector3.one * 0.00042f;
+
+            var uiMat = BattleHUD.CreateUIMaterial(false);
+            var uiFont = BattleHUD.LoadUIFont();
+
+            var borderGo = new GameObject("Border");
+            var brt = borderGo.AddComponent<RectTransform>();
+            brt.SetParent(rt, false);
+            brt.sizeDelta = new Vector2(720f, 40f);
+            var bImg = borderGo.AddComponent<Image>();
+            bImg.color = new Color(0.86f, 0.72f, 0.42f, 0.86f);
+            bImg.material = uiMat;
+            bImg.raycastTarget = false;
+
+            var bgGo = new GameObject("Bg");
+            var bgrt = bgGo.AddComponent<RectTransform>();
+            bgrt.SetParent(rt, false);
+            bgrt.sizeDelta = new Vector2(714f, 34f);
+            var bgImg = bgGo.AddComponent<Image>();
+            bgImg.color = new Color(0.06f, 0.085f, 0.15f, 0.88f);
+            bgImg.material = uiMat;
+            bgImg.raycastTarget = false;
+
+            var txtGo = new GameObject("Text");
+            var trt = txtGo.AddComponent<RectTransform>();
+            trt.SetParent(rt, false);
+            trt.sizeDelta = new Vector2(692f, 30f);
+            var txt = txtGo.AddComponent<Text>();
+            txt.font = uiFont;
+            txt.fontSize = 20;
+            txt.color = new Color(0.95f, 0.91f, 0.80f, 1f);
+            txt.alignment = TextAnchor.MiddleCenter;
+            txt.material = uiMat;
+            txt.raycastTarget = false;
+            txt.resizeTextForBestFit = true;
+            txt.resizeTextMinSize = 14;
+            txt.resizeTextMaxSize = 20;
+
+            modeTagGo = go.transform;
+            modeTagText = txt;
+            go.SetActive(false);
+        }
+
         void OnEnable()
         {
+            EnsureModeTag();
             Started = false; outT = -1f; press = -1f; t0 = Time.time; dimNow = 0f; introStart = Time.time; bootT = Time.time;
             follow.Reset();
             transform.localScale = Vector3.one;
@@ -190,6 +259,10 @@ namespace WarTable.Game
             if (titleEn) titleEn.SetActive(zh);          // 英文副标题只在中文版出现（英文版标题本身就是英文）
             if (taglineBrush) taglineBrush.SetActive(zh);
             if (creditZh) creditZh.SetActive(zh); if (creditEn) creditEn.SetActive(!zh);
+            if (modeTagText)
+                modeTagText.text = zh
+                    ? "奇幻轻 RTS 沙盘 · 草丛伏击 · 占点运营 · 三阶科技（支持鼠键 & XR）"
+                    : "Fantasy Tabletop Light-RTS · Brush Ambush · Objectives · 3-Tier Tech (Desktop & XR)";
         }
 
         Transform Eye => mr && mr.Active ? mr.cam.transform : editorEye;
@@ -208,8 +281,13 @@ namespace WarTable.Game
             if (soonCheck > 0f && Time.time > soonCheck) { soonCheck = 0f; ShowLang(); }   // “敬请期待”到时收起
             float dt = Time.deltaTime;
             if (halo) halo.Rotate(0f, 0f, dt * 1.5f, Space.Self);
-            if (!Ready) { HideUntilReady(true); return; }
+            if (!Ready) { HideUntilReady(true); if (modeTagGo && modeTagGo.gameObject.activeSelf) modeTagGo.gameObject.SetActive(false); return; }
             HideUntilReady(false);
+            if (modeTagGo)
+            {
+                bool showTag = page == 0 && outT < 0f && Intro >= SealAt;
+                if (modeTagGo.gameObject.activeSelf != showTag) modeTagGo.gameObject.SetActive(showTag);
+            }
             if (outT < 0f) Place(dt);
             float t = Time.time - t0;
 
@@ -247,7 +325,11 @@ namespace WarTable.Game
             // 看着哪一项（头显：视线；编辑器：鼠标）
             Ray? gaze = null; bool pinch = false;
             if (mr && mr.Active) { gaze = mr.Gaze; pinch = mr.Left.pinch || mr.Right.pinch; }
-            else if (Camera.main && Mouse.current != null) { gaze = FlyCam.View(Camera.main).ScreenPointToRay(Mouse.current.position.ReadValue()); pinch = Mouse.current.leftButton.isPressed; }
+            else if (Mouse.current != null && FlyCam.View(Camera.main) is { } mCam)
+            {
+                gaze = mCam.ScreenPointToRay(Mouse.current.position.ReadValue());
+                pinch = Mouse.current.leftButton.isPressed;
+            }
             int hover = -1;
             if (gaze.HasValue && press < 0f)
             {
@@ -373,7 +455,7 @@ namespace WarTable.Game
             d = 0f;
             var t = it.root;
             if (!t) return false;
-            Vector3 o = t.InverseTransformPoint(r.origin), v = t.InverseTransformDirection(r.direction);
+            Vector3 o = t.InverseTransformPoint(r.origin), v = t.InverseTransformVector(r.direction);
             if (Mathf.Abs(v.z) < 1e-5f) return false;
             float k = -o.z / v.z;
             if (k <= 0f) return false;
@@ -474,8 +556,8 @@ namespace WarTable.Game
                 case Action.Language: Loc.Current = Loc.Current == Loc.Lang.Zh ? Loc.Lang.En : Loc.Lang.Zh; break;
                 case Action.Settings: page = 1; if (sound) sound.Cue("page"); break;
                 case Action.Back: page = 0; if (sound) sound.Cue("page"); break;
-                // 设置里的“教学”：直接带着新手引导开一局（11-04 用户：教学没教到位，要能随时再看）
-                case Action.Tutorial: Tutorial.Seen = false; pendingBy = Action.Tutorial; Fire(Action.Begin); break;
+                // 设置里的“教学”：直接带着新手引导开一局（确保重置 Done/Seen 重新走 5 步教学）
+                case Action.Tutorial: Tutorial.Done = false; Tutorial.Seen = false; pendingBy = Action.Tutorial; Fire(Action.Begin); break;
                 case Action.Replace: ReplaceRequested = true; Fire(Action.Begin); break;
                 case Action.Speed: Settings.SpeedLevel++; break;
                 case Action.Era: page = 2; ShowLang(); if (sound) sound.Cue("page"); break;

@@ -155,4 +155,86 @@ namespace WarTable.Sim
         public int Team;
         public double X, Z;
     }
+
+    /// <summary>红方战略变招动向预警事件。</summary>
+    public sealed class EnemyIntentEvent : BattleEvent
+    {
+        public string PlanId = "";
+        public string Label = "";
+        public double X, Z;
+    }
+
+    /// <summary>分路定向空降克制援军事件（35 军功召援）。</summary>
+    public sealed class ReinforceSummonEvent : BattleEvent
+    {
+        public int Team;
+        public string Kind = "";
+        public int Lane;
+        public double X, Z;
+        public int Count;
+    }
+
+    /// <summary>黑曜熔岩巨神破地觉醒参战事件（红方压境巨物）。</summary>
+    public sealed class ColossusAwakenEvent : BattleEvent
+    {
+        public double X, Z;
+        public int Wave;
+    }
+
+    /// <summary>黑曜熔岩巨神抬锤蓄力重砸预警事件（可被天剑打断）。</summary>
+    public sealed class ColossusTelegraphEvent : BattleEvent
+    {
+        public double X, Z, Radius, CastDuration;
+    }
+
+    /// <summary>黑曜熔岩巨神重砸落地爆发事件。</summary>
+    public sealed class ColossusStrikeEvent : BattleEvent
+    {
+        public double X, Z, Radius;
+        public int HitCount;
+    }
+
+    /// <summary>天剑精准劈落打断巨神重砸并奖励军功事件。</summary>
+    public sealed class ColossusInterruptEvent : BattleEvent
+    {
+        public double X, Z;
+        public int BonusMerit;
+    }
+
+    /// <summary>占领中央战旗高台召唤奇幻巨龙俯冲吐息事件。</summary>
+    public sealed class DragonStrikeEvent : BattleEvent
+    {
+        public int Team;
+        public double X, Z, SweepEndZ;
+        public int HitCount;
+    }
+
+    /// <summary>轻 RTS 科技阶升本开始或完成事件。</summary>
+    public sealed class TechUpgradeEvent : BattleEvent
+    {
+        public int Team;
+        public int NewTier;
+        public bool Started;
+    }
+
+    /// <summary>轻 RTS 资源与视野据点易主占领事件。</summary>
+    public sealed class CapturePointEvent : BattleEvent
+    {
+        public string PointId = "";
+        public string PointName = "";
+        public int Team;
+        public double X, Z;
+    }
+
+    /// <summary>轻 RTS 消耗军费自主训练造兵事件。</summary>
+    public sealed class UnitTrainedEvent : BattleEvent
+    {
+        public int Team;
+        public int Lane;
+        public int TechTier;
+        public int Count;
+        public string Kind = "";
+        public double Cost;
+        public double X, Z;
+    }
 }

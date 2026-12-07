@@ -28,7 +28,7 @@ namespace WarTable.Game
         static readonly int ColorId = Shader.PropertyToID("_BaseColor"), MapId = Shader.PropertyToID("_BaseMap");
         static readonly string[] Who = { "all", "inf", "arch", "cav", "ha", "some" };
 
-        Transform Eye => mr && mr.Active ? mr.cam.transform : editorEye;
+        Transform Eye => mr && mr.Active ? mr.cam.transform : (FlyCam.On && FlyCam.Cam ? FlyCam.Cam.transform : editorEye);
 
         public void Show(Gesture g, bool accepted) => Show(g, accepted, "all");
 

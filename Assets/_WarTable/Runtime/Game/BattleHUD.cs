@@ -93,16 +93,28 @@ namespace WarTable.Game
             public Image fill;
             public Text countText;
             public int lastCount = -1;
+            public bool lastMoba;
+            public Loc.Lang lastLang;
+            public string lastStance = "";
         }
         readonly Dictionary<string, UnitStrip> unitStrips = new();
 
+        RectTransform barGroupRt, toastGroupRt;
         int lastMsgSeq = -1;
         float toastUntil = -9f;
         bool toastAlert;
         string toastStr = "";
         bool built;
 
-        Transform Eye => mr && mr.Active ? mr.cam.transform : editorEye;
+        int lastLayoutMoba = -1;
+        float lastMeRatio = -1f, lastMeritFrac = -1f, nextIntelTick;
+        Color lastTopBgCol = new(-1f, -1f, -1f, -1f), lastGuideCol = new(-1f, -1f, -1f, -1f);
+        Color lastMeritFillCol = new(-1f, -1f, -1f, -1f), lastMeritTxtCol = new(-1f, -1f, -1f, -1f);
+        Color lastToastBgCol = new(-1f, -1f, -1f, -1f), lastToastTxtCol = new(-1f, -1f, -1f, -1f);
+
+        static void SetText(Text t, string v) { v = KeyHint.Strip(v); if (t && t.text != v) t.text = v; }
+
+        Transform Eye => mr && mr.Active ? mr.cam.transform : (FlyCam.On && FlyCam.Cam ? FlyCam.Cam.transform : editorEye);
 
         void Awake()
         {
@@ -119,10 +131,10 @@ namespace WarTable.Game
             if (uiMat && !sharedMat) sharedMat = uiMat;
             if (uiTopMat && !sharedTopMat) sharedTopMat = uiTopMat;
             var font = LoadUIFont();
-            var mat = CreateUIMaterial(false);
-            var matTop = CreateUIMaterial(true);
+            var mat = CreateUIMaterial(true);
+            var matTop = mat;
 
-            // 1. 顶部战术状态条（兼容普通/战役模式与 MOBA 增强战略情报行）
+            // 1. 顶部战术状态条（兼容普通/战役模式与 MOBA 增强战略情报行；始终置顶以防 3D 巨神/特效遮字）
             (topCanvas, topRect) = MakeCanvas("HUD_TopBar", 980f, 270f, 0.00068f, 40);
             topBorder = MakePanel(topRect, "Border", new Vector2(0, 32), new Vector2(960, 146), ColGold, mat);
             topBg = MakePanel(topRect, "Bg", new Vector2(0, 32), new Vector2(952, 138), ColNavy, mat);
@@ -130,17 +142,20 @@ namespace WarTable.Game
             // 上行左侧：阶段 / 波次徽章
             badgeBg = MakePanel(topBg.rectTransform, "BadgeBg", new Vector2(-362, 32), new Vector2(204, 50), ColBadgeBg, mat);
             badgeText = MakeText(badgeBg.rectTransform, "BadgeText", Vector2.zero, new Vector2(196, 46), font, 26, ColGold, TextAnchor.MiddleCenter, mat);
+            badgeText.resizeTextForBestFit = true;
+            badgeText.resizeTextMinSize = 15;
+            badgeText.resizeTextMaxSize = 25;
 
             // 上行中右：敌我兵力对比条
             barGroup = new GameObject("ForceBar");
-            var bgr = barGroup.AddComponent<RectTransform>();
-            bgr.SetParent(topBg.rectTransform, false);
-            bgr.anchoredPosition = new Vector2(110, 32);
-            bgr.sizeDelta = new Vector2(700, 50);
+            barGroupRt = barGroup.AddComponent<RectTransform>();
+            barGroupRt.SetParent(topBg.rectTransform, false);
+            barGroupRt.anchoredPosition = new Vector2(110, 32);
+            barGroupRt.sizeDelta = new Vector2(700, 50);
 
-            meText = MakeText(bgr, "MeText", new Vector2(-248, 0), new Vector2(180, 44), font, 26, new Color(0.62f, 0.84f, 1f, 1f), TextAnchor.MiddleRight, mat);
-            foeText = MakeText(bgr, "FoeText", new Vector2(248, 0), new Vector2(180, 44), font, 26, new Color(1f, 0.62f, 0.56f, 1f), TextAnchor.MiddleLeft, mat);
-            barBg = MakePanel(bgr, "BarTrack", Vector2.zero, new Vector2(300, 22), ColTrack, mat);
+            meText = MakeText(barGroupRt, "MeText", new Vector2(-248, 0), new Vector2(180, 44), font, 26, new Color(0.62f, 0.84f, 1f, 1f), TextAnchor.MiddleRight, mat);
+            foeText = MakeText(barGroupRt, "FoeText", new Vector2(248, 0), new Vector2(180, 44), font, 26, new Color(1f, 0.62f, 0.56f, 1f), TextAnchor.MiddleLeft, mat);
+            barBg = MakePanel(barGroupRt, "BarTrack", Vector2.zero, new Vector2(300, 22), ColTrack, mat);
             meBar = MakeFillBar(barBg.rectTransform, "MeFill", true, ColBlue, mat);
             foeBar = MakeFillBar(barBg.rectTransform, "FoeFill", false, ColRed, mat);
 
@@ -153,7 +168,7 @@ namespace WarTable.Game
             mrr.sizeDelta = new Vector2(944, 44);
             mobaPanelBg = MakePanel(mrr, "MobaRowBg", Vector2.zero, new Vector2(936, 42), new Color(0.045f, 0.065f, 0.12f, 0.82f), mat);
 
-            meritTrack = MakePanel(mrr, "MeritTrack", new Vector2(-318, 0), new Vector2(280, 30), ColTrack, mat);
+            meritTrack = MakePanel(mrr, "MeritTrack", new Vector2(-332, 0), new Vector2(256, 30), ColTrack, mat);
             var mfGo = new GameObject("MeritFill");
             var mfr = mfGo.AddComponent<RectTransform>();
             mfr.SetParent(meritTrack.rectTransform, false);
@@ -165,32 +180,35 @@ namespace WarTable.Game
             meritFill.color = new Color(0.24f, 0.80f, 0.96f, 1f);
             meritFill.material = mat;
             meritFill.raycastTarget = false;
-            meritText = MakeText(meritTrack.rectTransform, "MeritText", Vector2.zero, new Vector2(272, 28), font, 20, ColIvory, TextAnchor.MiddleCenter, mat);
-            meritText.resizeTextForBestFit = true; meritText.resizeTextMinSize = 14; meritText.resizeTextMaxSize = 21;
+            meritText = MakeText(meritTrack.rectTransform, "MeritText", Vector2.zero, new Vector2(248, 28), font, 20, ColIvory, TextAnchor.MiddleCenter, mat);
+            meritText.resizeTextForBestFit = true; meritText.resizeTextMinSize = 13; meritText.resizeTextMaxSize = 20;
+            meritText.transform.SetAsLastSibling();
 
-            mobaIntelText = MakeText(mrr, "MobaIntel", new Vector2(150, 0), new Vector2(624, 38), font, 22, ColIvory, TextAnchor.MiddleCenter, mat);
+            mobaIntelText = MakeText(mrr, "MobaIntel", new Vector2(138, 0), new Vector2(656, 28), font, 21, ColIvory, TextAnchor.MiddleCenter, mat);
             mobaIntelText.supportRichText = true;
-            mobaIntelText.resizeTextForBestFit = true; mobaIntelText.resizeTextMinSize = 14; mobaIntelText.resizeTextMaxSize = 23;
+            mobaIntelText.verticalOverflow = VerticalWrapMode.Truncate;
+            mobaIntelText.resizeTextForBestFit = true; mobaIntelText.resizeTextMinSize = 13; mobaIntelText.resizeTextMaxSize = 21;
             mobaRowGroup.SetActive(false);
             sepTopLine.gameObject.SetActive(false);
 
             // 分隔细金线
             sepLine = MakePanel(topBg.rectTransform, "Sep", new Vector2(0, -1), new Vector2(910, 2), new Color(ColGold.r, ColGold.g, ColGold.b, 0.32f), mat);
 
-            // 下行：一句话实时操作指引
-            guideText = MakeText(topBg.rectTransform, "GuideText", new Vector2(0, -34), new Vector2(912, 58), font, 28, ColIvory, TextAnchor.MiddleCenter, mat);
+            // 下行：一句话实时操作指引（禁纵向溢出，防止中文换行顶入中行）
+            guideText = MakeText(topBg.rectTransform, "GuideText", new Vector2(0, -34), new Vector2(912, 58), font, 24, ColIvory, TextAnchor.MiddleCenter, mat);
+            guideText.verticalOverflow = VerticalWrapMode.Truncate;
             guideText.resizeTextForBestFit = true;
-            guideText.resizeTextMinSize = 17;
-            guideText.resizeTextMaxSize = 28;
+            guideText.resizeTextMinSize = 15;
+            guideText.resizeTextMaxSize = 24;
 
             // 战报 / 指令回执弹窗（位于主条下方）
             toastGroup = new GameObject("Toast");
-            var tgr = toastGroup.AddComponent<RectTransform>();
-            tgr.SetParent(topRect, false);
-            tgr.anchoredPosition = new Vector2(0, -76);
-            tgr.sizeDelta = new Vector2(800, 56);
-            toastBorder = MakePanel(tgr, "ToastBorder", Vector2.zero, new Vector2(800, 56), ColGold, mat);
-            toastBg = MakePanel(tgr, "ToastBg", Vector2.zero, new Vector2(792, 48), ColNavy, mat);
+            toastGroupRt = toastGroup.AddComponent<RectTransform>();
+            toastGroupRt.SetParent(topRect, false);
+            toastGroupRt.anchoredPosition = new Vector2(0, -76);
+            toastGroupRt.sizeDelta = new Vector2(800, 56);
+            toastBorder = MakePanel(toastGroupRt, "ToastBorder", Vector2.zero, new Vector2(800, 56), ColGold, mat);
+            toastBg = MakePanel(toastGroupRt, "ToastBg", Vector2.zero, new Vector2(792, 48), ColNavy, mat);
             toastText = MakeText(toastBg.rectTransform, "ToastText", Vector2.zero, new Vector2(764, 42), font, 25, ColSub, TextAnchor.MiddleCenter, mat);
             toastText.resizeTextForBestFit = true;
             toastText.resizeTextMinSize = 17;
@@ -276,9 +294,9 @@ namespace WarTable.Game
             if (unitStrips.TryGetValue(key, out var s)) return s;
             var font = LoadUIFont();
             var mat = CreateUIMaterial(false);
-            var (c, rt) = MakeCanvas("UnitStrip_" + key, 150f, 34f, 0.00032f, 35);
-            MakePanel(rt, "Bg", Vector2.zero, new Vector2(150, 34), new Color(0.06f, 0.08f, 0.14f, 0.86f), mat);
-            var track = MakePanel(rt, "Track", new Vector2(20, 0), new Vector2(96, 12), ColTrack, mat);
+            var (c, rt) = MakeCanvas("UnitStrip_" + key, 178f, 36f, 0.00032f, 35);
+            MakePanel(rt, "Bg", Vector2.zero, new Vector2(178, 36), new Color(0.06f, 0.08f, 0.14f, 0.88f), mat);
+            var track = MakePanel(rt, "Track", new Vector2(36, 0), new Vector2(88, 12), ColTrack, mat);
             var fillGo = new GameObject("Fill");
             var frt = fillGo.AddComponent<RectTransform>();
             frt.SetParent(track.rectTransform, false);
@@ -290,7 +308,8 @@ namespace WarTable.Game
             fill.color = ColBlue;
             fill.material = mat;
             fill.raycastTarget = false;
-            var txt = MakeText(rt, "Count", new Vector2(-50, 0), new Vector2(44, 30), font, 22, ColIvory, TextAnchor.MiddleCenter, mat);
+            var txt = MakeText(rt, "Count", new Vector2(-46, 0), new Vector2(80, 32), font, 19, ColIvory, TextAnchor.MiddleCenter, mat);
+            txt.resizeTextForBestFit = true; txt.resizeTextMinSize = 13; txt.resizeTextMaxSize = 20;
             s = new UnitStrip { root = c.gameObject, canvas = c, fill = fill, countText = txt };
             unitStrips[key] = s;
             return s;
@@ -337,14 +356,22 @@ namespace WarTable.Game
             }
             else
             {
-                // 桌面模式：优雅立在沙盘远侧边缘上方，面向玩家，绝不挡手也不挡棋子
+                // 桌面模式：稳立在沙盘远侧边缘上方并随视距动态放大，确保桌面显示器一眼看清战况与教学文字
+                bool desktopMonitor = !(mr && mr.Active);
                 float farZ = -(BoardMap.HalfZ * BoardMap.Yard + 0.05f);
-                var pos = game.board.TransformPoint(new Vector3(0f, 0.27f, farZ));
-                pos.y = Mathf.Max(pos.y, game.board.position.y + 0.24f * scaleK);
+                float liftY = desktopMonitor ? 0.42f : 0.27f;
+                var pos = game.board.TransformPoint(new Vector3(0f, liftY, farZ));
+                pos.y = Mathf.Max(pos.y, game.board.position.y + (desktopMonitor ? 0.42f : 0.24f) * scaleK);
                 topCanvas.transform.position = pos;
                 var look = pos - eye.position;
                 if (look.sqrMagnitude > 1e-4f) topCanvas.transform.rotation = Quaternion.LookRotation(look.normalized, Vector3.up);
-                topRect.localScale = Vector3.one * (0.00072f * Mathf.Clamp(scaleK, 0.75f, 1.35f));
+                float baseScale = 0.00072f;
+                if (desktopMonitor)
+                {
+                    float dist = Vector3.Distance(eye.position, pos);
+                    baseScale = Mathf.Lerp(0.00078f, 0.00138f, Mathf.InverseLerp(0.85f, 1.85f, dist));
+                }
+                topRect.localScale = Vector3.one * (baseScale * Mathf.Clamp(scaleK, 0.75f, 1.35f));
             }
 
             var b = CaptureOverride?.battle ?? game.Battle;
@@ -357,46 +384,64 @@ namespace WarTable.Game
             if (mobaRowGroup.activeSelf != isMoba) mobaRowGroup.SetActive(isMoba);
             if (sepTopLine.gameObject.activeSelf != isMoba) sepTopLine.gameObject.SetActive(isMoba);
 
-            // 动态切换经典双行 vs MOBA 三行布局
-            if (isMoba)
+            // 动态切换经典双行 vs MOBA 三行布局（仅布局模式切换时重设 RectTransform，消除每帧 Canvas 重建）
+            int wantMode = isMoba ? 1 : 0;
+            if (wantMode != lastLayoutMoba)
             {
-                topBorder.rectTransform.anchoredPosition = new Vector2(0, 34);
-                topBorder.rectTransform.sizeDelta = new Vector2(980, 198);
-                topBg.rectTransform.anchoredPosition = new Vector2(0, 34);
-                topBg.rectTransform.sizeDelta = new Vector2(972, 190);
-                badgeBg.rectTransform.anchoredPosition = new Vector2(-366, 58);
-                badgeBg.rectTransform.sizeDelta = new Vector2(212, 46);
-                barGroup.GetComponent<RectTransform>().anchoredPosition = new Vector2(114, 58);
-                sepLine.rectTransform.anchoredPosition = new Vector2(0, -22);
-                sepLine.rectTransform.sizeDelta = new Vector2(932, 2);
-                guideText.rectTransform.anchoredPosition = new Vector2(0, -56);
-                guideText.rectTransform.sizeDelta = new Vector2(932, 54);
-                toastGroup.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -104);
-            }
-            else
-            {
-                topBorder.rectTransform.anchoredPosition = new Vector2(0, 32);
-                topBorder.rectTransform.sizeDelta = new Vector2(960, 146);
-                topBg.rectTransform.anchoredPosition = new Vector2(0, 32);
-                topBg.rectTransform.sizeDelta = new Vector2(952, 138);
-                badgeBg.rectTransform.anchoredPosition = new Vector2(-362, 32);
-                badgeBg.rectTransform.sizeDelta = new Vector2(204, 50);
-                barGroup.GetComponent<RectTransform>().anchoredPosition = new Vector2(110, 32);
-                sepLine.rectTransform.anchoredPosition = new Vector2(0, -1);
-                sepLine.rectTransform.sizeDelta = new Vector2(910, 2);
-                guideText.rectTransform.anchoredPosition = new Vector2(0, -34);
-                guideText.rectTransform.sizeDelta = new Vector2(912, 58);
-                toastGroup.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -76);
+                lastLayoutMoba = wantMode;
+                if (isMoba)
+                {
+                    topBorder.rectTransform.anchoredPosition = new Vector2(0, 34);
+                    topBorder.rectTransform.sizeDelta = new Vector2(980, 222);
+                    topBg.rectTransform.anchoredPosition = new Vector2(0, 34);
+                    topBg.rectTransform.sizeDelta = new Vector2(972, 214);
+                    badgeBg.rectTransform.anchoredPosition = new Vector2(-342, 72);
+                    badgeBg.rectTransform.sizeDelta = new Vector2(260, 46);
+                    barGroupRt.anchoredPosition = new Vector2(138, 72);
+                    sepTopLine.rectTransform.anchoredPosition = new Vector2(0, 42);
+                    sepTopLine.rectTransform.sizeDelta = new Vector2(932, 2);
+                    mobaRowGroup.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, 16);
+                    sepLine.rectTransform.anchoredPosition = new Vector2(0, -12);
+                    sepLine.rectTransform.sizeDelta = new Vector2(932, 2);
+                    guideText.rectTransform.anchoredPosition = new Vector2(0, -58);
+                    guideText.rectTransform.sizeDelta = new Vector2(932, 76);
+                    toastGroupRt.anchoredPosition = new Vector2(0, -116);
+                }
+                else
+                {
+                    topBorder.rectTransform.anchoredPosition = new Vector2(0, 32);
+                    topBorder.rectTransform.sizeDelta = new Vector2(960, 146);
+                    topBg.rectTransform.anchoredPosition = new Vector2(0, 32);
+                    topBg.rectTransform.sizeDelta = new Vector2(952, 138);
+                    badgeBg.rectTransform.anchoredPosition = new Vector2(-362, 32);
+                    badgeBg.rectTransform.sizeDelta = new Vector2(204, 50);
+                    barGroupRt.anchoredPosition = new Vector2(110, 32);
+                    sepLine.rectTransform.anchoredPosition = new Vector2(0, -1);
+                    sepLine.rectTransform.sizeDelta = new Vector2(910, 2);
+                    guideText.rectTransform.anchoredPosition = new Vector2(0, -34);
+                    guideText.rectTransform.sizeDelta = new Vector2(912, 58);
+                    toastGroupRt.anchoredPosition = new Vector2(0, -76);
+                }
             }
 
             string badge;
             if (isMoba)
             {
-                if (inDeploy) badge = zh ? "备战 · 双路布阵" : "MOBA · DEPLOY";
+                if (inDeploy) badge = zh ? "备战 · 轻RTS侦察" : "RTS · DEPLOY";
                 else
                 {
                     int sec = Mathf.Max(0, Mathf.FloorToInt((float)b!.Time));
-                    badge = zh ? $"第{System.Math.Max(1, b.Moba!.WaveCount)}波 · {sec / 60:00}:{sec % 60:00}" : $"W{System.Math.Max(1, b.Moba!.WaveCount)} · {sec / 60:00}:{sec % 60:00}";
+                    var eco0 = b.Moba!.Economy[0];
+                    string rushPrefix = sec >= (int)WarTable.Sim.MobaState.RushStart ? (zh ? "决胜·" : "FINAL·") : "";
+                    if (eco0.UpgradingTech)
+                    {
+                        int uSec = Mathf.Max(1, Mathf.CeilToInt((float)eco0.TechUpgradeRemaining));
+                        badge = zh ? $"{rushPrefix}升T{eco0.TechTier + 1} {uSec}s·{sec / 60:00}:{sec % 60:00}" : $"{rushPrefix}T{eco0.TechTier + 1}({uSec}s) {sec / 60:00}:{sec % 60:00}";
+                    }
+                    else
+                    {
+                        badge = $"{rushPrefix}T{eco0.TechTier} · {sec / 60:00}:{sec % 60:00}";
+                    }
                 }
             }
             else
@@ -410,51 +455,54 @@ namespace WarTable.Game
                     _ => ""
                 };
             }
-            badgeText.text = badge;
+            SetText(badgeText, badge);
 
             if (inBattle)
             {
-                int meAlive = 0, foeAlive = 0;
-                foreach (var a in b!.Agents)
-                {
-                    if (!a.Alive || a.Gone || a.Routed) continue;
-                    if (a.Team == 0) meAlive++; else foeAlive++;
-                }
+                int meAlive = b!.CountAlive(0, excludeRouted: true);
+                int foeAlive = 0;
                 if (isMoba)
                 {
-                    meText.text = zh ? $"蓝军 {meAlive}" : $"OURS {meAlive}";
-                    foeText.text = zh ? $"红军 {foeAlive}" : $"FOE {foeAlive}";
+                    // 严格遵循战争迷雾：只统计当前己方侦察视野内的敌军单位数，绝不透视迷雾内总数
+                    if (cmd != null)
+                        foreach (var f in cmd.Flags())
+                            if (f.team == BattleCommand.Foe) foeAlive += f.count;
+                    SetText(meText, zh ? $"蓝军 {meAlive}/{TeamEconomy.PopCap}" : $"OURS {meAlive}/{TeamEconomy.PopCap}");
+                    SetText(foeText, zh ? $"红军 {foeAlive}" : $"FOE {foeAlive}");
                 }
                 else
                 {
+                    foeAlive = b.CountAlive(1, excludeRouted: true);
                     var (_, meInit, _, foeInit) = game.ForceStats();
-                    meText.text = zh ? $"我军 {meAlive}/{meInit}" : $"OURS {meAlive}/{meInit}";
-                    foeText.text = zh ? $"敌军 {foeAlive}/{foeInit}" : $"FOE {foeAlive}/{foeInit}";
+                    SetText(meText, zh ? $"我军 {meAlive}/{meInit}" : $"OURS {meAlive}/{meInit}");
+                    SetText(foeText, zh ? $"敌军 {foeAlive}/{foeInit}" : $"FOE {foeAlive}/{foeInit}");
                 }
                 float total = Mathf.Max(1, meAlive + foeAlive);
-                float meRatio = Mathf.Clamp(meAlive / total, 0.04f, 0.96f);
-                meBar.rectTransform.anchorMin = new Vector2(0f, 0f);
-                meBar.rectTransform.anchorMax = new Vector2(meRatio, 1f);
-                foeBar.rectTransform.anchorMin = new Vector2(meRatio, 0f);
-                foeBar.rectTransform.anchorMax = new Vector2(1f, 1f);
+                float meRatio = (isMoba && foeAlive == 0) ? 0.5f : Mathf.Clamp(meAlive / total, 0.08f, 0.92f);
+                if (Mathf.Abs(meRatio - lastMeRatio) > 0.004f)
+                {
+                    lastMeRatio = meRatio;
+                    meBar.rectTransform.anchorMin = new Vector2(0f, 0f);
+                    meBar.rectTransform.anchorMax = new Vector2(meRatio, 1f);
+                    foeBar.rectTransform.anchorMin = new Vector2(meRatio, 0f);
+                    foeBar.rectTransform.anchorMax = new Vector2(1f, 1f);
+                }
 
                 if (isMoba) UpdateMobaRow(b.Moba!, zh);
             }
 
             // 2. 动态一句话操作指引
             bool urgent = false;
-            guideText.text = BuildGuide(zh, out urgent, cmd, b, inDeploy);
+            SetText(guideText, BuildGuide(zh, out urgent, cmd, b, inDeploy));
+            Color wantTopBg = ColNavy, wantGuideCol = ColIvory;
             if (urgent)
             {
-                float p = 0.5f + 0.5f * Mathf.Sin(Time.time * 5.2f);
-                topBg.color = Color.Lerp(ColNavy, ColNavyAlert, 0.45f + 0.45f * p);
-                guideText.color = Color.Lerp(ColIvory, new Color(1f, 0.85f, 0.45f, 1f), p);
+                float p = 0.5f + 0.5f * Mathf.Sin(Mathf.Floor(Time.unscaledTime * 10f) * 0.52f);
+                wantTopBg = Color.Lerp(ColNavy, ColNavyAlert, 0.45f + 0.45f * p);
+                wantGuideCol = Color.Lerp(ColIvory, new Color(1f, 0.85f, 0.45f, 1f), p);
             }
-            else
-            {
-                topBg.color = ColNavy;
-                guideText.color = ColIvory;
-            }
+            if (wantTopBg != lastTopBgCol) { lastTopBgCol = wantTopBg; topBg.color = wantTopBg; }
+            if (wantGuideCol != lastGuideCol) { lastGuideCol = wantGuideCol; guideText.color = wantGuideCol; }
 
             // 3. 战报 / 指令回执弹窗
             if (cmd != null && cmd.MessageSeq != lastMsgSeq && !string.IsNullOrEmpty(cmd.Message))
@@ -468,9 +516,11 @@ namespace WarTable.Game
             if (toastGroup.activeSelf != showToast) toastGroup.SetActive(showToast);
             if (showToast)
             {
-                toastText.text = toastAlert ? "⚠ " + toastStr : toastStr;
-                toastBg.color = toastAlert ? ColNavyAlert : ColNavy;
-                toastText.color = toastAlert ? new Color(1f, 0.82f, 0.42f, 1f) : ColSub;
+                SetText(toastText, toastAlert ? "⚠ " + toastStr : toastStr);
+                var wantToastBg = toastAlert ? ColNavyAlert : ColNavy;
+                var wantToastTxt = toastAlert ? new Color(1f, 0.82f, 0.42f, 1f) : ColSub;
+                if (wantToastBg != lastToastBgCol) { lastToastBgCol = wantToastBg; toastBg.color = wantToastBg; }
+                if (wantToastTxt != lastToastTxtCol) { lastToastTxtCol = wantToastTxt; toastText.color = wantToastTxt; }
             }
         }
 
@@ -478,21 +528,35 @@ namespace WarTable.Game
         {
             float meritFrac = Mathf.Clamp01((float)(moba.Merit[0] / MobaState.UltimateCost));
             bool ready = meritFrac >= 0.999f;
-            meritFill.rectTransform.anchorMax = new Vector2(Mathf.Max(0.02f, meritFrac), 1f);
+            if (Mathf.Abs(meritFrac - lastMeritFrac) > 0.004f)
+            {
+                lastMeritFrac = meritFrac;
+                meritFill.rectTransform.anchorMax = new Vector2(Mathf.Max(0.02f, meritFrac), 1f);
+            }
+            Color wantFillCol, wantTxtCol;
             if (ready)
             {
-                float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6.0f);
-                meritFill.color = Color.Lerp(new Color(0.95f, 0.72f, 0.16f), new Color(1f, 0.92f, 0.48f), pulse);
-                meritText.color = new Color(0.05f, 0.08f, 0.14f, 1f);
-                meritText.text = zh ? "★天剑就绪 [G]/捏帅旗" : "★SKYBLADE READY [G]";
+                float pulse = 0.5f + 0.5f * Mathf.Sin(Mathf.Floor(Time.unscaledTime * 10f) * 0.6f);
+                wantFillCol = Color.Lerp(new Color(0.95f, 0.72f, 0.16f), new Color(1f, 0.92f, 0.48f), pulse);
+                wantTxtCol = new Color(0.05f, 0.08f, 0.14f, 1f);
+                int overPct = Mathf.FloorToInt((float)moba.Merit[0]);
+                string rTxt = overPct > 100
+                    ? (zh ? $"天剑 {overPct}% ★可留剑" : $"SKYBLADE {overPct}% ★BANKED")
+                    : (zh ? "★天剑就绪 [G]精准瞄准!" : "★SKYBLADE READY [G]");
+                SetText(meritText, rTxt);
             }
             else
             {
-                meritFill.color = new Color(0.22f, 0.76f, 0.96f, 1f);
-                meritText.color = ColIvory;
+                wantFillCol = new Color(0.22f, 0.76f, 0.96f, 1f);
+                wantTxtCol = ColIvory;
                 int pct = Mathf.FloorToInt(meritFrac * 100f);
-                meritText.text = zh ? $"军功天剑 {pct}%" : $"SKYBLADE {pct}%";
+                SetText(meritText, zh ? $"天剑 {pct}% [G] (满100劈红圈)" : $"SKYBLADE {pct}% [G]");
             }
+            if (wantFillCol != lastMeritFillCol) { lastMeritFillCol = wantFillCol; meritFill.color = wantFillCol; }
+            if (wantTxtCol != lastMeritTxtCol) { lastMeritTxtCol = wantTxtCol; meritText.color = wantTxtCol; }
+
+            if (!CaptureOverride.HasValue && Time.unscaledTime < nextIntelTick) return;
+            nextIntelTick = Time.unscaledTime + 0.10f;
 
             int bt = moba.AliveTowers(0), rt = moba.AliveTowers(1);
             var kp0 = moba.KeepOf(0);
@@ -500,29 +564,57 @@ namespace WarTable.Game
             bool k0Shield = kp0 != null && !kp0.Destroyed && kp0.Shielded(moba);
             bool k1Shield = kp1 != null && !kp1.Destroyed && kp1.Shielded(moba);
 
-            string altarStr = moba.Altar.Owner == 0 ? (zh ? "<color=#6fd0ff>蓝旗</color>" : "<color=#6fd0ff>BLUE</color>")
-                            : moba.Altar.Owner == 1 ? (zh ? "<color=#ff8a7a>红旗</color>" : "<color=#ff8a7a>RED</color>")
-                            : (Mathf.Abs((float)moba.Altar.Progress) > 0.08f
-                                ? (zh ? $"争夺{(int)(Mathf.Abs((float)moba.Altar.Progress) * 100)}%" : $"CAP{(int)(Mathf.Abs((float)moba.Altar.Progress) * 100)}%")
-                                : (zh ? "中立" : "NEUT"));
+            var eco = moba.Economy[0];
+            int cp0 = 0;
+            foreach (var cp in moba.CapturePoints) if (cp.Owner == 0) cp0++;
+            string upkeepTag = eco.UpkeepLevel == 1 ? (zh ? "·税78%" : "·78%") : eco.UpkeepLevel == 2 ? (zh ? "·税56%" : "·56%") : "";
 
-            string RuneTag(string id, string cn, string en)
+            double nowTime = (CaptureOverride?.battle ?? game.Battle)?.Time ?? moba.ColossusLastCastAt;
+            string rightTag;
+            if (moba.ColossusChanneling)
             {
-                var r = moba.Runes.Find(x => x.Id == id);
-                if (r == null) return "";
-                if (r.Active) return zh ? $"<color=#ffd65a>{cn}:就绪</color>" : $"<color=#ffd65a>{en}:UP</color>";
-                return zh ? $"{cn}:{Mathf.CeilToInt((float)r.RespawnTimer)}s" : $"{en}:{Mathf.CeilToInt((float)r.RespawnTimer)}s";
+                float rem = Mathf.Max(0f, (float)(moba.ColossusImpactTime - nowTime));
+                rightTag = zh ? $"<color=#ff5a3c>⚠巨神 {rem:F1}s [G]打断</color>" : $"<color=#ff5a3c>⚠TITAN {rem:F1}s [G]</color>";
+            }
+            else if (!k1Shield && kp1 != null && !kp1.Destroyed)
+            {
+                rightTag = zh ? "<color=#ffd65a>⚠敌堡可强攻</color>" : "<color=#ffd65a>⚠KEEP OPEN</color>";
+            }
+            else if (!k0Shield && kp0 != null && !kp0.Destroyed)
+            {
+                rightTag = zh ? "<color=#ff8a7a>⚠我堡危</color>" : "<color=#ff8a7a>⚠KEEP AT RISK</color>";
+            }
+            else if (eco.UpgradingTech)
+            {
+                int secU = Mathf.Max(1, Mathf.CeilToInt((float)eco.TechUpgradeRemaining));
+                rightTag = zh ? $"<color=#7be8ff>升T{eco.TechTier + 1} {secU}s</color>" : $"<color=#7be8ff>T{eco.TechTier + 1} {secU}s</color>";
+            }
+            else if (nowTime >= WarTable.Sim.MobaState.RushStart)
+            {
+                rightTag = zh ? "<color=#ffb86c>★决胜加速</color>" : "<color=#ffb86c>★FINAL RUSH</color>";
+            }
+            else if (!moba.ColossusAwakened && nowTime >= 100.0 && nowTime < 120.0)
+            {
+                int secAwaken = Mathf.Max(1, Mathf.CeilToInt((float)(120.0 - nowTime)));
+                rightTag = zh ? $"<color=#ffb86c>巨神 {secAwaken}s 觉醒</color>" : $"<color=#ffb86c>Titan {secAwaken}s</color>";
+            }
+            else if (moba.ColossusAwakened && moba.ColossusNextCastTime > nowTime && moba.ColossusNextCastTime - nowTime <= 10.0)
+            {
+                int secCast = Mathf.Max(1, Mathf.CeilToInt((float)(moba.ColossusNextCastTime - nowTime)));
+                rightTag = zh ? $"<color=#ff9886>巨神 {secCast}s 重砸</color>" : $"<color=#ff9886>Smash {secCast}s</color>";
+            }
+            else if (eco.TechTier < 3 && eco.Gold >= eco.NextTechCost())
+            {
+                rightTag = zh ? $"<color=#6cf2b4>[E]可升T{eco.TechTier + 1}</color>" : $"<color=#6cf2b4>[E] T{eco.TechTier + 1} READY</color>";
+            }
+            else
+            {
+                rightTag = zh ? "<color=#b8d2f4>[E]升本 [H]姿态</color>" : "<color=#b8d2f4>[E]Tech [H]Stance</color>";
             }
 
-            string keepWarn = "";
-            if (!k1Shield && kp1 != null && !kp1.Destroyed)
-                keepWarn = zh ? " · <color=#ffd65a>⚠敌堡可强攻</color>" : " · <color=#ffd65a>⚠KEEP OPEN</color>";
-            else if (!k0Shield && kp0 != null && !kp0.Destroyed)
-                keepWarn = zh ? " · <color=#ff8a7a>⚠我堡危</color>" : " · <color=#ff8a7a>⚠KEEP AT RISK</color>";
-
-            mobaIntelText.text = zh
-                ? $"塔 <color=#6fd0ff>{bt}</color>:<color=#ff8a7a>{rt}</color> · 战旗[{altarStr}] · {RuneTag("haste", "鼓", "DRM")} {RuneTag("shield", "盾", "SHD")}{keepWarn}"
-                : $"TWR <color=#6fd0ff>{bt}</color>:<color=#ff8a7a>{rt}</color> · BNR[{altarStr}] · {RuneTag("haste", "DRM", "DRM")} {RuneTag("shield", "SHD", "SHD")}{keepWarn}";
+            SetText(mobaIntelText, zh
+                ? $"<b><color=#ffd65a>军费{(int)eco.Gold}(+{eco.LastNetIncomePerSec:F1}/s{upkeepTag})</color></b> | 据点<color=#6fd0ff>{cp0}/3</color> | 塔<color=#6fd0ff>{bt}</color>:<color=#ff8a7a>{rt}</color> | {rightTag}"
+                : $"<b><color=#ffd65a>GOLD {(int)eco.Gold}(+{eco.LastNetIncomePerSec:F1}/s{upkeepTag})</color></b> | PTS<color=#6fd0ff>{cp0}/3</color> | TWR<color=#6fd0ff>{bt}</color>:<color=#ff8a7a>{rt}</color> | {rightTag}");
         }
 
         string BuildGuide(bool zh, out bool urgent, BattleCommand? cmdOverride = null, Battle? bOverride = null, bool? deployOverride = null)
@@ -553,6 +645,40 @@ namespace WarTable.Game
             bool deploying = deployOverride ?? (game.Now == WarGame.Phase.Deploy);
             if (cmd == null) return "";
 
+            if (!CaptureOverride.HasValue && game.deck && game.deck.DraggingAction)
+            {
+                if (game.deck.DragKind == "ult")
+                {
+                    if (game.deck.DragHasDrop)
+                        return zh
+                            ? "松手 → 在金色冲击圈处降下【王牌天剑】(半径12.5码)！"
+                            : "Release → Unleash [SKYBLADE] at the gold ring (12.5y)!";
+                    return zh
+                        ? "将【天剑圣晶】拖入沙盘目标点松手降下 · 移出沙盘松手取消"
+                        : "Drag Skyblade orb onto the board and release · Drop outside to cancel";
+                }
+                if (game.deck.DragKind != null && game.deck.DragKind.StartsWith("squad:"))
+                {
+                    if (game.deck.DragHasDrop)
+                        return zh
+                            ? "松手 → 立即将选中主力军团调往红蓝圆点位置！"
+                            : "Release → Deploy selected squad directly to target!";
+                    return zh
+                        ? "将【军团棋座】拖入沙盘松手直派调兵 · 移出沙盘取消"
+                        : "Drag [Squad] onto the board to command · Drop outside to cancel";
+                }
+                if (game.deck.DragHasDrop)
+                {
+                    string laneLabel = game.deck.DragDropLane < 0 ? (zh ? "西路" : "WEST") : (zh ? "东路" : "EAST");
+                    return zh
+                        ? $"松手 → 向【{laneLabel}】消耗军费招募并集结新兵！"
+                        : $"Release → Train & deploy new squad on [{laneLabel}] lane!";
+                }
+                return zh
+                    ? "拖入西/东半场松手定向出兵 · 原地松手从默认战线集结"
+                    : "Drag onto West/East side to aim deployment · Release in place for default lane";
+            }
+
             if (cmd.Pinch.Radial.HasValue)
             {
                 return zh
@@ -562,7 +688,7 @@ namespace WarTable.Game
 
             if (cmd.Pinch.Holding is { } hold)
             {
-                string unitName = Loc.T("group." + GroupName(hold.unit.group));
+                string unitName = cmd.GroupLabel(GroupName(hold.unit.group));
                 var foe = cmd.DragFoe;
                 if (!string.IsNullOrEmpty(foe))
                 {
@@ -578,39 +704,84 @@ namespace WarTable.Game
                         MobaOrderKind.AttackStruct => zh
                             ? $"松手 → 命令【{unitName}】集火强拆【{mt.label}】！"
                             : $"Release → Order [{unitName}] to siege [{mt.label}]!",
-                        MobaOrderKind.CaptureAltar => zh
-                            ? $"松手 → 派【{unitName}】争夺【中央战旗高台】！"
-                            : $"Release → Send [{unitName}] to seize the War Banner!",
-                        MobaOrderKind.TakeRune => zh
-                            ? $"松手 → 派【{unitName}】抢夺【{mt.label}】增益！"
-                            : $"Release → Send [{unitName}] to claim [{mt.label}]!",
+                        MobaOrderKind.CaptureAltar or MobaOrderKind.TakeRune => zh
+                            ? $"松手 → 派【{unitName}】占领【{mt.label}】并扩大视野！"
+                            : $"Release → Send [{unitName}] to capture [{mt.label}]!",
                         _ => zh
-                            ? $"松手 → 派【{unitName}】潜入【伏击草丛】隐身设伏！"
-                            : $"Release → Send [{unitName}] to ambush in brush!",
+                            ? $"松手 → 派【{unitName}】潜入草丛并自动切为[潜]，绝不主动破隐！"
+                            : $"Release → Send [{unitName}] into brush in StealthHold!",
                     };
                 }
                 return zh
-                    ? $"拖动【{unitName}】：松手移至此处 · 拖至【红旗/箭楼/战旗/补给/草丛】精准派单"
-                    : $"Dragging [{unitName}]: release to move · Drop on enemy/tower/banner/camp/brush";
+                    ? $"拖动【{unitName}】：松手抢点伏击 · 拖至【红旗/箭楼/资源点/草丛】精准派单"
+                    : $"Dragging [{unitName}]: release to scout · Drop on enemy/tower/point/brush";
+            }
+
+            if (battle?.Moba != null && battle.Moba.ColossusChanneling)
+            {
+                urgent = true;
+                return zh
+                    ? "⚠ 【黑曜巨神】蓄力重砸红圈！用【天剑】劈巨神核心/红圈打断(+40功+80金)！"
+                    : "⚠ COLOSSUS SMASH incoming! Cast [Skyblade] on Boss core/red circle (+40 Merit +80G)!";
+            }
+
+            if (!CaptureOverride.HasValue && game.SkybladeAiming)
+            {
+                urgent = true;
+                return zh
+                    ? "★ 天剑瞄准中：左键点沙盘降下天剑（覆盖巨神红圈可打断）· 右键取消"
+                    : "★ SKYBLADE AIMING: Left-click board to strike (cover Boss red ring to stun) · Right-click cancel";
+            }
+
+            if (!CaptureOverride.HasValue && game.deck && !string.IsNullOrEmpty(game.deck.HoverTipText))
+                return game.deck.HoverTipText;
+
+            if (!CaptureOverride.HasValue && game.tutorial && game.tutorial.IsMobaTutorialActive)
+            {
+                string tutStr = game.tutorial.CurrentBannerText(zh, battle?.Moba, cmd);
+                if (!string.IsNullOrEmpty(tutStr))
+                {
+                    double mNow = battle?.Moba?.Merit[0] ?? 0.0;
+                    double gNow = battle?.Moba?.Economy[0].Gold ?? 0.0;
+                    if ((game.tutorial.CurrentMobaStep == Tutorial.MobaStep.SummonReinforce && gNow >= 45.0)
+                        || (game.tutorial.CurrentMobaStep == Tutorial.MobaStep.CastSkyblade && mNow >= MobaState.UltimateCost))
+                        urgent = true;
+                    return tutStr;
+                }
             }
 
             if (cmd.HoverTarget is { kind: TargetKind.Own } hov)
             {
-                string unitName = Loc.T("group." + GroupName(hov.group));
+                string unitName = cmd.GroupLabel(GroupName(hov.group));
+                string stZh = cmd.StanceShortZh(GroupName(hov.group));
                 return deploying
-                    ? (zh ? $"已瞄准【{unitName}】：捏住拖动布阵，或拖至箭楼/战旗/红旗预定目标" : $"Aiming [{unitName}]: pinch & drag to deploy, or drop on tower/banner/red flag")
-                    : (zh ? $"已瞄准【{unitName}】：拖至【箭楼/战旗/补给/草丛】执行战术 · 长按开小队令" : $"Aiming [{unitName}]: drag onto tower/banner/camp/brush · Hold for Squad Order");
+                    ? (zh ? $"已瞄准【{unitName}[{stZh}]】：拖动进军或抢占中立资源点 · [H]切姿态" : $"Aiming [{unitName}]: drag to deploy or target objectives · [H] Stance")
+                    : (zh ? $"已瞄准【{unitName}[{stZh}]】：拖至【资源点/箭楼/草丛】 · [H]切 守/潜/攻" : $"Aiming [{unitName}]: drag to objective/tower/brush · [H] Stance");
             }
 
+            bool desktop = !(game.mr && game.mr.Active);
+            if (desktop && battle?.Moba != null && cmd.Selected.Count == 1)
+            {
+                string sg = cmd.Selected[0];
+                string stZh = cmd.StanceShortZh(sg);
+                string tip = sg switch
+                {
+                    Groups.Inf => zh ? $"【已选步锤[{stZh}]】护盾扛塔+2.4倍拆塔 · 右键抢点或拆塔 · [H]切姿态 [1-4]换队" : $"[Siege/{stZh}] 2.4x tower dmg · Right-click move · [H] Stance [1-4] Switch",
+                    Groups.Arch => zh ? $"【已选远程[{stZh}]】高地穿甲齐射，入草自动[潜]伏 · 右键落点 · [H]切姿态" : $"[Ranged/{stZh}] High-ground pierce · Auto Stealth in brush · [H] Stance",
+                    Groups.Cav => zh ? $"【已选奇兵[{stZh}]】快占3资源点+草丛伏击 · 右键走位 · [H]切姿态" : $"[Raider/{stZh}] Capture points & brush ambush · Right-click move · [H] Stance",
+                    _ => zh ? $"【已选枪阵[{stZh}]】架枪定身敌骑 · 右键卡路守点 · [H]切姿态" : $"[Spearwall/{stZh}] Roots cavalry · Hold chokepoints · [H] Stance",
+                };
+                return tip;
+            }
             if (deploying)
             {
                 if (cmd.AnyPlayerCommand || cmd.QueuedCount > 0)
                     return zh
-                        ? "阵型与战术已就绪！按桌前正中红色【开战】或捏我方帅旗立即打响"
-                        : "Ready for battle! Press red ENGAGE button or pinch your standard";
+                        ? (desktop ? "先遣令已就绪！按 [空格] 击鼓开战 · [Tab]战棋军械库换新兵种" : "先遣令已就绪！拍中台【击鼓开战】抢占资源点")
+                        : (desktop ? "Ready! Press [Space] to engage · [Tab] Armory" : "Ready! Press red ENGAGE button to fight");
                 return zh
-                    ? "布阵：拖【蓝旗】调位，或拖至【箭楼/战旗/补给/草丛/红旗】制定开局战术"
-                    : "Deploy: drag BLUE flags, or drop on tower/banner/supply/brush/red flag";
+                    ? (desktop ? "轻RTS开局：点/拖【蓝旗】抢资源点（[H]草丛潜伏）· [Tab]军械库 · [空格]开战" : "轻RTS开局：拖【蓝旗】抢资源点/潜伏草丛 · 拍中台开战")
+                    : (desktop ? "Light-RTS: direct BLUE flags to objectives · [Tab] Armory · [Space] Fight" : "Light-RTS: drag BLUE flags to points/brush, then tap FIGHT");
             }
 
             if (battle?.Moba != null)
@@ -619,20 +790,27 @@ namespace WarTable.Game
                 if (ultReady)
                 {
                     return zh
-                        ? "✦ 天剑充能已满！按 [G] 或捏我方帅旗降下破界光柱重创敌军防线！"
-                        : "✦ Skyblade READY! Press [G] or pinch standard to unleash orbital strike!";
+                        ? (desktop ? "✦ 天剑充能已满！按 [G] 或中台圣晶降下光柱（劈巨神红圈返赏）" : "✦ 天剑就绪！拍或捏起中台【金色天剑】劈向敌阵或巨神红圈！")
+                        : (desktop ? "✦ Skyblade READY! Press [G] to cast orbital strike!" : "✦ Skyblade READY! Tap or drag center [SKYBLADE] orb!");
                 }
                 float fightElapsed = CaptureOverride.HasValue ? CaptureOverride.Value.elapsed : game.FightElapsed;
                 if (cmd.AllOwnIdle && fightElapsed > 2.0f)
                 {
                     urgent = true;
                     return zh
-                        ? "敌军压境！快按右手边【冲锋】或拖【蓝旗】直扑箭楼/战旗/敌军！"
-                        : "Enemy approaching! Press CHARGE or drag BLUE flags onto towers/banner/foes!";
+                        ? "部分主力待命中！派兵抢占圣泉/矿脉/伐木场，攒金升本[E]与造兵[Z/X/B/M]！"
+                        : "Squads holding! Capture resource points, upgrade Tech [E] & train troops!";
+                }
+                var ecoNow = battle.Moba.Economy[0];
+                if (ecoNow.TechTier < 3 && !ecoNow.UpgradingTech && ecoNow.Gold >= ecoNow.NextTechCost())
+                {
+                    return zh
+                        ? (desktop ? $"★ 军费足够升至 T{ecoNow.TechTier + 1}！按 [E] 或中台右翼解锁高阶精锐兵种" : $"★ 可升本 T{ecoNow.TechTier + 1}！拍中台右翼解锁高阶精锐")
+                        : (desktop ? $"★ Ready for Tech T{ecoNow.TechTier + 1}! Press [E] or right wing to upgrade" : $"★ Upgrade Tech T{ecoNow.TechTier + 1} at center right wing!");
                 }
                 return zh
-                    ? "拖【蓝旗】点指攻塔/夺旗/补给/伏击 · 军功满后 [G]/捏帅旗放天剑"
-                    : "Drag BLUE flags onto towers/banner/supply/brush · [G]/pinch standard at 100% Merit";
+                    ? (desktop ? "控资源点扩军费 · 右台[Z/X/B/M]自主造兵 · [H]切 守/潜/攻 · [E]升本" : "拍左台选中兵团 · 右台军费造兵 · 中台双翼切[守/潜/攻]与升本")
+                    : (desktop ? "Capture points for Gold · Train [Z/X/B/M] · [H] Stance · [E] Tech" : "Tap left squads · Right pod trains troops · Center wings = Stance & Tech");
             }
 
             if (cmd.AllOwnIdle && game.FightElapsed > 2.0f)
@@ -688,9 +866,13 @@ namespace WarTable.Game
                     seen.Add(key);
                     var s = GetUnitStrip(key);
                     if (!s.root.activeSelf) s.root.SetActive(true);
+                    var toEyeVec = eye.position - tr.position;
+                    float dist = toEyeVec.magnitude;
+                    var toEye = dist > 1e-4f ? toEyeVec / dist : -tr.forward;
                     float sh = th * 0.24f;
+                    if (!(game.tray && game.tray.Immersive) && !f.selected && dist < 0.36f)
+                        sh *= Mathf.Lerp(0.75f, 1.0f, Mathf.InverseLerp(0.18f, 0.36f, dist));
                     // 挂在旗牌正下方略微靠前一点，避免深度穿插
-                    var toEye = (eye.position - tr.position).normalized;
                     s.root.transform.SetPositionAndRotation(tr.position - tr.up * (th * 0.56f) + toEye * 0.004f, tr.rotation);
                     s.root.transform.localScale = Vector3.one * (sh / 34f);
 
@@ -700,10 +882,32 @@ namespace WarTable.Game
                     s.fill.color = f.team == BattleCommand.Me
                         ? (ratio < 0.35f ? new Color(0.95f, 0.65f, 0.22f, 1f) : ColBlue)
                         : ColRed;
-                    if (s.lastCount != f.count)
+                    bool isMoba = game.Battle?.Moba != null;
+                    string stanceTag = isMoba && f.team == BattleCommand.Me ? game.Command.StanceShortZh(f.group) : "";
+                    if (s.lastCount != f.count || s.lastMoba != isMoba || s.lastLang != Loc.Current || s.lastStance != stanceTag)
                     {
                         s.lastCount = f.count;
-                        s.countText.text = f.count.ToString();
+                        s.lastMoba = isMoba;
+                        s.lastLang = Loc.Current;
+                        s.lastStance = stanceTag;
+                        if (isMoba)
+                        {
+                            bool zhStrip = Loc.Current == Loc.Lang.Zh;
+                            string shortRole = f.group switch
+                            {
+                                Groups.Inf  => zhStrip ? "步锤" : "SG",
+                                Groups.Arch => zhStrip ? "远程" : "RG",
+                                Groups.Cav  => zhStrip ? "奇兵" : "RD",
+                                _           => zhStrip ? "枪阵" : "SP",
+                            };
+                            s.countText.text = f.team == BattleCommand.Me
+                                ? $"{shortRole} {f.count}[{stanceTag}]"
+                                : $"{shortRole} {f.count}";
+                        }
+                        else
+                        {
+                            s.countText.text = f.count.ToString();
+                        }
                     }
                 }
             }

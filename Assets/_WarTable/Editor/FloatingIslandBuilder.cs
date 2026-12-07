@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -48,7 +49,7 @@ namespace WarTable.EditorTools
                 m.SetColor("_BaseColor", new Color(0.36f, 0.90f, 1.0f));
                 m.SetColor("_ShadowColor", new Color(0.14f, 0.34f, 0.68f));
                 m.SetColor("_RimColor", new Color(0.85f, 0.98f, 1.0f));
-                m.SetColor("_EmissionColor", new Color(0.14f, 0.62f, 0.92f));
+                m.SetColor("_EmissionColor", new Color(0.08f, 0.42f, 0.68f));
                 m.SetFloat("_Gloss", 0.85f);
                 m.SetFloat("_GlossSize", 72f);
                 m.SetFloat("_RimStrength", 0.60f);
@@ -76,7 +77,6 @@ namespace WarTable.EditorTools
         {
             const int perSide = 40;
             const int N = perSide * 4;
-            float HX = BoardMap.HalfX * BoardMap.Yard;
             float HZ = BoardMap.HalfZ * BoardMap.Yard;
             float Y = BoardMap.Yard;
 
@@ -133,17 +133,17 @@ namespace WarTable.EditorTools
 
                 float r3x = lx * 0.86f + nx * jag3;
                 float r3z = lz * 0.86f + nz * jag3;
-                float y3 = Mathf.Min(topY - dropAmt - 0.042f, -0.098f - nA * 0.032f);
+                float y3 = Mathf.Min(topY - dropAmt - 0.028f, -0.056f - nA * 0.018f);
                 r3[i] = new Vector3(r3x, y3, r3z);
 
                 float r4x = lx * 0.58f + nx * jag4;
                 float r4z = lz * 0.58f + nz * jag4;
-                float y4 = -0.232f - nB * 0.046f;
+                float y4 = -0.118f - nB * 0.024f;
                 r4[i] = new Vector3(r4x, y4, r4z);
 
                 float r5x = lx * 0.24f + nx * jag5;
                 float r5z = lz * 0.24f + nz * jag5;
-                float y5 = -0.370f - nA * 0.040f;
+                float y5 = -0.172f - nA * 0.020f;
                 r5[i] = new Vector3(r5x, y5, r5z);
             }
 
@@ -214,8 +214,8 @@ namespace WarTable.EditorTools
                 FlatQuad(r4[i], r4[j], r5[i], r5[j], colRockCool, colRockDeep, 1);
             }
 
-            // 浮岛底锥封底（指向核心悬垂尖锥 -0.47m）
-            Vector3 apex = new Vector3(0f, -0.470f, 0f);
+            // 浮岛底锥封底（紧凑指向核心悬垂尖锥 -0.205m，MR 平视时整体精致轻盈不砸地板）
+            Vector3 apex = new Vector3(0f, -0.205f, 0f);
             for (int i = 0; i < N; i++)
             {
                 int j = (i + 1) % N;
@@ -223,17 +223,17 @@ namespace WarTable.EditorTools
                 FlatTri(r5[i], apex, r5[j], colRockDeep * jit, (colRockDeep * 0.85f) * jit, colRockDeep * jit, 1);
             }
 
-            // 8 根悬垂尖锐倒锥石笋（适配 1.4× 浮岛底部尺寸）
+            // 8 根紧凑悬垂岩笋（上收 +0.13m，长度缩至半，避免平视下大灰刺穿帮）
             var spikes = new[]
             {
-                new Vector4( 0.00f, -0.32f,  0.00f, 0.29f),
-                new Vector4( 0.33f, -0.27f,  0.19f, 0.23f),
-                new Vector4(-0.35f, -0.27f,  0.22f, 0.24f),
-                new Vector4( 0.35f, -0.26f, -0.24f, 0.25f),
-                new Vector4(-0.33f, -0.26f, -0.27f, 0.24f),
-                new Vector4( 0.49f, -0.21f,  0.00f, 0.19f),
-                new Vector4(-0.48f, -0.20f, -0.03f, 0.19f),
-                new Vector4( 0.03f, -0.25f,  0.34f, 0.22f),
+                new Vector4( 0.00f, -0.19f,  0.00f, 0.145f),
+                new Vector4( 0.33f, -0.14f,  0.19f, 0.115f),
+                new Vector4(-0.35f, -0.14f,  0.22f, 0.120f),
+                new Vector4( 0.35f, -0.13f, -0.24f, 0.125f),
+                new Vector4(-0.33f, -0.13f, -0.27f, 0.120f),
+                new Vector4( 0.49f, -0.08f,  0.00f, 0.095f),
+                new Vector4(-0.48f, -0.07f, -0.03f, 0.095f),
+                new Vector4( 0.03f, -0.12f,  0.34f, 0.110f),
             };
             foreach (var sp in spikes)
                 AddSpire(v, nrm, col, tri, new Vector3(sp.x, sp.y, sp.z), sp.w * 0.45f, sp.w, colRockCool, colRockDeep * 0.82f, rnd);
@@ -261,7 +261,7 @@ namespace WarTable.EditorTools
             rockMesh.SetVertices(v); rockMesh.SetNormals(nrm); rockMesh.SetColors(col); rockMesh.SetTriangles(tri, 0);
             rockMesh.RecalculateBounds();
 
-            // 14 根青蓝魔法悬浮晶簇，斜插在悬崖底锥与岩笋周围（适配 1.4× 浮岛底部）
+            // 14 根精巧魔法悬浮晶簇，紧凑斜插在悬崖底锥周围（MR 平视清晰柔和）
             var cv = new List<Vector3>(); var cn = new List<Vector3>(); var cc = new List<Color>(); var ct = new List<int>();
             Color cryBright = new Color(0.68f, 0.96f, 1.0f);
             Color cryBase = new Color(0.18f, 0.62f, 0.92f);
@@ -270,8 +270,8 @@ namespace WarTable.EditorTools
                 float ang = k * Mathf.PI * 2f / 14f + 0.22f;
                 float rx = Mathf.Cos(ang) * (0.37f + (k % 3) * 0.10f);
                 float rz = Mathf.Sin(ang) * (0.30f + (k % 2) * 0.09f);
-                float cy = -0.26f - (k % 3) * 0.055f;
-                float cLen = 0.070f + (k % 3) * 0.028f;
+                float cy = -0.115f - (k % 3) * 0.026f;
+                float cLen = 0.036f + (k % 3) * 0.014f;
                 Vector3 dir = new Vector3(Mathf.Cos(ang) * 0.42f, -1f, Mathf.Sin(ang) * 0.42f).normalized;
                 AddCrystalPrism(cv, cn, cc, ct, new Vector3(rx, cy, rz), dir, cLen, cLen * 0.24f, cryBase, cryBright);
             }
@@ -377,14 +377,14 @@ namespace WarTable.EditorTools
             });
 
             float Y = BoardMap.Yard;
-            // 1. 南崖河口百米悬空大瀑布（直坠云海）
+            // 1. 南崖河口悬空瀑布（收短至 0.15m 化入水雾，MR 平视不穿过沙盘垂到地板）
             float zOut = BoardMap.HalfZ - 0.4f;
             float xOut = BoardMap.RiverX(zOut);
             Vector3 pOut = new Vector3(xOut * Y, BoardMap.WaterLevel * Y, zOut * Y);
-            Mesh mainFall = BuildCascadeMesh("Waterfall_Main", pOut, Vector3.forward, 0.082f, 0.110f, 0.060f, 0.42f);
+            Mesh mainFall = BuildCascadeMesh("Waterfall_Main", pOut, Vector3.forward, 0.080f, 0.096f, 0.048f, 0.15f);
             AddCascadeObj(root, "MainCliffWaterfall", mainFall, wfMat);
             AddSplashParticles(root, "MainCrestMist", pOut + new Vector3(0f, 0.004f, 0.016f), mistMat, 0.034f, 0.024f, 24);
-            AddSplashParticles(root, "MainBottomMist", pOut + new Vector3(0f, -0.38f, 0.058f), mistMat, 0.064f, 0.048f, 34);
+            AddSplashParticles(root, "MainBottomMist", pOut + new Vector3(0f, -0.135f, 0.045f), mistMat, 0.058f, 0.042f, 34);
 
             // 2. 左后叠瀑高峰山泉瀑布（贴合 1.4× 新内敛山峰南崖，两级跌落入河源深潭）
             float rxSrc = BoardMap.RiverX(-42.5f);
@@ -398,11 +398,28 @@ namespace WarTable.EditorTools
             AddSplashParticles(root, "PeakMidMist", pMid + Vector3.up * 0.004f, mistMat, 0.024f, 0.020f, 18);
             AddSplashParticles(root, "PeakPoolMist", pPool + Vector3.up * 0.004f, mistMat, 0.036f, 0.026f, 24);
 
-            // 3. 右后古堡峭壁飞泉（外沿跌下悬崖，平衡左右视觉）
+            // 3. 右后古堡峭壁飞泉（外沿跌下悬崖，平衡左右视觉并收短至 0.14m）
             Vector3 pRightCliff = new Vector3(-BoardMap.HalfX * Y - 0.015f, BoardMap.Height(-BoardMap.HalfX + 0.5f, BoardMap.Knoll.y) * Y - 0.004f, BoardMap.Knoll.y * Y);
-            Mesh rightFall = BuildCascadeMesh("Waterfall_RightSpring", pRightCliff, Vector3.left, 0.026f, 0.038f, 0.032f, 0.30f);
+            Mesh rightFall = BuildCascadeMesh("Waterfall_RightSpring", pRightCliff, Vector3.left, 0.026f, 0.036f, 0.028f, 0.14f);
             AddCascadeObj(root, "RightSpringWaterfall", rightFall, wfMat);
-            AddSplashParticles(root, "RightSpringMist", pRightCliff + new Vector3(-0.028f, -0.27f, 0f), mistMat, 0.030f, 0.028f, 20);
+            AddSplashParticles(root, "RightSpringMist", pRightCliff + new Vector3(-0.026f, -0.125f, 0f), mistMat, 0.028f, 0.024f, 20);
+        }
+
+        /// <summary>批处理入口：重建主场景紧凑型浮岛底壳与瀑布并保存场景。</summary>
+        public static void RebuildIslandAndWaterfalls()
+        {
+            const string scenePath = "Assets/_WarTable/Scenes/Board.unity";
+            EditorSceneManager.OpenScene(scenePath);
+            var boardGo = GameObject.Find("Board");
+            if (boardGo)
+            {
+                BuildIslandBase(boardGo.transform);
+                BuildWaterfalls(boardGo.transform);
+            }
+            GameSetup.Setup();
+            EditorSceneManager.SaveOpenScenes();
+            AssetDatabase.SaveAssets();
+            Debug.Log("[FloatingIslandBuilder] 已重建紧凑型浮岛与收短瀑布并保存 Board.unity");
         }
 
         static GameObject AddCascadeObj(Transform parent, string name, Mesh mesh, Material mat)

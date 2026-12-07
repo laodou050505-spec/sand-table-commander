@@ -57,16 +57,26 @@ def _http_json(method: str, url: str, key: str, body: dict = None, timeout: int 
     headers = {"Authorization": f"Bearer {key}", "User-Agent": UA}
     if data is not None:
         headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, method=method, data=data, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            return json.loads(raw)
-    except urllib.error.HTTPError as e:
-        txt = e.read().decode("utf-8", errors="replace")
-        if e.code == 429 or "rate limit" in txt.lower() or "too many" in txt.lower():
-            raise BusyError(f"429 限流: {txt[:180]}")
-        raise RuntimeError(f"HTTP {e.code} {url}: {txt[:400]}")
+    for attempt in range(4):
+        req = urllib.request.Request(url, method=method, data=data, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                return json.loads(raw)
+        except urllib.error.HTTPError as e:
+            txt = e.read().decode("utf-8", errors="replace")
+            if e.code == 429 or "rate limit" in txt.lower() or "too many" in txt.lower():
+                raise BusyError(f"429 限流: {txt[:180]}")
+            if e.code in (500, 502, 503, 504) and attempt < 3:
+                time.sleep(6 * (attempt + 1))
+                continue
+            raise RuntimeError(f"HTTP {e.code} {url}: {txt[:400]}")
+        except Exception as e:
+            if attempt < 3:
+                time.sleep(5 * (attempt + 1))
+                continue
+            raise
+    raise RuntimeError(f"HTTP retries exhausted: {url}")
 
 
 def download_file(url: str, dst: pathlib.Path, retries: int = 6) -> bool:

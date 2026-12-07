@@ -17,11 +17,12 @@ namespace WarTable.Game
         readonly Transform figure, rider, mountRoot, mountT;
         readonly Vector3 riderRest;
         readonly FigureHandIK handIK;
+        readonly bool hasActiveBodyFit;
         readonly string deathClip;
         readonly System.Func<float, float, (Vector3 pos, Vector3 up)> ground;
 
         float hip, hipTarget, leanYaw, leanPitch, deathShown, deadMountShown, corpseT, mountCorpseT;
-        bool frozen, deadMountPlaced, mountWasLive;
+        bool frozen, deadMountPlaced, mountWasLive, fogHidden;
         HoverMount hover;
         Quaternion spineLean = Quaternion.identity;
 
@@ -42,10 +43,19 @@ namespace WarTable.Game
         bool routShown, stealthShown, mobaShieldShown, shredShown, rootShown, surgeShown;
         Renderer[] tintRs;
         static MaterialPropertyBlock routMpb;
-        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), EmissionId = Shader.PropertyToID("_EmissionColor"), WorldTintId = Shader.PropertyToID("_WorldTint"), AlphaId = Shader.PropertyToID("_Alpha");
+        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), EmissionId = Shader.PropertyToID("_EmissionColor"), WorldTintId = Shader.PropertyToID("_WorldTint");
         static readonly Color RoutBase = new(0.62f, 0.62f, 0.6f, 1f), RoutGlow = new(0.24f, 0.24f, 0.22f, 1f);
         static readonly Color StealthTint = new(0.45f, 0.78f, 0.85f, 1f), StealthGlow = new(0.08f, 0.22f, 0.28f, 1f), ShieldGlow = new(0.32f, 0.22f, 0.04f, 1f);
         static readonly Color ShredTint = new(0.75f, 0.48f, 0.82f, 1f), RootTint = new(0.46f, 0.66f, 0.96f, 1f), SurgeGlow = new(0.34f, 0.22f, 0.02f, 1f);
+
+        // 性能优化缓存字段：接触影共享资产 + 位置/武器/动画/刀光节流
+        static Mesh contactShadowMesh;
+        static Material contactShadowMat;
+        static Texture2D contactShadowTex;
+        double lastPx = double.NaN, lastPy, lastPz, lastYawShown;
+        bool lastClimb, lastSlashing;
+        int lastShownWeapon = -1, lastShieldState = -1;
+        float animAcc, mountAnimAcc;
 
         /// <summary>触发受击瞬间闪白（配合 Socket_Chest 受击爆发增强打击感）。</summary>
         public void TriggerHitFlash(float intensity = 0.85f) => hitFlash = Mathf.Max(hitFlash, intensity);
@@ -71,12 +81,7 @@ namespace WarTable.Game
 
         void ApplyTintAndFlash()
         {
-            if (tintRs == null)
-            {
-                var list = new System.Collections.Generic.List<Renderer>(Root.GetComponentsInChildren<Renderer>(true));
-                if (mountRoot) list.AddRange(mountRoot.GetComponentsInChildren<Renderer>(true));
-                tintRs = list.ToArray();
-            }
+            if (tintRs == null) OptimizeRenderersAndShadows();
             routMpb ??= new MaterialPropertyBlock();
             foreach (var r in tintRs)
             {
@@ -87,7 +92,7 @@ namespace WarTable.Game
                 if (routShown) { routMpb.SetColor(BaseColorId, RoutBase); routMpb.SetColor(EmissionId, RoutGlow); }
                 else
                 {
-                    if (stealthShown) { routMpb.SetColor(WorldTintId, StealthTint); routMpb.SetColor(EmissionId, StealthGlow); routMpb.SetFloat(AlphaId, 0.45f); }
+                    if (stealthShown) { routMpb.SetColor(WorldTintId, StealthTint); routMpb.SetColor(EmissionId, StealthGlow); }
                     else if (rootShown) { routMpb.SetColor(WorldTintId, RootTint); }
                     else if (shredShown) { routMpb.SetColor(WorldTintId, ShredTint); }
                     if (mobaShieldShown) { routMpb.SetColor(EmissionId, ShieldGlow); }
@@ -145,6 +150,145 @@ namespace WarTable.Game
         const float MaxHip = 1.3f, Backward = 1.9f;
         static readonly Vector3 SaddleHorse = new(0, 1.55f, 0.044f), SaddleWolf = new(0, 1.45f, 0.051f);
 
+        static void EnsureContactShadowAssets()
+        {
+            if (contactShadowMat) return;
+            contactShadowTex = new Texture2D(48, 48, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "ContactShadowTex" };
+            for (int y = 0; y < 48; y++)
+            {
+                float ny = (y - 23.5f) / 23.5f;
+                for (int x = 0; x < 48; x++)
+                {
+                    float nx = (x - 23.5f) / 23.5f;
+                    float r = Mathf.Sqrt(nx * nx + ny * ny);
+                    float a = Mathf.Clamp01(1f - r);
+                    a = a * a * 0.48f;
+                    contactShadowTex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            }
+            contactShadowTex.Apply();
+
+            contactShadowMesh = new Mesh { name = "ContactShadowQuad" };
+            contactShadowMesh.vertices = new[]
+            {
+                new Vector3(-0.5f, 0f, -0.5f), new Vector3(0.5f, 0f, -0.5f),
+                new Vector3(0.5f, 0f, 0.5f), new Vector3(-0.5f, 0f, 0.5f)
+            };
+            contactShadowMesh.uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
+            contactShadowMesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+            contactShadowMesh.RecalculateNormals();
+
+            var sh = Shader.Find("WarTable/CoverUnlit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            contactShadowMat = new Material(sh) { name = "M_FigureContactShadow", renderQueue = 2950, enableInstancing = true };
+            contactShadowMat.SetTexture(Shader.PropertyToID("_BaseMap"), contactShadowTex);
+            contactShadowMat.SetColor(BaseColorId, new Color(0.06f, 0.08f, 0.14f, 0.52f));
+        }
+
+        static bool IsShadowQuadRenderer(Renderer r)
+        {
+            if (!r) return false;
+            if (r.name.IndexOf("ContactShadow", System.StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            var mf = r.GetComponent<MeshFilter>();
+            return mf && mf.sharedMesh && mf.sharedMesh.name.IndexOf("ContactShadow", System.StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        void OptimizeRenderersAndShadows()
+        {
+            var list = new System.Collections.Generic.List<Renderer>(16);
+            void Collect(Transform root)
+            {
+                if (!root) return;
+                foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (!r) continue;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    if (IsShadowQuadRenderer(r))
+                    {
+                        r.receiveShadows = false;
+                        continue;
+                    }
+                    list.Add(r);
+                    if (r is SkinnedMeshRenderer smr)
+                    {
+                        smr.skinnedMotionVectors = false;
+                        smr.updateWhenOffscreen = false;
+                        smr.quality = SkinQuality.Bone2;
+                    }
+                }
+            }
+            Collect(Root.transform);
+            Collect(mountRoot);
+            tintRs = list.ToArray();
+        }
+
+        /// <summary>启用兵种预制体多级 LOD 降面分流：兵线小兵强制 LOD1 轻模，主力大队拉高近景阈值兼顾清晰与帧率。</summary>
+        void ConfigureLod()
+        {
+            bool forceLow = Agent.IsLaneMinion;
+            void ApplyTo(Transform root)
+            {
+                if (!root) return;
+                foreach (var lg in root.GetComponentsInChildren<LODGroup>(true))
+                {
+                    if (!lg || lg.lodCount < 2) continue;
+                    if (forceLow)
+                    {
+                        lg.ForceLOD(1);
+                    }
+                    else
+                    {
+                        var lods = lg.GetLODs();
+                        // 主力单位与 1:1 沉浸模式下保持较低切换阈值，确保中/近距离完整展示 4 头身高模轮廓与甲片细节
+                        lods[0].screenRelativeTransitionHeight = 0.045f;
+                        if (lods[1].screenRelativeTransitionHeight >= lods[0].screenRelativeTransitionHeight)
+                            lods[1].screenRelativeTransitionHeight = 0.0001f;
+                        lg.SetLODs(lods);
+                    }
+                }
+            }
+            ApplyTo(Root.transform);
+            ApplyTo(mountRoot);
+        }
+
+        void AttachContactShadow()
+        {
+            bool HasBuiltinShadow(Transform root)
+            {
+                if (!root) return false;
+                bool found = false;
+                foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (!mf) continue;
+                    bool isShadow = mf.name.IndexOf("ContactShadow", System.StringComparison.OrdinalIgnoreCase) >= 0
+                        || (mf.sharedMesh && mf.sharedMesh.name.IndexOf("ContactShadow", System.StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (!isShadow) continue;
+                    found = true;
+                    var existingMr = mf.GetComponent<MeshRenderer>();
+                    if (existingMr)
+                    {
+                        existingMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        existingMr.receiveShadows = false;
+                    }
+                }
+                return found;
+            }
+            if (HasBuiltinShadow(Root.transform) || HasBuiltinShadow(mountRoot)) return;
+
+            EnsureContactShadowAssets();
+            var host = mountRoot ? mountRoot : Root.transform;
+            var go = new GameObject("ContactShadow");
+            go.transform.SetParent(host, false);
+            go.transform.localPosition = new Vector3(0f, 0.0016f, 0f);
+            float szX = mountRoot ? 0.022f : 0.015f;
+            float szZ = mountRoot ? 0.032f : 0.015f;
+            go.transform.localScale = new Vector3(szX, 1f, szZ);
+            go.AddComponent<MeshFilter>().sharedMesh = contactShadowMesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = contactShadowMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+        }
+
         public FigureView(Agent a, GameObject prefab, Transform parent, System.Func<float, float, (Vector3, Vector3)> ground)
         {
             Agent = a;
@@ -157,6 +301,8 @@ namespace WarTable.Game
             rider = rig.rider.transform;
             handIK = rig.rider.GetComponent<FigureHandIK>();
             if (handIK) handIK.Init(figure);
+            var bodyFit = rig.rider.GetComponent<BodyFit>();
+            hasActiveBodyFit = bodyFit && (bodyFit.abductL != 0f || bodyFit.flexL != 0f || bodyFit.abductR != 0f || bodyFit.flexR != 0f);
             riderRest = rider.localPosition;
             deathClip = a.Id % 2 == 0 ? "Death" : "DeathBack";
             // 棋子在显示层自己管 LOD 之外的事；预制体上的 LODGroup 保留（原模 / 低模）
@@ -178,6 +324,9 @@ namespace WarTable.Game
                 rig.mount.Init();
                 hover = mountT.GetComponentInChildren<HoverMount>(true);   // 未来时代的悬浮载具（没有骨骼动作，自己起伏）
             }
+            OptimizeRenderersAndShadows();
+            ConfigureLod();
+            AttachContactShadow();
             Update(0);
         }
 
@@ -206,8 +355,29 @@ namespace WarTable.Game
             }
         }
 
+        /// <summary>由战争迷雾视图同步该棋子对当前玩家的可见性（潜入迷雾/草丛中严格隐藏模型与坐骑）。</summary>
+        public void SetFogVisible(bool visible)
+        {
+            bool hide = !visible;
+            if (fogHidden == hide) return;
+            fogHidden = hide;
+            if (hide)
+            {
+                if (Root && Root.activeSelf) Root.SetActive(false);
+                if (mountRoot && mountRoot.gameObject.activeSelf) mountRoot.gameObject.SetActive(false);
+            }
+            else if (Agent != null && !Agent.Gone)
+            {
+                if (Root && (!frozen || Agent.Alive)) Root.SetActive(true);
+                if (mountRoot && (!frozen || deadMountPlaced || Agent.LooseMount != null))
+                    mountRoot.gameObject.SetActive(true);
+                lastPx = double.NaN;
+            }
+        }
+
         public void Update(float dt)
         {
+            if (fogHidden) return;
             var a = Agent;
             bool rout = a.Routed && a.Alive && !a.Gone;
             bool stealth = a.Stealthed && a.Alive && !a.Gone;
@@ -229,49 +399,60 @@ namespace WarTable.Game
             }
             if (frozen)
             {
+                if (!Root.activeSelf && (!mountRoot || !mountRoot.gameObject.activeSelf)) return;
                 // 阵亡的棋子：倒下后停一会儿，慢慢沉进地里撤下桌（真实桌游也把阵亡的棋子拿走；
                 // 躺平的身子比底座长得多，留着会压到旁边活人的脚下、叠在别的尸体上 = 穿模）
                 corpseT += dt;
                 if (Sink(Root.transform, corpseT, dt)) Root.SetActive(false);
-                UpdateMount(a, false, dt, a.Yaw);
+                UpdateMount(a, false, dt, a.Yaw, false);
                 return;
             }
             bool onHorse = AgentOps.Mounted(a);
             bool reacting = ReactNow(out float rt, out float rw);
             double showYaw = reacting ? LookYaw(a.Yaw, rw) : a.Yaw;
-            UpdateMount(a, onHorse, dt, showYaw);
+            var act = a.Action;
+            bool highPrio = reacting || hitFlash > 0f || squashTimer > 0f || dt == 0f
+                || act.Kind is "attack" or "block" or "stagger" or "kick" or "bash" or "down" or "dead" or "release" or "draw";
+            UpdateMount(a, onHorse, dt, showYaw, highPrio);
 
-            // ── 位置（骑手坐在鞍点；攻城状态下兼顾城头走道、石阶坡道与云梯高程）
-            Place(Root.transform, figure, a.X, a.Y, a.Z, showYaw - hip, a.Climbing, BoardMap.SiegeEnabled && !onHorse);
+            // ── 位置（仅在位移/朝向变化时重算贴地高度与变换）
+            double curShowYaw = showYaw - hip;
+            bool isSiegeFoot = BoardMap.SiegeEnabled && !onHorse;
+            bool posDirty = double.IsNaN(lastPx) || System.Math.Abs(a.X - lastPx) > 1e-4
+                || System.Math.Abs(a.Z - lastPz) > 1e-4 || System.Math.Abs(a.Y - lastPy) > 1e-4
+                || System.Math.Abs(curShowYaw - lastYawShown) > 1e-4 || a.Climbing != lastClimb
+                || hipTarget != 0f || hip != 0f || reacting;
+            if (posDirty)
+            {
+                lastPx = a.X; lastPy = a.Y; lastPz = a.Z; lastYawShown = curShowYaw; lastClimb = a.Climbing;
+                Place(Root.transform, figure, a.X, a.Y, a.Z, curShowYaw, a.Climbing, isSiegeFoot);
+            }
             if (onHorse)
             {
                 var s = a.Mount!.Kind == "wolf" ? SaddleWolf : SaddleHorse;
                 rider.localPosition = hover ? s + new Vector3(0f, hover.Lift - hover.seatDrop, 0f) : s;   // 悬浮载具上下起伏，骑手跟着浮
             }
-            else rider.localPosition = Vector3.zero;
+            else if (rider.localPosition != Vector3.zero) rider.localPosition = Vector3.zero;
 
-            // ── 武器显示（换武器过半时已是新武器；盾只配单手 / 投掷 / 单手长杆）
-            int shown = a.Action.Kind == "swap" && a.Action.T > 0.22 ? a.Action.To : a.WeaponIdx;
+            // ── 武器/盾牌显示（状态变化时再切换，避免反复遍历子节点激活）
+            int shown = act.Kind == "swap" && act.T > 0.22 ? act.To : a.WeaponIdx;
             var held = WeaponsData.Weapons[a.Troop.Weapons[shown]];
-            rig.ShowWeapon(shown);
-            rig.ShowShield(a.Troop.Shield != null && a.ShieldHp > 0 && (held.Cls == WeaponClass.OneHanded || held.Cls == WeaponClass.Thrown || held.OneHandedPolearm));
+            if (shown != lastShownWeapon) { lastShownWeapon = shown; rig.ShowWeapon(shown); }
+            int wantShield = (a.Troop.Shield != null && a.ShieldHp > 0 && (held.Cls == WeaponClass.OneHanded || held.Cls == WeaponClass.Thrown || held.OneHandedPolearm)) ? 1 : 0;
+            if (wantShield != lastShieldState) { lastShieldState = wantShield; rig.ShowShield(wantShield == 1); }
 
             // ── 动作（原型 agentView.update 的 switch）
             var w = AgentOps.WeaponOf(a);
             var set = Defs.GetClipSet(a.Troop.Model, w.Cls, w.OneHandedPolearm);
             bool rifle = w.Cls == WeaponClass.Crossbow || (w.Cls == WeaponClass.Bow && rig.rifleBows);   // 现代时代的“弓”是步枪
             string ready = rifle ? "ReadyRifle" : w.Cls == WeaponClass.Bow ? "ReadyBow" : set.Ready;
-            var act = a.Action;
             var up = rig.rider.Upper; var low = rig.rider.Lower;
             string full = null; Dir? twist = null;
             switch (act.Kind)
             {
                 case "dead": full = deathClip; break;
                 case "attack":
-                    string atkClip = act.Clip;
-                    if (w.Cls == WeaponClass.OneHanded && (act.Dir == Dir.Right || act.Dir == Dir.Left) && rig.rider.Get("Tripo_slash") != null)
-                        atkClip = "Tripo_slash";
-                    up.Play(atkClip, time: (float)act.T, fade: 0.08f);
+                    up.Play(act.Clip, time: (float)act.T, fade: 0.08f);
                     if (!act.Released) twist = act.Dir;
                     break;
                 case "block":
@@ -355,9 +536,31 @@ namespace WarTable.Game
             hip += (hipTarget - hip) * (1 - Mathf.Exp(-dt * 12));
             if (Mathf.Abs(hip) < 1e-3f && hipTarget == 0) hip = 0;
 
-            // 局部 HitStop 顿帧：仅冻住该棋子骨骼动画 2~4 帧，绝不影响全局 VR 帧率与视角流畅度
-            if (hitStopTimer > 0f) hitStopTimer = Mathf.Max(0f, hitStopTimer - dt);
-            else rig.rider.Tick(dt);
+            // 局部 HitStop 顿帧与分级错峰动画求值（战斗/急行军全帧率求值，仅低速小兵与纯静止待机轻微错峰）
+            bool riderEvaluated = false;
+            if (hitStopTimer > 0f)
+            {
+                hitStopTimer = Mathf.Max(0f, hitStopTimer - dt);
+            }
+            else if (dt == 0f || highPrio)
+            {
+                rig.rider.Tick(dt + animAcc);
+                animAcc = 0f;
+                riderEvaluated = true;
+            }
+            else
+            {
+                animAcc += dt;
+                double spd = AgentOps.SpeedOf(a);
+                int stride = (act.Kind == "idle" && spd < 0.2 && low != null && low.Name == ready) ? 3
+                           : (a.IsLaneMinion && spd <= 2.5 ? 2 : 1);
+                if (stride == 1 || ((a.Id + Time.frameCount) % stride) == 0)
+                {
+                    rig.rider.Tick(animAcc);
+                    animAcc = 0f;
+                    riderEvaluated = true;
+                }
+            }
 
             // 欧美卡通手办弹性变形（受击 Squash 压扁回弹 + 挥砍出手拉伸）
             if (figure)
@@ -370,42 +573,55 @@ namespace WarTable.Game
                     float wave = Mathf.Sin(u * Mathf.PI * 1.35f) * Mathf.Exp(-u * 3.2f) * squashAmp;
                     sc = Vector3.Scale(restFigureScale, new Vector3(1f + wave * 0.9f, 1f - wave * 1.15f, 1f + wave * 0.9f));
                     if (squashTimer <= 0f) squashAmp = 0f;
+                    figure.localScale = sc;
                 }
                 else if (a.Alive && act.Kind == "attack" && act.Released && act.T < 0.26)
                 {
                     float atkW = Mathf.Sin((float)act.T / 0.26f * Mathf.PI) * 0.08f;
                     sc = Vector3.Scale(restFigureScale, new Vector3(1f - atkW * 0.5f, 1f + atkW, 1f - atkW * 0.5f));
+                    figure.localScale = sc;
                 }
-                figure.localScale = sc;
+                else if (figure.localScale != restFigureScale)
+                {
+                    figure.localScale = restFigureScale;
+                }
             }
             if (act.Kind == "dead") deathShown += dt;
             if (act.Kind == "dead" && act.T > 3 && deathShown > 0.4f) frozen = true;
 
-            // 起手 / 格挡时躯干朝挥砍方向侧倾；上半身按髋部转回来（骑在马上时按骑手的视线转）
-            if (rig.spine)
+            // 仅在当帧重新求值过骨骼姿势时叠加脊柱转向、敬礼与轻量 IK，避免跳过动画帧时重复叠加旋转导致扭曲
+            if (riderEvaluated)
             {
-                float yaw = twist == Dir.Left ? -0.45f : twist == Dir.Right ? 0.45f : 0;
-                float pitch = twist == Dir.Up ? 0.25f : twist == Dir.Down ? -0.12f : 0;
-                float k = 1 - Mathf.Exp(-dt * 14);
-                leanYaw += (yaw - leanYaw) * k;
-                leanPitch += (pitch - leanPitch) * k;
-                float twistUp = onHorse ? (float)a.Look : hip;
-                // 绕竖直方向转（世界的竖直轴，换到 Unity 镜像坐标：角度取反），再加侧倾俯仰
-                var vertical = Quaternion.AngleAxis(-(twistUp + leanYaw) * Mathf.Rad2Deg, Root.transform.parent.up);
-                var pitchQ = Quaternion.AngleAxis(-leanPitch * Mathf.Rad2Deg, figure.right);
-                rig.spine.rotation = vertical * pitchQ * rig.spine.rotation;
-            }
-            if (reacting && react == Reaction.Salute) Salute(rw);
-            if (reacting && react == Reaction.Rear && mountRoot && onHorse) RearUp(rt);
+                if (rig.spine)
+                {
+                    float yaw = twist == Dir.Left ? -0.45f : twist == Dir.Right ? 0.45f : 0;
+                    float pitch = twist == Dir.Up ? 0.25f : twist == Dir.Down ? -0.12f : 0;
+                    float k = 1 - Mathf.Exp(-dt * 14);
+                    leanYaw += (yaw - leanYaw) * k;
+                    leanPitch += (pitch - leanPitch) * k;
+                    float twistUp = onHorse ? (float)a.Look : hip;
+                    var vertical = Quaternion.AngleAxis(-(twistUp + leanYaw) * Mathf.Rad2Deg, Root.transform.parent.up);
+                    var pitchQ = Quaternion.AngleAxis(-leanPitch * Mathf.Rad2Deg, figure.right);
+                    rig.spine.rotation = vertical * pitchQ * rig.spine.rotation;
+                }
+                if (reacting && react == Reaction.Salute) Salute(rw);
 
-            // ── 欧美卡通 Q 版轻量运行时 IK（宽肩外展防穿胸 + 双手辅助吸附 + 头部微注视）
-            if (handIK && a.Alive && act.Kind != "dead")
-            {
-                bool twoHand = held.Cls == WeaponClass.TwoHanded || held.Cls == WeaponClass.Polearm;
-                bool activeGrip = twoHand && (act.Kind == "attack" || act.Kind == "block" || a.Braced);
-                Vector3 lookWs = Root.transform.parent ? Root.transform.parent.TransformDirection(new Vector3(-(float)System.Math.Sin(showYaw), 0f, (float)System.Math.Cos(showYaw))) : figure.forward;
-                handIK.Apply(dt, figure, lookWs, twoHand, rig.GetSocket(SocketId.WeaponBase), activeGrip ? 1f : 0.35f);
+                if (handIK && a.Alive && act.Kind != "dead")
+                {
+                    bool twoHand = held.Cls == WeaponClass.TwoHanded || held.Cls == WeaponClass.Polearm;
+                    bool activeGrip = twoHand && (act.Kind == "attack" || act.Kind == "block" || a.Braced);
+                    bool immersive = Root.transform.lossyScale.x > 3.0f;
+                    bool needShoulder = !hasActiveBodyFit && (handIK.shoulderAbduct != 0f || handIK.shoulderForward != 0f);
+                    if (activeGrip || immersive || needShoulder)
+                    {
+                        Vector3 lookWs = (highPrio || immersive) && Root.transform.parent
+                            ? Root.transform.parent.TransformDirection(new Vector3(-(float)System.Math.Sin(showYaw), 0f, (float)System.Math.Cos(showYaw)))
+                            : Vector3.zero;
+                        handIK.Apply(dt, figure, lookWs, twoHand && activeGrip, rig.GetSocket(SocketId.WeaponBase), activeGrip ? 1f : 0.35f, !hasActiveBodyFit);
+                    }
+                }
             }
+            if (reacting && react == Reaction.Rear && mountRoot && onHorse) RearUp(rt);
 
             // ── 受击闪白衰减
             if (hitFlash > 0f)
@@ -414,12 +630,17 @@ namespace WarTable.Game
                 ApplyTintAndFlash();
             }
 
-            // ── 骨骼插槽特效驱动（必须在骨骼动画与脊柱旋转算完后采样，保证 Socket 世界坐标零延迟）
+            // ── 骨骼插槽特效驱动（仅近战武器在有效挥砍窗口开启刀光拖尾）
             var vfx = SocketVfxSystem.Instance;
             if (vfx && !vfx.Frozen)
             {
-                bool slashing = a.Alive && !a.Routed && act.Kind == "attack" && act.Released && act.T < 0.92;
-                vfx.UpdateMeleeTrail(a.Id, rig, slashing, a.Team);
+                bool isMelee = held.Cls == WeaponClass.OneHanded || held.Cls == WeaponClass.TwoHanded || held.Cls == WeaponClass.Polearm;
+                bool slashing = isMelee && a.Alive && !a.Routed && act.Kind == "attack" && act.Released && act.T < 0.78;
+                if (slashing || lastSlashing)
+                {
+                    vfx.UpdateMeleeTrail(a.Id, rig, slashing, a.Team);
+                    lastSlashing = slashing;
+                }
                 TickVfxConfig(vfx, act);
             }
         }
@@ -510,7 +731,7 @@ namespace WarTable.Game
         }
 
         /// <summary>坐骑：骑着 → 跟着走；跑散 → 自己跑慢慢停；死了 → 倒在原地（原型 updateMount）。</summary>
-        void UpdateMount(Agent a, bool onHorse, float dt, double yaw)
+        void UpdateMount(Agent a, bool onHorse, float dt, double yaw, bool highPrio)
         {
             if (!mountRoot) return;
             var ml = rig.mount.Lower;
@@ -518,7 +739,7 @@ namespace WarTable.Game
             if (onHorse)
             {
                 deadMountPlaced = false;
-                mountRoot.gameObject.SetActive(true);
+                if (!mountRoot.gameObject.activeSelf) mountRoot.gameObject.SetActive(true);
                 Place(mountRoot, null, a.X, a.Z, yaw);
                 double sp = a.Mount!.Speed;
                 if (a.Mount.Stun > 0) ml.Play("CombatCritical");
@@ -531,7 +752,7 @@ namespace WarTable.Game
             {
                 var h = a.LooseMount;
                 deadMountPlaced = false;
-                mountRoot.gameObject.SetActive(true);
+                if (!mountRoot.gameObject.activeSelf) mountRoot.gameObject.SetActive(true);
                 Place(mountRoot, null, h.X, h.Z, h.Yaw);
                 if (h.Speed < 0.4) ml.Play("Stand");
                 else if (h.Speed < 6) ml.Play("Walk", speed: (float)h.Speed / 3.2f);
@@ -543,7 +764,7 @@ namespace WarTable.Game
                 {
                     deadMountPlaced = true;
                     deadMountShown = 0;
-                    mountRoot.gameObject.SetActive(true);
+                    if (!mountRoot.gameObject.activeSelf) mountRoot.gameObject.SetActive(true);
                     Place(mountRoot, null, a.DeadMount.X, a.DeadMount.Z, a.DeadMount.Yaw);
                     if (mountWasLive) ml.Play("Death", once: true, fade: 0.1f);
                     else ml.Play("Death", time: 99f, fade: 0f);
@@ -554,8 +775,7 @@ namespace WarTable.Game
             }
             else
             {
-                // 被别人骑走了（他的显示负责画）
-                mountRoot.gameObject.SetActive(false);
+                if (mountRoot.gameObject.activeSelf) mountRoot.gameObject.SetActive(false);
                 still = true;
             }
             if (hover)
@@ -566,7 +786,23 @@ namespace WarTable.Game
                 hover.drive = Mathf.Clamp01((float)hs / 12f);
             }
             mountWasLive = onHorse || a.LooseMount != null;
-            if (!still) rig.mount.Tick(dt);
+            if (!still)
+            {
+                if (dt == 0f || highPrio)
+                {
+                    rig.mount.Tick(dt + mountAnimAcc);
+                    mountAnimAcc = 0f;
+                }
+                else
+                {
+                    mountAnimAcc += dt;
+                    if (((a.Id + Time.frameCount) % 2) == 0)
+                    {
+                        rig.mount.Tick(mountAnimAcc);
+                        mountAnimAcc = 0f;
+                    }
+                }
+            }
         }
 
         public void Destroy()

@@ -538,6 +538,116 @@ namespace WarTable.EditorTools
             Debug.Log($"[StylizedArtOverhaul] 已为 {updated} 个兵种预制体批量移除实体塑料底座并挂载柔和贴地接触投影");
         }
 
+        [MenuItem("WarTable/海外风格工具/升级全军手办+石墙+着色器")]
+        public static void UpgradeAllArtAndStarterRoster()
+        {
+            AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
+            EditorSceneManager.OpenScene("Assets/_WarTable/Scenes/Board.unity", OpenSceneMode.Single);
+
+            // 1. 刷新城墙与塔基石砌材质（使用全新 1024 古堡暖灰无叶石砖贴图）
+            var wallTex = BoardBuilder.Tex("Stylized/stylized_castle_wall") ?? BoardBuilder.Tex("Stylized/stylized_flagstone_road");
+            var rockTex = BoardBuilder.Tex("Stylized/stylized_cliff_rock");
+            BoardBuilder.Mat("M_MobaStone", "WarTable/MiniLit", m =>
+            {
+                if (wallTex) { m.SetTexture("_BaseMap", wallTex); m.SetTextureScale("_BaseMap", Vector2.one); }
+                m.SetColor("_BaseColor", new Color(0.90f, 0.89f, 0.85f));
+                m.SetColor("_ShadowColor", new Color(0.34f, 0.40f, 0.56f));
+                m.SetFloat("_RimStrength", 0.24f);
+                m.SetFloat("_Gloss", 0.14f);
+            });
+            BoardBuilder.Mat("M_MobaDeck", "WarTable/MiniLit", m =>
+            {
+                if (wallTex) { m.SetTexture("_BaseMap", wallTex); m.SetTextureScale("_BaseMap", Vector2.one); }
+                m.SetColor("_BaseColor", new Color(0.93f, 0.90f, 0.84f));
+                m.SetColor("_ShadowColor", new Color(0.34f, 0.40f, 0.54f));
+                m.SetFloat("_RimStrength", 0.22f);
+                m.SetFloat("_Gloss", 0.16f);
+            });
+            BoardBuilder.Mat("M_MobaTrim", "WarTable/MiniLit", m =>
+            {
+                if (rockTex) { m.SetTexture("_BaseMap", rockTex); m.SetTextureScale("_BaseMap", Vector2.one); }
+                m.SetColor("_BaseColor", new Color(0.76f, 0.78f, 0.82f));
+                m.SetColor("_ShadowColor", new Color(0.28f, 0.32f, 0.46f));
+                m.SetFloat("_RimStrength", 0.24f);
+                m.SetFloat("_Gloss", 0.16f);
+            });
+
+            // 2. 全面迁移 18 兵种 + 坐骑 + 奇幻武器材质至增强版 WarTable/StylizedMini 着色器
+            string[] allFantasyTroops =
+            {
+                "kd_guard", "kd_footman", "kd_spearman", "kd_halberdier", "kd_swordsman",
+                "kd_hammer", "kd_archer", "kd_crossbow", "kd_knight",
+                "cl_guardian", "cl_warrior", "cl_skirmisher", "cl_pikeman", "cl_berserker",
+                "cl_crusher", "cl_hunter", "cl_wolfrider", "cl_wolfarcher",
+            };
+            foreach (string tid in allFantasyTroops) RefreshDemoMaterial("troops", tid);
+            foreach (string mid in new[] { "horse", "wolf" }) RefreshDemoMaterial("mounts", mid);
+
+            var propNames = new System.Collections.Generic.HashSet<string>();
+            foreach (var kv in DemoFigures.Gears)
+            {
+                if (!string.IsNullOrEmpty(kv.Value.weapon)) propNames.Add(kv.Value.weapon);
+                if (!string.IsNullOrEmpty(kv.Value.weapon2)) propNames.Add(kv.Value.weapon2);
+                if (!string.IsNullOrEmpty(kv.Value.shield)) propNames.Add(kv.Value.shield);
+            }
+            foreach (string pid in propNames) RefreshDemoMaterial("props", pid);
+
+            // 3. 重建 12 大手办重塑角色 Prefab（含原有双主角 + 10 大开局首发主力），保留原有 GUID 并挂载 IK/Socket/ContactShadow
+            DemoFigures.UseBases = false;
+            string[] sculptedHeroes =
+            {
+                "kd_guard", "cl_guardian",
+                "kd_knight", "kd_archer", "kd_swordsman", "kd_footman", "kd_spearman",
+                "cl_warrior", "cl_hunter", "cl_berserker", "cl_wolfrider", "cl_pikeman",
+            };
+            foreach (string hid in sculptedHeroes)
+            {
+                var pf = DemoFigures.Build(hid);
+                if (!pf)
+                {
+                    Debug.LogWarning($"[StylizedArtOverhaul] 重建角色预制体失败: {hid}");
+                    continue;
+                }
+                string pfPath = DemoFigures.PrefabPath(hid, null);
+                var editRoot = PrefabUtility.LoadPrefabContents(pfPath);
+                try
+                {
+                    var rig = editRoot.GetComponent<FigureRig>();
+                    if (rig)
+                    {
+                        rig.EnsureSockets();
+                        if (rig.rider)
+                        {
+                            var ik = rig.rider.GetComponent<FigureHandIK>() ?? rig.rider.gameObject.AddComponent<FigureHandIK>();
+                            ik.shoulderAbduct = hid.StartsWith("cl_") ? 11f : 9f;
+                            ik.shoulderForward = 5f;
+                            ik.twoHandGripWeight = 0.68f;
+                            ik.maxHeadLookDeg = 22f;
+                        }
+                    }
+                    PrefabUtility.SaveAsPrefabAsset(editRoot, pfPath);
+                }
+                finally { PrefabUtility.UnloadPrefabContents(editRoot); }
+            }
+
+            // 4. 确保其余 6 个原版兵种也去底座并挂接柔和投影、以及重置预览站位
+            StripBasesAndAttachContactShadowAllFigures();
+            var board = GameObject.Find(BoardBuilder.Root);
+            if (board)
+            {
+                var look = board.GetComponent<BoardLook>();
+                if (look) look.Apply();
+                var oldArm = board.transform.Find(ArmyPreview.Root);
+                if (oldArm) Object.DestroyImmediate(oldArm.gameObject);
+                ArmyPreview.Build();
+            }
+
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
+            EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene());
+            Debug.Log("[StylizedArtOverhaul] 全军手办重塑、古堡无叶石墙与 StylizedMini 着色器升级全部完成！");
+        }
+
         static void RefreshDemoMaterial(string kind, string name)
         {
             string texDir = $"{DemoFigures.Dir}/{kind}/{name}_tex";
@@ -549,13 +659,33 @@ namespace WarTable.EditorTools
                     .Select(p => AssetDatabase.LoadAssetAtPath<Texture2D>(p.Replace('\\', '/')))
                     .FirstOrDefault(t => t);
             }
-            BoardBuilder.Mat($"M_Demo_{name}", "WarTable/MiniLit", m =>
+            bool metallic = kind == "props"
+                || name.Contains("knight") || name.Contains("guard") || name.Contains("swordsman")
+                || name.Contains("spearman") || name.Contains("halberdier") || name.Contains("hammer")
+                || name.Contains("pikeman") || name.Contains("warrior") || name.Contains("guardian")
+                || name.Contains("crusher");
+            BoardBuilder.Mat($"M_Demo_{name}", "WarTable/StylizedMini", m =>
             {
                 if (tex) m.SetTexture("_BaseMap", tex);
                 m.SetColor("_BaseColor", Color.white);
                 m.SetFloat("_UseVertexColor", 0);
-                m.SetFloat("_Gloss", 0.18f);
-                m.SetFloat("_RimStrength", 0.30f);
+                m.SetColor("_ShadowColor", new Color(0.34f, 0.37f, 0.54f, 1f));
+                m.SetColor("_WarmLightTint", new Color(1.04f, 1.00f, 0.93f, 1f));
+                m.SetFloat("_RampThreshold", 0.48f);
+                m.SetFloat("_RampSmooth", 0.22f);
+                m.SetFloat("_Gloss", metallic ? 0.24f : 0.16f);
+                m.SetFloat("_GlossSize", metallic ? 36f : 24f);
+                m.SetFloat("_DryBrushStrength", 0.18f);
+                m.SetFloat("_GradLow", 0.80f);
+                m.SetFloat("_GradHigh", 1.15f);
+                m.SetFloat("_ModelHeight", 2.0f);
+                m.SetFloat("_RimPower", 2.8f);
+                m.SetFloat("_RimStrength", 0.36f);
+                m.SetFloat("_Ambient", 0.54f);
+                m.SetFloat("_MetalBoost", metallic ? 0.80f : 0.45f);
+                m.SetFloat("_MicroRelief", 0.35f);
+                m.SetFloat("_OutlineHint", 0.14f);
+                m.SetColor("_WorldTint", Color.white);
             });
         }
 

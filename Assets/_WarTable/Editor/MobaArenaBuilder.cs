@@ -44,30 +44,30 @@ namespace WarTable.EditorTools
             var meshCache = new Dictionary<string, Mesh>();
             const float Y = BoardMap.Yard;
 
-            // 纯中世纪奇幻手绘材质库（全材质绑定纹理 + WarTable/MiniLit，彻底去水晶化）
+            // 纯中世纪奇幻手绘材质库（城墙改用古堡暖灰无叶石砖贴图，与地面石板形成明晰层次）
             var stoneMat = BoardBuilder.Mat("M_MobaStone", "WarTable/MiniLit", m =>
             {
-                var tex = BoardBuilder.Tex("Stylized/stylized_flagstone_road");
+                var tex = BoardBuilder.Tex("Stylized/stylized_castle_wall") ?? BoardBuilder.Tex("Stylized/stylized_flagstone_road");
                 if (tex) { m.SetTexture("_BaseMap", tex); m.SetTextureScale("_BaseMap", Vector2.one); }
-                m.SetColor("_BaseColor", new Color(0.88f, 0.84f, 0.76f));
-                m.SetColor("_ShadowColor", new Color(0.36f, 0.40f, 0.54f));
+                m.SetColor("_BaseColor", new Color(0.90f, 0.89f, 0.85f));
+                m.SetColor("_ShadowColor", new Color(0.34f, 0.40f, 0.56f));
                 m.SetFloat("_RimStrength", 0.24f);
                 m.SetFloat("_Gloss", 0.14f);
             });
             var deckMat = BoardBuilder.Mat("M_MobaDeck", "WarTable/MiniLit", m =>
             {
-                var tex = BoardBuilder.Tex("Stylized/stylized_flagstone_road");
+                var tex = BoardBuilder.Tex("Stylized/stylized_castle_wall") ?? BoardBuilder.Tex("Stylized/stylized_flagstone_road");
                 if (tex) { m.SetTexture("_BaseMap", tex); m.SetTextureScale("_BaseMap", Vector2.one); }
-                m.SetColor("_BaseColor", new Color(0.95f, 0.90f, 0.82f));
-                m.SetColor("_ShadowColor", new Color(0.38f, 0.40f, 0.52f));
+                m.SetColor("_BaseColor", new Color(0.93f, 0.90f, 0.84f));
+                m.SetColor("_ShadowColor", new Color(0.34f, 0.40f, 0.54f));
                 m.SetFloat("_RimStrength", 0.22f);
-                m.SetFloat("_Gloss", 0.18f);
+                m.SetFloat("_Gloss", 0.16f);
             });
             var trimMat = BoardBuilder.Mat("M_MobaTrim", "WarTable/MiniLit", m =>
             {
                 var tex = BoardBuilder.Tex("Stylized/stylized_cliff_rock");
                 if (tex) { m.SetTexture("_BaseMap", tex); m.SetTextureScale("_BaseMap", Vector2.one); }
-                m.SetColor("_BaseColor", new Color(0.84f, 0.80f, 0.75f));
+                m.SetColor("_BaseColor", new Color(0.76f, 0.78f, 0.82f));
                 m.SetColor("_ShadowColor", new Color(0.28f, 0.32f, 0.46f));
                 m.SetFloat("_RimStrength", 0.24f);
                 m.SetFloat("_Gloss", 0.16f);
@@ -261,8 +261,8 @@ namespace WarTable.EditorTools
                     // 核心主堡：双阶雕刻八角石座 + P2 王国门楼 / 氏族要塞实体模型 + 实体铁木尖刺拒马防线
                     MeshPart(intact.transform, "KeepTier1", keepTier1, trimMat, new Vector3(0f, 0.22f, 0f) * Y);
                     MeshPart(intact.transform, "KeepTier2", keepTier2, stoneMat, new Vector3(0f, 0.85f, 0f) * Y);
-                    Part(intact.transform, "KeepGoldRing", PrimitiveType.Cylinder, goldMat,
-                        new Vector3(0f, 1.18f, 0f) * Y, new Vector3(6.8f, 0.12f, 6.8f) * Y);
+                    Part(intact.transform, "KeepGoldRing", PrimitiveType.Cylinder, trimMat,
+                        new Vector3(0f, 1.16f, 0f) * Y, new Vector3(5.6f, 0.07f, 5.6f) * Y);
 
                     var keepPf = blue ? kingKeepPf : clanKeepPf;
                     if (keepPf)

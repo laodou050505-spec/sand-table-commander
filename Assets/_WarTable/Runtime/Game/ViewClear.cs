@@ -34,5 +34,18 @@ namespace WarTable.Game
             float centerY = distance * Mathf.Tan(maxEl + marginDeg * Mathf.Deg2Rad) + halfH;   // 相对眼睛的高度
             return Mathf.Clamp(-centerY, -maxAbove, fallback);
         }
+
+        /// <summary>
+        /// 桌面自由俯视相机（FlyCam）下，若沿用 XR 平视的 ViewClear 抬升会将面板顶出俯视视锥上沿；
+        /// 改为沿相机实际视轴在水平距离 distance 处居中偏上摆放，使面板与按钮完整落于屏幕可视区中央。
+        /// </summary>
+        public static float DesktopCenterBelow(Transform eye, float distance, float upBias = 0.02f)
+        {
+            if (!eye) return 0f;
+            var fwd = eye.forward;
+            float horiz = Mathf.Max(0.25f, new Vector2(fwd.x, fwd.z).magnitude);
+            float aimBelow = -distance * (fwd.y / horiz);
+            return Mathf.Clamp(aimBelow - upBias, -0.10f, distance * 1.15f);
+        }
     }
 }

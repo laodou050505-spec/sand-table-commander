@@ -53,6 +53,7 @@ Shader "WarTable/MiniLit"
             half4 _BaseColor, _ShadowColor, _SheenColor, _RimColor, _EmissionColor, _HazeColor, _WorldTint;
             float _HazeStart, _HazeEnd, _HazeAmount;
             half _Cutoff, _UseVertexColor, _ShadeSoft, _Gloss, _GlossSize, _Sheen, _RimPower, _RimStrength, _Ambient, _Flash, _Alpha;
+            half _Cull, _StencilRef, _StencilComp, _StencilReadMask;
         CBUFFER_END
         ENDHLSL
 
@@ -65,11 +66,13 @@ Shader "WarTable/MiniLit"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma shader_feature_local _ALPHATEST_ON
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
+            #include "WarTableFogOfWar.hlsl"
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Varyings
@@ -104,14 +107,9 @@ Shader "WarTable/MiniLit"
                 // 贴图对比度（全局，BoardLook 设置）：彩绘模型的明暗笔触更清楚
                 half tc = _ToyContrast > 0 ? _ToyContrast : 1;
                 tex.rgb = saturate((tex.rgb - 0.42) * tc + 0.42);
+                #if defined(_ALPHATEST_ON)
                 if (_Cutoff > 0) clip(tex.a - _Cutoff);
-                if (_Alpha < 0.99)
-                {
-                    uint2 bp = uint2(i.positionCS.xy) & 3u;
-                    uint bx = bp.x ^ bp.y;
-                    uint bd = ((bx & 1u) << 3) | ((bp.y & 1u) << 2) | (bx & 2u) | ((bp.y & 2u) >> 1);
-                    clip(_Alpha - (bd + 0.5) * 0.0625);
-                }
+                #endif
                 float3 n = normalize(i.normalWS) * (facing > 0 ? 1 : -1);
                 float3 v = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
@@ -131,8 +129,12 @@ Shader "WarTable/MiniLit"
                 col *= lerp(1.0, miniGrad, sc * 0.75);
 
                 // 清漆高光 + 朝上棱角手绘干扫高光（Dry-Brush）
-                float3 h = normalize(main.direction + v);
-                half spec = pow(saturate(dot(n, h)), _GlossSize) * _Gloss * (0.4 + 0.6 * main.shadowAttenuation);
+                half spec = 0;
+                if (_Gloss > 0.001h)
+                {
+                    float3 h = normalize(main.direction + v);
+                    spec = pow(saturate(dot(n, h)), _GlossSize) * _Gloss * (0.4 + 0.6 * main.shadowAttenuation);
+                }
                 half dryK = _DryBrushGlobal > 0 ? _DryBrushGlobal : 0.20;
                 half upDry = pow(saturate(n.y), 2.4) * dryK * sc * (0.45 + 0.55 * lit);
                 col += main.color * spec + half3(1.0, 0.96, 0.88) * upDry * tex.rgb;
@@ -152,7 +154,7 @@ Shader "WarTable/MiniLit"
 
                 half fres = 1.0 - saturate(dot(n, v));
                 // 绒布：掠射角泛起柔光
-                col += _SheenColor.rgb * pow(fres, 3.0) * _Sheen * 0.25;
+                if (_Sheen > 0.001h) col += _SheenColor.rgb * pow(fres, 3.0) * _Sheen * 0.25;
                 // 边缘光（欧美卡通模式下偏好上半球轮廓光，亮客厅沙盘上剪影锐利不发雾）
                 half rimDir = lerp(1.0, 0.35 + 0.65 * saturate(n.y * 0.5 + 0.5), sc);
                 col += _RimColor.rgb * pow(fres, _RimPower) * _RimStrength * g.x * rimDir;
@@ -160,11 +162,16 @@ Shader "WarTable/MiniLit"
                 col = max(0, lerp(luma.xxx, col, g.z)) * g.w;
                 // 自发光与受击暖金闪白
                 col *= _WorldTint.rgb;                // 世界染色只压受光部分，自发光（窗灯、彩灯）不受影响
-                col += SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, i.uv).rgb * _EmissionColor.rgb;
+                if (max(_EmissionColor.r, max(_EmissionColor.g, _EmissionColor.b)) > 0.001h)
+                    col += SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, i.uv).rgb * _EmissionColor.rgb;
                 col = lerp(col, lerp(1.0.xxx, half3(1.0, 0.95, 0.82), sc), _Flash);
                 // 景深雾：门后世界越远越朦胧（雪景球般的空气感）
-                float dist = distance(GetCameraPositionWS(), i.positionWS);
-                col = lerp(col, _HazeColor.rgb, saturate((dist - _HazeStart) / max(_HazeEnd - _HazeStart, 0.01)) * _HazeAmount);
+                if (_HazeAmount > 0.001h)
+                {
+                    float dist = distance(GetCameraPositionWS(), i.positionWS);
+                    col = lerp(col, _HazeColor.rgb, saturate((dist - _HazeStart) / max(_HazeEnd - _HazeStart, 0.01)) * _HazeAmount);
+                }
+                col = ApplyWarTableFogOfWar(col, i.positionWS, 0.0h);
                 col = MixFog(col, i.fog);
                 return half4(col, tex.a * _Alpha);
             }

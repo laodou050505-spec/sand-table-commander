@@ -57,6 +57,20 @@ namespace WarTable.Sim
             )
         );
 
+        /// <summary>
+        /// 轻 RTS 开局先遣队编制（9v9 全 T1 对称斥候与基础兵力，无自动兵线，全军由军费造兵与科技升本滚大）。
+        /// </summary>
+        public static readonly (ArmySpec Team0, ArmySpec Team1) RtsStarterArmies = (
+            new ArmySpec(
+                ("kd_footman",   3), ("kd_archer",    2),
+                ("kd_swordsman", 1), ("kd_knight",    1), ("kd_spearman", 2)
+            ),
+            new ArmySpec(
+                ("cl_warrior",   3), ("cl_hunter",    2),
+                ("cl_berserker", 1), ("cl_wolfrider", 1), ("cl_pikeman",  2)
+            )
+        );
+
         // ── 兵种部署布局参数 ──────────────────────────────────────────────────
 
         /// <summary>
@@ -309,6 +323,14 @@ namespace WarTable.Sim
         /// </summary>
         public static void PickCommanders(Battle battle, Agent? player)
         {
+            if (battle.Moba != null)
+            {
+                battle.StartMorale[0] = 82.0;
+                battle.StartMorale[1] = 82.0;
+                foreach (var a in battle.Agents)
+                    if (a.Alive && !a.Gone && a.Morale < 82.0) a.Morale = 82.0;
+            }
+
             // 旗手：王国=伤害旗，氏族=士气旗；两侧均任 inf 编组队长为旗手
             battle.AppointCaptains(Banners, new[] { "inf", "inf" });
             // （攻城"坚守防御"专长加成已删除）
@@ -323,6 +345,18 @@ namespace WarTable.Sim
                     commander = battle.Agents.Find(a =>
                         a.Alive && !a.Gone && a.Team == team && a.Troop.Officer);
                 battle.Commander[team] = commander?.Id ?? (int?)null;
+
+                if (battle.Moba != null && commander != null)
+                {
+                    // 统帅体质强化：幂等基于基础兵种血量计算，防止重整布阵叠加
+                    double bossMax = Math.Round(Defs.TroopHp(commander.Troop) * 1.85);
+                    if (commander.MaxHp < bossMax)
+                    {
+                        commander.MaxHp = bossMax;
+                        commander.Hp = bossMax;
+                    }
+                    if (commander.Morale < 95.0) commander.Morale = 95.0;
+                }
             }
         }
     }

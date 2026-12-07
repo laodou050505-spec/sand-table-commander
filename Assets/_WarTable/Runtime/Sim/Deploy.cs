@@ -97,6 +97,10 @@ namespace WarTable.Sim
         public static string BlockGroup(BlockPlan b)
             => Groups.GroupOf(WeaponsData.Troops[b.Troop].Role);
 
+        /// <summary>按当前模式（MOBA 四大职能分队 vs 经典兵种编组）返回块所属编组键。</summary>
+        public static string BlockGroup(BlockPlan b, bool isMoba)
+            => isMoba ? Groups.MobaSquadForTroop(b.Troop, WeaponsData.Troops[b.Troop].Role) : BlockGroup(b);
+
         /// <summary>
         /// 块实际使用的阵型：优先用块自身设置，否则取编组默认值。
         /// 对应 TS blockKind。
@@ -295,7 +299,7 @@ namespace WarTable.Sim
                     => list.Count == 0 ? 0.0
                         : Math.Max(0.0, list.Max(b => { var e = BlockExtent(b); return e.F1 - e.F0; }));
 
-                // ── MOBA 双路推塔 + 中央大野区对称布阵 ──────────────────────
+                // ── 轻 RTS 双路推塔 + 真战争迷雾对称半场开局先遣站位（初距 > 58 码，互在战争迷雾外）──────
                 if (t is BoardTerrain btMoba && btMoba.Moba != null)
                 {
                     void PlaceMoba(string id, double sx, double sz, int lane, string? arr = null, int files = 0)
@@ -308,31 +312,31 @@ namespace WarTable.Sim
                     }
                     if (team == 0)
                     {
-                        PlaceMoba("kd_guard",      40.5, 25.5, -1, "shieldwall");
-                        PlaceMoba("kd_hammer",     43.5, 29.0, -1, "line");
-                        PlaceMoba("kd_archer",     38.5, 29.8, -1, "loose");
-                        PlaceMoba("kd_swordsman",  17.0, 26.5,  0, "line");
-                        PlaceMoba("kd_halberdier",  0.0, 28.5,  0, "line");
-                        PlaceMoba("kd_knight",    -15.5, 27.0,  0, "line", files: 3);
-                        PlaceMoba("kd_spearman",  -40.5, 25.5,  1, "line");
-                        PlaceMoba("kd_footman",   -37.5, 29.0,  1, "line");
-                        PlaceMoba("kd_crossbow",  -43.5, 31.0,  1, "loose");
-                        var placed0 = new HashSet<string> { "kd_guard","kd_hammer","kd_archer","kd_swordsman","kd_halberdier","kd_knight","kd_spearman","kd_footman","kd_crossbow" };
+                        PlaceMoba("kd_footman",    16.0, 31.0,  0, "line");
+                        PlaceMoba("kd_archer",      6.0, 34.0,  0, "loose");
+                        PlaceMoba("kd_knight",      0.0, 29.0,  0, "line", files: 2);
+                        PlaceMoba("kd_swordsman",  -6.0, 30.5,  0, "line");
+                        PlaceMoba("kd_spearman",  -16.0, 31.0,  0, "line");
+                        PlaceMoba("kd_guard",      34.0, 31.0, -1, "shieldwall");
+                        PlaceMoba("kd_hammer",     38.0, 34.0, -1, "line");
+                        PlaceMoba("kd_crossbow",   11.0, 35.0,  0, "loose");
+                        PlaceMoba("kd_halberdier",-34.0, 31.0,  1, "line");
+                        var placed0 = new HashSet<string> { "kd_guard","kd_hammer","kd_archer","kd_crossbow","kd_swordsman","kd_knight","kd_spearman","kd_footman","kd_halberdier" };
                         var extra0 = seen.Where(id => !placed0.Contains(id)).Select(id => Mk(id, counts[id])).ToList();
                         if (extra0.Count > 0) { Row(extra0, 42.0, 4.0); blocks.AddRange(extra0); }
                     }
                     else
                     {
-                        PlaceMoba("cl_guardian",  -40.5,-25.5,  1, "shieldwall");
-                        PlaceMoba("cl_crusher",   -43.5,-29.0,  1, "line");
-                        PlaceMoba("cl_hunter",    -38.5,-29.8,  1, "loose");
-                        PlaceMoba("cl_berserker", -17.0,-26.5,  0, "line");
-                        PlaceMoba("cl_warrior",     0.0,-28.5,  0, "line");
-                        PlaceMoba("cl_wolfrider",  15.5,-27.0,  0, "line", files: 3);
-                        PlaceMoba("cl_wolfarcher",-11.0,-32.0,  0, "loose");
-                        PlaceMoba("cl_pikeman",    40.5,-25.5, -1, "line");
-                        PlaceMoba("cl_skirmisher", 38.0,-29.5, -1, "loose");
-                        var placed1 = new HashSet<string> { "cl_guardian","cl_crusher","cl_hunter","cl_berserker","cl_warrior","cl_wolfrider","cl_wolfarcher","cl_pikeman","cl_skirmisher" };
+                        PlaceMoba("cl_warrior",   -16.0,-31.0,  0, "line");
+                        PlaceMoba("cl_hunter",     -6.0,-34.0,  0, "loose");
+                        PlaceMoba("cl_wolfrider",   0.0,-29.0,  0, "line", files: 2);
+                        PlaceMoba("cl_berserker",   6.0,-30.5,  0, "line");
+                        PlaceMoba("cl_pikeman",    16.0,-31.0,  0, "line");
+                        PlaceMoba("cl_guardian",  -34.0,-31.0,  1, "shieldwall");
+                        PlaceMoba("cl_crusher",   -38.0,-34.0,  1, "line");
+                        PlaceMoba("cl_wolfarcher",-11.0,-35.0,  0, "loose");
+                        PlaceMoba("cl_skirmisher", 34.0,-31.0, -1, "loose");
+                        var placed1 = new HashSet<string> { "cl_guardian","cl_crusher","cl_hunter","cl_wolfarcher","cl_berserker","cl_wolfrider","cl_pikeman","cl_warrior","cl_skirmisher" };
                         var extra1 = seen.Where(id => !placed1.Contains(id)).Select(id => Mk(id, counts[id])).ToList();
                         if (extra1.Count > 0) { Row(extra1, -42.0, 4.0); blocks.AddRange(extra1); }
                     }
@@ -531,10 +535,14 @@ namespace WarTable.Sim
                 {
                     var a = b.Spawn(p.Troop, p.X, p.Z, p.Yaw);
                     a.FormationBlock = p.Id;
+                    if (b.Moba != null) a.MobaSquad = Groups.MobaSquadForTroop(a.Troop.Id, a.Troop.Role);
                     // （siege 已删除，无需 dismountNow）
                     raised.Add(a.Id);
                     list.Add(a);
                 }
+
+                if (b.Moba != null)
+                    foreach (var ag in list) ag.MobaSquad = Groups.MobaSquadForTroop(ag.Troop.Id, ag.Troop.Role);
 
                 // 将人员站入槽位
                 StandIn(list, BlockSlots(p, list.Count),
@@ -609,11 +617,11 @@ namespace WarTable.Sim
         /// 返回块 ID，未找到返回 -1。
         /// 对应 TS blockFor(plan, a)。
         /// </summary>
-        public static int BlockFor(List<BlockPlan>? plan, Agent a)
+        public static int BlockFor(List<BlockPlan>? plan, Agent a, bool isMoba = false)
         {
             if (plan == null) return -1;
             return (plan.Find(p => p.Team == a.Team && p.Troop == a.Troop.Id)
-                 ?? plan.Find(p => p.Team == a.Team && BlockGroup(p) == Groups.GroupOf(a.Troop.Role)))?.Id ?? -1;
+                 ?? plan.Find(p => p.Team == a.Team && BlockGroup(p, isMoba) == Groups.GroupOf(a, isMoba)))?.Id ?? -1;
         }
     }
 }

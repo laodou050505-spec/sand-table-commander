@@ -391,7 +391,7 @@ namespace WarTable.Sim
             ["spear_overhand"] = new(){ Id="spear_overhand", Model="spear",         Cls=WeaponClass.Polearm,   Length=1.9,  Swing=22, Thrust=25, SwingType=DamageType.Cut,   ThrustType=DamageType.Pierce, SpeedRating=88,  Weight=2.25, OneHandedPolearm=true, AltUsage="spear" },
             ["javelin"]        = new(){ Id="javelin",        Model="javelin",       Cls=WeaponClass.Thrown,    Length=0,    Swing=0,  Thrust=36, SwingType=DamageType.Pierce,ThrustType=DamageType.Pierce, SpeedRating=89,  Weight=1.5,  MissileSpeed=30, Accuracy=89, Stack=4, AltUsage="javelin_melee", MissileModel="javelin" },
             ["javelin_melee"]  = new(){ Id="javelin_melee",  Model="javelin",       Cls=WeaponClass.Polearm,   Length=1.5,  Swing=0,  Thrust=22, SwingType=DamageType.Pierce,ThrustType=DamageType.Pierce, SpeedRating=95,  Weight=1.5,  OneHandedPolearm=true, AltUsage="javelin" },
-            ["crossbow"]       = new(){ Id="crossbow",       Model="crossbow",      Cls=WeaponClass.Crossbow,  Length=0,    Swing=0,  Thrust=38, SwingType=DamageType.Pierce,ThrustType=DamageType.Pierce, SpeedRating=70,  Weight=4,    MissileSpeed=70, Accuracy=96, Reload=3.8 },
+            ["crossbow"]       = new(){ Id="crossbow",       Model="crossbow",      Cls=WeaponClass.Crossbow,  Length=0,    Swing=0,  Thrust=38, SwingType=DamageType.Pierce,ThrustType=DamageType.Pierce, SpeedRating=70,  Weight=4,    MissileSpeed=70, Accuracy=96, Reload=2.8 },
             ["bow"]            = new(){ Id="bow",            Model="bow",           Cls=WeaponClass.Bow,       Length=0,    Swing=0,  Thrust=18, SwingType=DamageType.Pierce,ThrustType=DamageType.Pierce, SpeedRating=97,  Weight=1,    MissileSpeed=52, Accuracy=95, DrawReq=2 },
             ["long_bow"]       = new(){ Id="long_bow",       Model="long_bow",      Cls=WeaponClass.Bow,       Length=0,    Swing=0,  Thrust=22, SwingType=DamageType.Pierce,ThrustType=DamageType.Pierce, SpeedRating=79,  Weight=1.8,  MissileSpeed=56, Accuracy=99, DrawReq=3 },
         };
@@ -400,24 +400,33 @@ namespace WarTable.Sim
             new Dictionary<string, TroopDef>
         {
             // ── 金狮王国 (Team 0) ──────────────────────────────────────
-            ["kd_footman"]   = new(){ Id="kd_footman",   Name="王国步兵",   Team=0, Role=Role.Infantry, Model="kd_footman",   Race=Race.Human, Weapons=new[]{"short_sword"},          Shield=ShieldRound, BaseHp=42, Armor=new(){ Head=30,  Body=30,  Leg=12                      }, ArmorWeight=16, Skill=0.5,
-                Skills=Sk(str:12, ironflesh:2, powerStrike:2, shield:2, athletics:2, oneHanded:100) },
-            ["kd_guard"]     = new(){ Id="kd_guard",     Name="御林卫兵",   Team=0, Role=Role.Infantry, Model="kd_guard",     Race=Race.Human, Weapons=new[]{"arming_sword"},         Shield=ShieldCrest, BaseHp=48, Armor=new(){ Head=52,  Body=48,  Leg=24, Shoulder=52, Arm=30 }, ArmorWeight=26, Skill=0.72, Officer=true, CaptainOf="inf", CaptainPerks=new(){ Basher=true, ShieldWall=true, SharpenTheTip=true, StoutDefender=true },
-                Skills=Sk(str:18, agi:15, ironflesh:5, powerStrike:5, shield:4, athletics:4, oneHanded:160) },
-            ["kd_halberdier"]= new(){ Id="kd_halberdier",Name="王国长戟兵", Team=0, Role=Role.Spear,    Model="kd_halberdier",Race=Race.Human, Weapons=new[]{"halberd"},              BaseHp=45, Armor=new(){ Head=45, Body=40, Leg=20 }, ArmorWeight=20, Skill=0.6,
-                Skills=Sk(str:15, agi:12, ironflesh:4, powerStrike:4, athletics:3, polearm:140) },
-            ["kd_swordsman"] = new(){ Id="kd_swordsman", Name="双手剑士",   Team=0, Role=Role.Shock,    Model="kd_swordsman", Race=Race.Human, Weapons=new[]{"claymore"},             BaseHp=46, Armor=new(){ Head=30, Body=34, Leg=14 }, ArmorWeight=15, Skill=0.72,
-                Skills=Sk(str:18, agi:16, ironflesh:4, powerStrike:6, athletics:5, twoHanded:170) },
-            ["kd_hammer"]    = new(){ Id="kd_hammer",    Name="王国锤卫",   Team=0, Role=Role.Shock,    Model="kd_hammer",    Race=Race.Human, Weapons=new[]{"warhammer"},            BaseHp=48, Armor=new(){ Head=45, Body=44, Leg=20 }, ArmorWeight=24, Skill=0.6,
-                Skills=Sk(str:21, agi:12, ironflesh:6, powerStrike:6, athletics:2, twoHanded:150) },
-            ["kd_spearman"]  = new(){ Id="kd_spearman",  Name="边境矛盾兵", Team=0, Role=Role.Infantry, Model="kd_spearman",  Race=Race.Human, Weapons=new[]{"spear","short_sword"},  Shield=ShieldRound, BaseHp=44, Armor=new(){ Head=35, Body=34, Leg=14 }, ArmorWeight=17, Skill=0.55,
-                Skills=Sk(str:15, agi:12, ironflesh:3, powerStrike:3, shield:3, athletics:3, polearm:130, oneHanded:100) },
-            ["kd_crossbow"]  = new(){ Id="kd_crossbow",  Name="矮人弩手",   Team=0, Role=Role.Archer,   Model="kd_crossbow",  Race=Race.Dwarf, Weapons=new[]{"crossbow","short_sword"},Shield=ShieldCrest, BaseHp=44, Armor=new(){ Head=40, Body=38, Leg=16 }, ArmorWeight=20, Skill=0.6, Arrows=18,
-                Skills=Sk(str:14, agi:12, ironflesh:3, powerStrike:2, shield:2, athletics:2, crossbow:170, oneHanded:100) },
-            ["kd_archer"]    = new(){ Id="kd_archer",    Name="长弓手",     Team=0, Role=Role.Archer,   Model="kd_archer",    Race=Race.Human, Weapons=new[]{"long_bow","short_sword"},                    BaseHp=40, Armor=new(){ Head=0,  Body=24, Leg=10 }, ArmorWeight=9,  Skill=0.6, Arrows=30, CaptainOf="arch", CaptainPerks=new(){ BowControl=true },
-                Skills=Sk(str:13, agi:15, ironflesh:1, powerDraw:4, powerStrike:1, athletics:4, archery:160, oneHanded:90) },
-            ["kd_knight"]    = new(){ Id="kd_knight",    Name="王国骑士",   Team=0, Role=Role.Cavalry,  Model="kd_knight",    Race=Race.Human, Weapons=new[]{"lance","arming_sword"},  Mount="horse",      BaseHp=48, Armor=new(){ Head=50, Body=52, Leg=26, Shoulder=54, Arm=34 }, Barding=new(){ Armor=24, Weight=20 }, ArmorWeight=28, Skill=0.7, CaptainOf="cav", CaptainPerks=new(){ Lancer=true },
-                Skills=Sk(str:18, agi:15, ironflesh:5, powerStrike:5, riding:6, oneHanded:150, polearm:150) },
+            ["kd_footman"]   = new(){ Id="kd_footman",   Name="王国步兵",   Team=0, Role=Role.Infantry, Model="kd_footman",   Race=Race.Human, Weapons=new[]{"short_sword"},          Shield=ShieldRound, BaseHp=49, Armor=new(){ Head=30,  Body=30,  Leg=12                      }, ArmorWeight=16, Skill=0.5,
+                Skills=Sk(str:15, ironflesh:4, powerStrike:3, shield:3, athletics:2, oneHanded:125) },
+            ["kd_guard"]     = new(){ Id="kd_guard",     Name="御林卫兵",   Team=0, Role=Role.Infantry, Model="kd_guard",     Race=Race.Human, Weapons=new[]{"arming_sword"},         Shield=ShieldCrest, BaseHp=56, Armor=new(){ Head=52,  Body=48,  Leg=24, Shoulder=52, Arm=30 }, ArmorWeight=26, Skill=0.72, Officer=true, CaptainOf="inf", CaptainPerks=new(){ Basher=true, ShieldWall=true, SharpenTheTip=true, StoutDefender=true },
+                Skills=Sk(str:18, agi:15, ironflesh:6, powerStrike:5, shield:5, athletics:4, oneHanded:160) },
+            ["kd_halberdier"]= new(){ Id="kd_halberdier",Name="王国长戟兵", Team=0, Role=Role.Spear,    Model="kd_halberdier",Race=Race.Human, Weapons=new[]{"halberd"},              BaseHp=52, Armor=new(){ Head=45, Body=40, Leg=20 }, ArmorWeight=20, Skill=0.6,
+                Skills=Sk(str:18, agi:12, ironflesh:5, powerStrike:4, athletics:3, polearm:170) },
+            ["kd_swordsman"] = new(){ Id="kd_swordsman", Name="双手剑士",   Team=0, Role=Role.Shock,    Model="kd_swordsman", Race=Race.Human, Weapons=new[]{"claymore"},             BaseHp=52, Armor=new(){ Head=30, Body=34, Leg=14 }, ArmorWeight=15, Skill=0.72,
+                Skills=Sk(str:20, agi:16, ironflesh:6, powerStrike:6, athletics:5, twoHanded:170) },
+            ["kd_hammer"]    = new(){ Id="kd_hammer",    Name="王国锤卫",   Team=0, Role=Role.Shock,    Model="kd_hammer",    Race=Race.Human, Weapons=new[]{"warhammer"},            BaseHp=54, Armor=new(){ Head=45, Body=44, Leg=20 }, ArmorWeight=24, Skill=0.6,
+                Skills=Sk(str:21, agi:12, ironflesh:7, powerStrike:6, athletics:2, twoHanded:150) },
+            ["kd_spearman"]  = new(){ Id="kd_spearman",  Name="边境矛盾兵", Team=0, Role=Role.Infantry, Model="kd_spearman",  Race=Race.Human, Weapons=new[]{"spear","short_sword"},  Shield=ShieldRound, BaseHp=50, Armor=new(){ Head=35, Body=34, Leg=14 }, ArmorWeight=17, Skill=0.55,
+                Skills=Sk(str:17, agi:12, ironflesh:5, powerStrike:4, shield:3, athletics:3, polearm:155, oneHanded:100) },
+            ["kd_crossbow"]  = new(){ Id="kd_crossbow",  Name="矮人弩手",   Team=0, Role=Role.Archer,   Model="kd_crossbow",  Race=Race.Dwarf, Weapons=new[]{"crossbow","short_sword"},Shield=ShieldCrest, BaseHp=50, Armor=new(){ Head=40, Body=38, Leg=16 }, ArmorWeight=20, Skill=0.6, Arrows=18,
+                Skills=Sk(str:14, agi:12, ironflesh:4, powerStrike:2, shield:2, athletics:2, crossbow:170, oneHanded:100) },
+            ["kd_archer"]    = new(){ Id="kd_archer",    Name="长弓手",     Team=0, Role=Role.Archer,   Model="kd_archer",    Race=Race.Human, Weapons=new[]{"long_bow","short_sword"},                    BaseHp=46, Armor=new(){ Head=0,  Body=24, Leg=10 }, ArmorWeight=9,  Skill=0.6, Arrows=30, CaptainOf="arch", CaptainPerks=new(){ BowControl=true },
+                Skills=Sk(str:15, agi:15, ironflesh:2, powerDraw:5, powerStrike:1, athletics:4, archery:160, oneHanded:90) },
+            ["kd_knight"]    = new(){ Id="kd_knight",    Name="王国骑士",   Team=0, Role=Role.Cavalry,  Model="kd_knight",    Race=Race.Human, Weapons=new[]{"lance","arming_sword"},  Mount="horse",      BaseHp=54, Armor=new(){ Head=50, Body=52, Leg=26, Shoulder=54, Arm=34 }, Barding=new(){ Armor=24, Weight=20 }, ArmorWeight=28, Skill=0.7, CaptainOf="cav", CaptainPerks=new(){ Lancer=true },
+                Skills=Sk(str:18, agi:15, ironflesh:7, powerStrike:6, riding:6, oneHanded:150, polearm:165) },
+            // ── 金狮王国横向战术变体新兵种（商业化棋子解锁，零数值膨胀、特性机制互补） ──
+            ["kd_bulwark"]   = new(){ Id="kd_bulwark",   Name="圣殿铁壁卫", Team=0, Role=Role.Infantry, Model="kd_guard",     Race=Race.Human, Weapons=new[]{"arming_sword"},          Shield=ShieldCrest, BaseHp=70, Armor=new(){ Head=60, Body=68, Leg=38, Shoulder=64, Arm=42 }, ArmorWeight=34, Skill=0.62, Special="bulwark", ViewScale=1.20,
+                Skills=Sk(str:20, agi:10, ironflesh:9, powerStrike:5, shield:5, athletics:1, oneHanded:145) },
+            ["kd_standard"]  = new(){ Id="kd_standard",  Name="皇家旗官",   Team=0, Role=Role.Infantry, Model="kd_footman",   Race=Race.Human, Weapons=new[]{"arming_sword"},          Shield=ShieldRound, BaseHp=56, Armor=new(){ Head=32, Body=40, Leg=16, Arm=20 }, ArmorWeight=18, Skill=0.58, Special="standard", ViewScale=1.12,
+                Skills=Sk(str:17, agi:12, ironflesh:6, powerStrike:4, shield:4, athletics:2, oneHanded:130) },
+            ["kd_sapper"]    = new(){ Id="kd_sapper",    Name="炼金爆破手", Team=0, Role=Role.Shock,    Model="kd_swordsman", Race=Race.Human, Weapons=new[]{"short_sword"},                                   BaseHp=30, Armor=new(){ Head=0, Body=10, Leg=4 }, ArmorWeight=2, Skill=0.42, Special="sapper", ViewScale=0.90,
+                Skills=Sk(str:12, agi:20, ironflesh:1, powerStrike:1, athletics:9, oneHanded:85) },
+            ["kd_horsearcher"]= new(){ Id="kd_horsearcher",Name="游侠骑射手",Team=0, Role=Role.HorseArcher,Model="kd_knight",   Race=Race.Human, Weapons=new[]{"bow","arming_sword"},   Mount="horse",      BaseHp=44, Armor=new(){ Head=12, Body=26, Leg=10 }, ArmorWeight=10, Skill=0.60, Arrows=20,
+                Skills=Sk(str:15, agi:16, ironflesh:3, powerDraw:3, powerStrike:2, riding:6, horseArchery:6, archery:165, oneHanded:105) },
 
             // ── 赤牙氏族 (Team 1) ──────────────────────────────────────
             ["cl_warrior"]   = new(){ Id="cl_warrior",   Name="赤牙战士",   Team=1, Role=Role.Infantry, Model="cl_warrior",   Race=Race.Orc,   Weapons=new[]{"hatchet"},              Shield=ShieldRound, BaseHp=52, Armor=new(){ Head=26, Body=34, Leg=12, Arm=18 }, ArmorWeight=16, Skill=0.55,
@@ -426,13 +435,16 @@ namespace WarTable.Sim
                 Skills=Sk(str:20, agi:13, ironflesh:6, powerStrike:5, shield:3, athletics:3, oneHanded:150) },
             ["cl_pikeman"]   = new(){ Id="cl_pikeman",   Name="赤牙长矛手", Team=1, Role=Role.Spear,    Model="cl_pikeman",   Race=Race.Orc,   Weapons=new[]{"glaive","hatchet"},                         BaseHp=54, Armor=new(){ Head=28, Body=38, Leg=16, Arm=20 }, ArmorWeight=17, Skill=0.62,
                 Skills=Sk(str:19, agi:13, ironflesh:6, powerStrike:5, athletics:4, polearm:180, oneHanded:115) },
+            // 轻 RTS 红方 T2/T3 长枪槽：对标蓝方王国长戟兵（此前红方 T3 长枪仍是 T1 长矛手，85 金买 45 金的兵）
+            ["cl_halberdier"]= new(){ Id="cl_halberdier",Name="赤牙重戟兵", Team=1, Role=Role.Spear,    Model="cl_pikeman",   Race=Race.Orc,   Weapons=new[]{"glaive","hatchet"},                         BaseHp=56, Armor=new(){ Head=42, Body=44, Leg=20, Arm=24 }, ArmorWeight=21, Skill=0.64, ViewScale=1.08,
+                Skills=Sk(str:20, agi:12, ironflesh:6, powerStrike:5, athletics:3, polearm:185, oneHanded:110) },
             ["cl_berserker"] = new(){ Id="cl_berserker", Name="狂战士",     Team=1, Role=Role.Shock,    Model="cl_berserker", Race=Race.Orc,   Weapons=new[]{"war_axe2"},                                 BaseHp=54, Armor=new(){ Head=0,  Body=22, Leg=10 }, ArmorWeight=8,  Skill=0.65,
                 Skills=Sk(str:22, agi:16, ironflesh:7, powerStrike:6, athletics:6, twoHanded:160) },
             ["cl_crusher"]   = new(){ Id="cl_crusher",   Name="碎骨者",     Team=1, Role=Role.Shock,    Model="cl_crusher",   Race=Race.Orc,   Weapons=new[]{"maul"},                                     BaseHp=54, Armor=new(){ Head=20, Body=36, Leg=14 }, ArmorWeight=18, Skill=0.55,
                 Skills=Sk(str:22, agi:11, ironflesh:7, powerStrike:6, athletics:2, twoHanded:140) },
             ["cl_skirmisher"]= new(){ Id="cl_skirmisher",Name="投矛手",     Team=1, Role=Role.Infantry, Model="cl_skirmisher",Race=Race.Orc,   Weapons=new[]{"javelin","hatchet"},    Shield=ShieldClan,  BaseHp=50, Armor=new(){ Head=20, Body=28, Leg=10 }, ArmorWeight=14, Skill=0.55,
                 Skills=Sk(str:17, agi:13, ironflesh:4, powerStrike:4, shield:3, athletics:4, oneHanded:110, polearm:110, archery:120) },
-            ["cl_wolfarcher"]= new(){ Id="cl_wolfarcher",Name="狼骑射手",   Team=1, Role=Role.HorseArcher,Model="cl_wolfarcher",Race=Race.Orc, Weapons=new[]{"bow","hatchet"},        Mount="wolf",       BaseHp=50, Armor=new(){ Head=10, Body=26, Leg=10 }, ArmorWeight=10, Skill=0.6, Arrows=18,
+            ["cl_wolfarcher"]= new(){ Id="cl_wolfarcher",Name="狼骑射手",   Team=1, Role=Role.HorseArcher,Model="cl_wolfarcher",Race=Race.Orc, Weapons=new[]{"bow","hatchet"},        Mount="wolf",       BaseHp=44, Armor=new(){ Head=10, Body=26, Leg=10 }, ArmorWeight=10, Skill=0.6, Arrows=18,
                 Skills=Sk(str:15, agi:16, ironflesh:3, powerDraw:3, powerStrike:2, riding:6, horseArchery:6, archery:160, oneHanded:100) },
             ["cl_hunter"]    = new(){ Id="cl_hunter",    Name="赤牙猎手",   Team=1, Role=Role.Archer,   Model="cl_hunter",    Race=Race.Orc,   Weapons=new[]{"long_bow","hatchet"},                        BaseHp=48, Armor=new(){ Head=0,  Body=20, Leg=8  }, ArmorWeight=8,  Skill=0.55, Arrows=30, CaptainOf="arch", CaptainPerks=new(){ BowControl=true, StrongBows=true },
                 Skills=Sk(str:15, agi:14, ironflesh:2, powerDraw:5, powerStrike:2, athletics:4, archery:165, oneHanded:100) },
@@ -452,7 +464,7 @@ namespace WarTable.Sim
             new Dictionary<string, MountDef>
         {
             // 约对应 Warband 的 Hunter：中等骑兵马
-            ["horse"] = new(){ Model="horse", Skin=0, Hp=160, Armor=24, SpeedRating=43, Maneuver=44, Charge=24, Length=1.6 },
+            ["horse"] = new(){ Model="horse", Skin=0, Hp=175, Armor=28, SpeedRating=45, Maneuver=44, Charge=24, Length=1.6 },
             // 更快更灵活，冲撞力稍弱：类草原马
             ["wolf"]  = new(){ Model="wolf",  Skin=0, Hp=165, Armor=26, SpeedRating=45, Maneuver=50, Charge=20, Length=1.4 },
         };

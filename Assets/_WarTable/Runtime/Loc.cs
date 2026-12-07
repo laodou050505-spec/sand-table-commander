@@ -137,6 +137,7 @@ namespace WarTable
             ["troop.cl_bulwark"] = ("盾墙重甲", "Bulwark"),
             ["troop.cl_sapper"] = ("爆破兵", "Sapper"),
             ["troop.cl_standard"] = ("鼓舞旗手", "Standard Bearer"),
+            ["troop.cl_halberdier"] = ("赤牙重戟兵", "Redfang Halberdier"),
 
             // ── 阵型
             ["arr.line"] = ("横队", "Line"),

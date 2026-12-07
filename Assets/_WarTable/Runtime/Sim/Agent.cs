@@ -250,6 +250,8 @@ namespace WarTable.Sim
         /// </summary>
         public double Look;
         public double Hp, MaxHp;
+        /// <summary>单位级护甲倍率（默认 1.0；轻 RTS 按 MobaState.TroopTuning 校准阵营强弱，不改共用的兵种定义）。</summary>
+        public double ArmorMul = 1.0;
         public bool Alive;
         /// <summary>已逃离战场。</summary>
         public bool Gone;
@@ -311,6 +313,10 @@ namespace WarTable.Sim
         public double TauntCooldownUntil = -1.0;
         /// <summary>刺客破隐或击杀后获得的疾速斩杀窗口截止时间。</summary>
         public double KillSurgeUntil = -1.0;
+        /// <summary>是否为主堡周期刷出的自动对线小兵（沿分路自动推进，不混入玩家可拖动的 4 支核心编组）。</summary>
+        public bool IsLaneMinion;
+        /// <summary>MOBA 模式下所属 4 大战术编组（inf=攻城重装, arch=高台远程, cav=突袭奇兵, ha=反骑枪阵）。</summary>
+        public string? MobaSquad;
 
         // ── AI.cs 使用的静态转发方法（委托给 AgentOps）────────────────
         // AI.cs 后台代理写成了 Agent.Mounted(f) 形式；在此提供转发以避免修改 AI.cs。
