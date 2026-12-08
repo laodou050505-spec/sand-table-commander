@@ -362,6 +362,12 @@ namespace WarTable.EditorTools
             var lookDown = feet + board.TransformDirection(Vector3.back) * 4f;
             Shot(Path.Combine(outDir, "12_immersive.png"), eye, look, 70f, 1600, 1000, new Color(0.48f, 0.52f, 0.56f));
             Shot(Path.Combine(outDir, "12_immersive_ground.png"), eye, lookDown, 70f, 1600, 1000, new Color(0.48f, 0.52f, 0.56f));
+            // 12-08 回头看己方主堡（蓝方主堡在 (0, 49)，石座半径 3.6 码）：约 7 米处全景 + 约 3 米处近看墙面（70° / 1600 像素 ≈ PICO 的角分辨率）
+            var keepMid = board.TransformPoint(Local(0f, 49f)) + Vector3.up * 3.2f;
+            var eyeKeep = board.TransformPoint(Local(3.0f, 41.0f)) + Vector3.up * 1.65f;
+            Shot(Path.Combine(outDir, "12_immersive_keep.png"), eyeKeep, keepMid, 70f, 1600, 1000, new Color(0.48f, 0.52f, 0.56f));
+            var eyeNear = board.TransformPoint(Local(1.2f, 43.4f)) + Vector3.up * 1.65f;
+            Shot(Path.Combine(outDir, "12_immersive_keep_near.png"), eyeNear, keepMid + Vector3.down * 0.8f, 70f, 1600, 1000, new Color(0.48f, 0.52f, 0.56f));
             Debug.Log($"[WTCapture] 1:1 放大模式截图完成 scale={s:0.0} → " + outDir);
         }
 

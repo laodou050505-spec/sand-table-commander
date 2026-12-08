@@ -102,6 +102,7 @@ namespace WarTable.EditorTools
             int sharp = SharpenBoardTextures();
             Debug.Log($"[GrimDiorama] 地面 / 城墙 / 主堡贴图清晰度设置更新 {sharp} 张（PICO：ASTC 4x4、16× 各向异性）");
             int painted = RepaintMaterials();
+            KeepStoneDetail(board.transform);
             var el = board.GetComponentInChildren<EraLook>(true);
             if (el)
             {
@@ -336,6 +337,92 @@ namespace WarTable.EditorTools
                 changed++;
             }
             return changed;
+        }
+
+        const string StoneDetailTex = "Assets/_WarTable/Art/Textures/Grim/grim_stone_detail.png";
+        /// <summary>细石纹一格在真人比例下多少米；强度（±13% 标准差 × 2 × 强度 的明暗起伏）。</summary>
+        const float StoneDetailTile = 2.0f, StoneDetailStrength = 0.85f;
+
+        /// <summary>
+        /// 12-08 PICO 反馈“建筑贴图不够清楚”：放大模式（真人比例）下主堡贴图约 8 mm / 像素，3 米外看砖面一片光滑。
+        /// 两座主堡的 MiniLit 开 _STONE_DETAIL，叠 Tools/stylized_pipeline/grim_stone_detail.py 生成的细石纹（本地程序生成，无缝、线性灰度均值 0.5）。
+        /// 平铺倍数按场景里主堡 LOD0 网格实测：真人比例下每个贴图 UV 单位对应多少米 ÷ 一格米数（P2 主堡 UV 密度各处一致 ±10%）。
+        /// 只有这两枚材质多一次贴图采样；桌面模式下细石纹缩到最小 mip ≈ 0.5，颜色不变。
+        /// 批处理：-executeMethod WarTable.EditorTools.GrimDioramaOverhaul.ApplyKeepDetail
+        /// </summary>
+        [MenuItem("WarTable/海外风格工具/主堡近看细石纹")]
+        public static void ApplyKeepDetail()
+        {
+            AssetDatabase.Refresh();
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            var board = GameObject.Find(BoardBuilder.Root);
+            if (!board) { Debug.LogError("[GrimDiorama] 找不到沙盘根节点 " + BoardBuilder.Root); return; }
+            int n = KeepStoneDetail(board.transform);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[GrimDiorama] 主堡细石纹：{n} 枚材质");
+        }
+
+        static int KeepStoneDetail(Transform board)
+        {
+            var ti = AssetImporter.GetAtPath(StoneDetailTex) as TextureImporter;
+            if (ti == null) { Debug.LogWarning("[GrimDiorama] 缺细石纹图 " + StoneDetailTex + "（先跑 grim_stone_detail.py）"); return 0; }
+            var android = ti.GetPlatformTextureSettings("Android");
+            if (ti.sRGBTexture || ti.anisoLevel != 8 || ti.wrapMode != TextureWrapMode.Repeat || !ti.mipmapEnabled || ti.maxTextureSize != 1024
+                || !android.overridden || android.format != TextureImporterFormat.ASTC_4x4)
+            {
+                ti.textureType = TextureImporterType.Default;
+                ti.sRGBTexture = false;                       // 线性：均值 0.5 才真的是“不改颜色”
+                ti.mipmapEnabled = true;
+                ti.anisoLevel = 8;
+                ti.wrapMode = TextureWrapMode.Repeat;
+                ti.filterMode = FilterMode.Trilinear;
+                ti.maxTextureSize = 1024;
+                android.overridden = true;
+                android.maxTextureSize = 1024;
+                android.format = TextureImporterFormat.ASTC_4x4;
+                ti.SetPlatformTextureSettings(android);
+                ti.SaveAndReimport();
+            }
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(StoneDetailTex);
+            var toLocal = board.worldToLocalMatrix;
+            int done = 0;
+            foreach (var name in new[] { "M_Kingdom_Gatehouse", "M_Clan_Stronghold" })
+            {
+                var m = AssetDatabase.LoadAssetAtPath<Material>($"Assets/_WarTable/Art/Materials/{name}.mat");
+                if (!m || !m.HasProperty("_DetailMap")) continue;
+                // 场景里用这枚材质、三角面最多的那个网格 = LOD0
+                MeshFilter best = null;
+                foreach (var mr in board.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    if (mr.sharedMaterial != m) continue;
+                    var mf = mr.GetComponent<MeshFilter>();
+                    if (mf && mf.sharedMesh && (!best || mf.sharedMesh.triangles.Length > best.sharedMesh.triangles.Length)) best = mf;
+                }
+                if (!best) { Debug.LogWarning($"[GrimDiorama] 场景里没找到用 {name} 的主堡网格"); continue; }
+                var mesh = best.sharedMesh; var v = mesh.vertices; var uv = mesh.uv; var tri = mesh.triangles;
+                var mtx = toLocal * best.transform.localToWorldMatrix;
+                double area = 0, uvArea = 0;
+                for (int t = 0; t < tri.Length; t += 3)
+                {
+                    Vector3 a = mtx.MultiplyPoint3x4(v[tri[t]]), b = mtx.MultiplyPoint3x4(v[tri[t + 1]]), c = mtx.MultiplyPoint3x4(v[tri[t + 2]]);
+                    area += Vector3.Cross(b - a, c - a).magnitude * 0.5;
+                    Vector2 p = uv[tri[t]], q = uv[tri[t + 1]], r = uv[tri[t + 2]];
+                    uvArea += Mathf.Abs((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)) * 0.5;
+                }
+                if (uvArea <= 0) continue;
+                // 沙盘本地 1 米 = 真人比例 0.9144 / Yard 米
+                float metersPerUv = (float)System.Math.Sqrt(area / uvArea) * 0.9144f / BoardMap.Yard;
+                float scale = metersPerUv / StoneDetailTile;
+                m.SetTexture("_DetailMap", tex);
+                m.SetFloat("_DetailScale", scale);
+                m.SetFloat("_DetailStrength", StoneDetailStrength);
+                m.SetFloat("_StoneDetail", 1f);
+                m.EnableKeyword("_STONE_DETAIL");
+                EditorUtility.SetDirty(m);
+                done++;
+                Debug.Log($"[GrimDiorama] {name}：真人比例每 UV 单位 {metersPerUv:0.0} 米（贴图约 {metersPerUv / 2048f * 1000f:0.0} mm/像素）→ 细石纹平铺 ×{scale:0.0}");
+            }
+            return done;
         }
 
         /// <summary>只刷新兵种材质的 _MatMask（烘焙完遮罩后用，不必整套重跑）。批处理：-executeMethod WarTable.EditorTools.GrimDioramaOverhaul.RefreshMatMasks</summary>

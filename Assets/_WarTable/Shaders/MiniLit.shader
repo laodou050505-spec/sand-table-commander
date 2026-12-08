@@ -1,5 +1,6 @@
 // 《将军沙盘》彩绘微缩模型着色器（URP）
 //  - 12-08 战锤写实微缩涂装（_GrimMini = 1）：墨洗暗部 + GGX 粗糙度分级 + 屏幕空间曲率棱边磨损（WarTableGrim.hlsl，零额外采样）
+//  - 12-08 _STONE_DETAIL（只给两座主堡）：MR 1:1 放大模式近看补细石纹，多读一张 1024 灰度图；不开的材质零额外采样
 //  - P2 贴图本身带手绘明暗，这里只加柔和的整体受光：半兰伯特 + 柔和过渡，暗部偏冷灰，不死黑
 //  - 哑光清漆的弱高光（_Gloss）、边缘光、顶点色（合并网格用）、自发光
 //  - _TeamColor：底座色圈等需要队伍色的部分用顶点色 a 通道做遮罩
@@ -27,6 +28,10 @@ Shader "WarTable/MiniLit"
         _WorldTint ("世界色调（门后世界整体染色，如黄昏城堡）", Color) = (1,1,1,1)
         _Desat ("写实重涂：压饱和（只在写实画风下生效）", Range(0,1)) = 0
         _Alpha ("透明度(配合 Fade)", Range(0,1)) = 1
+        [Toggle(_STONE_DETAIL)] _StoneDetail ("石纹细节（只给主堡：放大模式近看）", Float) = 0
+        [NoScaleOffset] _DetailMap ("石纹细节图（线性灰度，均值 0.5）", 2D) = "gray" {}
+        _DetailScale ("石纹平铺（每个贴图 UV 单位多少格）", Float) = 8
+        _DetailStrength ("石纹强度", Range(0,1)) = 0.5
         _HazeColor ("景深雾颜色", Color) = (1,0.93,0.9,1)
         _HazeStart ("景深雾起点(米)", Float) = 4
         _HazeEnd ("景深雾终点(米)", Float) = 16
@@ -46,6 +51,7 @@ Shader "WarTable/MiniLit"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
         TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
         TEXTURE2D(_EmissionMap); SAMPLER(sampler_EmissionMap);
+        TEXTURE2D(_DetailMap); SAMPLER(sampler_DetailMap);
         half4 _ToyGrade;       // 全局，不进材质 CBUFFER（x 边缘光 y 环境光 z 饱和度 w 亮度）
         half _ToyContrast;     // 全局贴图对比度（BoardLook）
         half _StylizedCartoon; // 全局欧美卡通微缩手办渲染开关（0=原版写实，1=欧美手涂卡通手办）
@@ -54,7 +60,8 @@ Shader "WarTable/MiniLit"
             CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
             half4 _BaseColor, _ShadowColor, _SheenColor, _RimColor, _EmissionColor, _HazeColor, _WorldTint;
-            float _HazeStart, _HazeEnd, _HazeAmount;
+            float _HazeStart, _HazeEnd, _HazeAmount, _DetailScale;
+            half _StoneDetail, _DetailStrength;
             half _Cutoff, _UseVertexColor, _ShadeSoft, _Gloss, _GlossSize, _Sheen, _RimPower, _RimStrength, _Ambient, _Flash, _Alpha, _Desat;
             half _Cull, _StencilRef, _StencilComp, _StencilReadMask;
         CBUFFER_END
@@ -70,6 +77,7 @@ Shader "WarTable/MiniLit"
             #pragma vertex vert
             #pragma fragment frag
             #pragma shader_feature_local _ALPHATEST_ON
+            #pragma shader_feature_local_fragment _STONE_DETAIL
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
@@ -106,7 +114,8 @@ Shader "WarTable/MiniLit"
             half4 frag(Varyings i, half facing : VFACE) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
-                half4 tex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv) * _BaseColor * i.color;
+                half4 baseTex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv);
+                half4 tex = baseTex * _BaseColor * i.color;
                 half gm = saturate(_GrimMini);
                 // 写实重涂：原卡通高饱和件（树冠、屋顶、灌木、帐篷）按材质压饱和，再交给墨洗与侧光
                 half texL = dot(tex.rgb, half3(0.299h, 0.587h, 0.114h));
@@ -114,6 +123,16 @@ Shader "WarTable/MiniLit"
                 // 贴图对比度（全局，BoardLook 设置）：彩绘模型的明暗笔触更清楚
                 half tc = _ToyContrast > 0 ? _ToyContrast : 1;
                 tex.rgb = saturate((tex.rgb - 0.42) * tc + 0.42);
+                #if defined(_STONE_DETAIL)
+                // 细石纹：贴图 UV × 倍数平铺（P2 主堡 UV 密度各处一致 ±10%；运行时合批不改 UV）。远处 mip 平均成 0.5 → 颜色不变，只在近看时出颗粒
+                // 只落在石头上：按贴图原色的相对彩度 / 偏蓝程度排除金徽、红布（彩度高）与藏青旗布、石板尖顶（偏蓝）
+                half bMx = max(baseTex.r, max(baseTex.g, baseTex.b));
+                half bInv = 1.0h / max(bMx, 0.02h);
+                half relC = (bMx - min(baseTex.r, min(baseTex.g, baseTex.b))) * bInv;
+                half stoneW = (1.0h - smoothstep(0.22h, 0.40h, relC)) * (1.0h - smoothstep(0.04h, 0.12h, (baseTex.b - baseTex.r) * bInv));
+                half sd = SAMPLE_TEXTURE2D(_DetailMap, sampler_DetailMap, i.uv * _DetailScale).r;
+                tex.rgb *= 1.0h + (sd - 0.5h) * 2.0h * _DetailStrength * stoneW;
+                #endif
                 #if defined(_ALPHATEST_ON)
                 if (_Cutoff > 0) clip(tex.a - _Cutoff);
                 #endif
