@@ -228,6 +228,7 @@ namespace WarTable.EditorTools
         static void FullMatches(int n)
         {
             double dmgScale = double.NaN, towerMul = 1.0, income = double.NaN;
+            bool singleRule = false;
             var argv = Environment.GetCommandLineArgs();
             for (int i = 0; i < argv.Length - 1; i++)
             {
@@ -235,8 +236,12 @@ namespace WarTable.EditorTools
                 if (argv[i] == "-probeDmgScale" && double.TryParse(argv[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ds) && ds > 0) dmgScale = ds;
                 if (argv[i] == "-probeTowerMul" && double.TryParse(argv[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tm) && tm > 0) towerMul = tm;
                 if (argv[i] == "-probeIncome" && double.TryParse(argv[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ic) && ic > 0) income = ic;
+                // 12-08：-probeRule single = 按单机人机规则跑（红方天剑让分 + 玩家方 PlayerEdge）；-probeEdgeHp / -probeEdgeArmor 覆盖玩家方加成（1 = 关）
+                if (argv[i] == "-probeRule") singleRule = argv[i + 1] == "single";
+                if (argv[i] == "-probeEdgeHp" && double.TryParse(argv[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var eh) && eh > 0) MobaState.PlayerEdgeHp = eh;
+                if (argv[i] == "-probeEdgeArmor" && double.TryParse(argv[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ea) && ea > 0) MobaState.PlayerEdgeArmor = ea;
             }
-            Log($"\n## Full AI-vs-AI matches (AutoMacroTeam0 = true), cap 900s, {n} seeds, DamageScale={(double.IsNaN(dmgScale) ? "default" : dmgScale.ToString("F2"))} towerDmgMul={towerMul:F2} income={(double.IsNaN(income) ? "default" : income.ToString("F2"))}");
+            Log($"\n## Full AI-vs-AI matches (AutoMacroTeam0 = true), cap 900s, {n} seeds, rule={(singleRule ? $"single(edge hp×{MobaState.PlayerEdgeHp:F2} armor×{MobaState.PlayerEdgeArmor:F2})" : "symmetric")} DamageScale={(double.IsNaN(dmgScale) ? "default" : dmgScale.ToString("F2"))} towerDmgMul={towerMul:F2} income={(double.IsNaN(income) ? "default" : income.ToString("F2"))}");
             var allLife = new List<double>();
             var causeTot = new Dictionary<string, int>();
             var deathTot = new int[2]; var ultTot = new int[2];
@@ -250,6 +255,7 @@ namespace WarTable.EditorTools
                 var plan = Deploy.DefaultPlan(armies, terrain, 48.0);
                 var (battle, _) = Scenario.SetupBattle(armies, null, seed: seed, distance: 48.0, plan: plan, terrain: terrain);
                 var moba = battle.Moba!;
+                if (singleRule) battle.SetRuleMode(MobaRuleMode.StandardSinglePlayer);
                 if (!double.IsNaN(dmgScale)) moba.DamageScale = dmgScale;
                 if (!double.IsNaN(income)) moba.IncomeScale = income;
                 foreach (var st in moba.Structures) st.Damage *= towerMul;

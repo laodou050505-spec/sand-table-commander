@@ -22,29 +22,70 @@ namespace WarTable.XR
         public bool Pressed { get; private set; }
         /// <summary>哪只手悬着 / 压着（0 左 1 右 −1 没有）。</summary>
         public int Hand { get; private set; } = -1;
+        /// <summary>远距手部射线悬停命中按钮中心时记录的世界落点（供 FingerCue 显示吸附光束），未靠射线命中时为 null。</summary>
+        public Vector3? LastRayPoint { get; private set; }
 
-        const float AwayTime = 0.2f, Cooldown = 0.6f, TouchAbove = 0.012f, TouchBelow = 0.05f, HoverAbove = 0.09f;
+        const float AwayTime = 0.12f, Cooldown = 0.35f, TouchAbove = 0.016f, TouchBelow = 0.055f, HoverAbove = 0.11f;
         float awayT = 9f, lastT = -9f;
+        readonly System.Collections.Generic.List<Ray> tmpRays = new(4);
 
-        public void Reset() { Hover = Down = Pressed = false; Hand = -1; awayT = 9f; }
+        public void Reset() { Hover = Down = Pressed = false; Hand = -1; LastRayPoint = null; awayT = 9f; }
 
-        public void Tick(MRInput mr, bool live, Camera editorCam = null)
+        public void Tick(MRInput mr, bool live, Camera editorCam = null, bool remoteFocus = false, bool allowInternalRemote = true)
         {
-            Pressed = false; Hover = false; Hand = -1;
+            Pressed = false; Hover = false; Hand = -1; LastRayPoint = null;
             if (!t || !t.gameObject.activeInHierarchy) { Down = false; awayT = 9f; return; }
             var c = t.position; var n = t.up;
             bool touch = false, pinchHit = false;
+            bool nearHit = false;
             if (mr && mr.Active)
+            {
+                // 先判近手直触与近手捏合（保持最高优先级，不与远距眼动抢夺近手体验）
                 for (int i = 0; i < 2; i++)
                 {
                     var h = i == 0 ? mr.Left : mr.Right;
                     if (!h.tracked) continue;
                     var d = (h.pinch ? h.pinchPoint : h.indexTip) - c;
+                    if (d.magnitude < 0.15f) nearHit = true;
                     float along = Vector3.Dot(d, n), lateral = (d - n * along).magnitude;
                     if (lateral < radius * 1.6f && along > -TouchBelow && along < HoverAbove) { Hover = true; Hand = i; }
                     if (!h.pinch && lateral < radius && along > -TouchBelow && along < TouchAbove) { touch = true; Hand = i; }
                     if ((i == 0 ? mr.PinchDownL : mr.PinchDownR) && d.magnitude < radius * 1.4f) { pinchHit = true; Hand = i; }
                 }
+                // 两只手均不在近手范围内时：优先接收外部 ConsoleDeck 全局唯一仲裁结果，否则仅走精准 Pointers 兜底
+                if (!nearHit && !Hover && !pinchHit)
+                {
+                    if (remoteFocus)
+                    {
+                        Hover = true;
+                        LastRayPoint = c;
+                        Hand = mr.PinchDownR ? 1 : mr.PinchDownL ? 0 : -1;
+                        if (mr.PinchDown) pinchHit = true;
+                    }
+                    else if (allowInternalRemote && !(MRInput.Sim && !UnityEngine.XR.XRSettings.isDeviceActive))
+                    {
+                        mr.Pointers(tmpRays);
+                        float bestPerp = radius * 1.15f;
+                        foreach (var ray in tmpRays)
+                        {
+                            float proj = Vector3.Dot(c - ray.origin, ray.direction);
+                            if (proj <= 0.10f || proj >= 2.2f) continue;
+                            float perp = Vector3.Cross(ray.direction, c - ray.origin).magnitude;
+                            if (perp < bestPerp)
+                            {
+                                bestPerp = perp;
+                                Hover = true;
+                                LastRayPoint = c;
+                            }
+                        }
+                        if (Hover)
+                        {
+                            Hand = mr.PinchDownR ? 1 : mr.PinchDownL ? 0 : mr.LastPointerHand;
+                            if (mr.PinchDown) pinchHit = true;
+                        }
+                    }
+                }
+            }
             else if (editorCam && Mouse.current != null)
             {
                 var ray = WarTable.Game.FlyCam.View(editorCam).ScreenPointToRay(Mouse.current.position.ReadValue());

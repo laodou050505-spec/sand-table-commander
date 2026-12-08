@@ -164,10 +164,29 @@ namespace WarTable.Game
                 if (m.HasProperty("_Ambient")) m.SetFloat("_Ambient", 0.72f);
                 return m;
             }
-            crystalBlueMat = MakeCrystalMat("M_KeepCrystalBlue", new Color(0.26f, 0.78f, 1.0f), new Color(0.08f, 0.24f, 0.56f),
-                new Color(0.16f, 0.50f, 0.92f), new Color(0.82f, 0.98f, 1f));
-            crystalRedMat = MakeCrystalMat("M_KeepCrystalRed", new Color(1.0f, 0.34f, 0.20f), new Color(0.46f, 0.08f, 0.09f),
-                new Color(0.55f, 0.14f, 0.08f), new Color(1.0f, 0.78f, 0.46f));
+            if (BoardLook.Grim)
+            {
+                // 12-08 战锤写实：去掉“玩具水晶”——暗黑曜石晶核，只在裂隙里透一点幽蓝 / 余烬符文光
+                crystalBlueMat = MakeCrystalMat("M_KeepCrystalBlue", new Color(0.10f, 0.115f, 0.15f), new Color(0.03f, 0.035f, 0.05f),
+                    new Color(0.05f, 0.12f, 0.26f), new Color(0.40f, 0.46f, 0.54f));
+                crystalRedMat = MakeCrystalMat("M_KeepCrystalRed", new Color(0.15f, 0.08f, 0.07f), new Color(0.05f, 0.025f, 0.02f),
+                    new Color(0.30f, 0.07f, 0.02f), new Color(0.52f, 0.38f, 0.30f));
+                foreach (var cm in new[] { crystalBlueMat, crystalRedMat })
+                {
+                    if (cm.HasProperty("_MetalBoost")) cm.SetFloat("_MetalBoost", 0f);   // 灰蓝黑曜石别被识别成“银钢”打满高光
+                    if (cm.HasProperty("_Gloss")) cm.SetFloat("_Gloss", 0.45f);
+                    if (cm.HasProperty("_RimStrength")) cm.SetFloat("_RimStrength", 0.3f);
+                    if (cm.HasProperty("_DryBrushStrength")) cm.SetFloat("_DryBrushStrength", 0.1f);
+                    if (cm.HasProperty("_Ambient")) cm.SetFloat("_Ambient", 0.5f);
+                }
+            }
+            else
+            {
+                crystalBlueMat = MakeCrystalMat("M_KeepCrystalBlue", new Color(0.26f, 0.78f, 1.0f), new Color(0.08f, 0.24f, 0.56f),
+                    new Color(0.16f, 0.50f, 0.92f), new Color(0.82f, 0.98f, 1f));
+                crystalRedMat = MakeCrystalMat("M_KeepCrystalRed", new Color(1.0f, 0.34f, 0.20f), new Color(0.46f, 0.08f, 0.09f),
+                    new Color(0.55f, 0.14f, 0.08f), new Color(1.0f, 0.78f, 0.46f));
+            }
 
             alchemySealTex = BuildAlchemySealTexture(256);
             shieldBadgeTex = BuildShieldBadgeTexture(128);
@@ -185,8 +204,8 @@ namespace WarTable.Game
                 if (m.HasProperty("_DstBlend")) m.SetFloat("_DstBlend", (float)BlendMode.One);
                 return m;
             }
-            shieldSealBlueMat = MakeSealMat("M_KeepShieldSealBlue", new Color(0.32f, 0.78f, 1.0f, 0.78f));
-            shieldSealRedMat = MakeSealMat("M_KeepShieldSealRed", new Color(1.0f, 0.42f, 0.20f, 0.78f));
+            shieldSealBlueMat = MakeSealMat("M_KeepShieldSealBlue", BoardLook.Grim ? new Color(0.30f, 0.44f, 0.62f, 0.5f) : new Color(0.32f, 0.78f, 1.0f, 0.78f));
+            shieldSealRedMat = MakeSealMat("M_KeepShieldSealRed", BoardLook.Grim ? new Color(0.70f, 0.30f, 0.14f, 0.5f) : new Color(1.0f, 0.42f, 0.20f, 0.78f));
 
             shieldBadgeQuadMat = new Material(shCov) { name = "M_MobaShieldBadge", renderQueue = 3120 };
             if (shieldBadgeQuadMat.HasProperty("_BaseMap")) shieldBadgeQuadMat.SetTexture("_BaseMap", shieldBadgeTex);

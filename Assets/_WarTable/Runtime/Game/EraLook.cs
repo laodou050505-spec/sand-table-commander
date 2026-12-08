@@ -12,6 +12,8 @@ namespace WarTable.Game
         public Renderer terrain;
         /// <summary>中古秋日暖金奇幻主战场的新版手绘地表贴图（确保跨时代切回时完整还原）。</summary>
         public Texture2D autumnGrassTex, autumnDryTex, autumnRoadTex, autumnRockTex, autumnSandTex;
+        /// <summary>12-08 战锤写实微缩地台（BoardLook.Grim）：写实植绒枯苔 / 枯草 / 车辙泥路 / 页岩 / 卵石河床（项目里原有的写实贴图）。</summary>
+        public Texture2D grimGrassTex, grimDryTex, grimRoadTex, grimRockTex, grimSandTex;
         /// <summary>哥特时代的地表贴图（焦土），替换青草贴图。</summary>
         public Texture2D ashTex;
         /// <summary>未来时代的地表贴图（月尘），没有就先用焦土。</summary>
@@ -37,24 +39,45 @@ namespace WarTable.Game
         public Renderer skyDome;
         EraOnly[] eraOnly;
         int applied = -1;
+        bool appliedGrim;
         MaterialPropertyBlock mpb;
 
         void Update()
         {
-            if (Settings.Era == applied) return;
+            if (Settings.Era == applied && BoardLook.Grim == appliedGrim) return;
             applied = Settings.Era;
+            appliedGrim = BoardLook.Grim;
             Apply(applied);
         }
+
+        /// <summary>写实画风下布景材质本身已经压暗压饱和，哥特时代的整体压暗只保留一半（否则发黑），冷色偏向保留。</summary>
+        static Color GothTint(Color c) => BoardLook.Grim ? Color.Lerp(c, Color.white, 0.5f) : c;
 
         /// <summary>11-12：按时代下标应用（原来只分哥特 / 非哥特）。还没有专属资源的时代（未来）先沿用中古的材质，地面单独调。</summary>
         void Apply(int era)
         {
             bool gothic = era == 1, future = era == 3, modern = era == 2, space = era == 4;
+            bool grim0 = era == 0 && BoardLook.Grim;   // 12-08：中古主战场 = 战锤写实微缩涂装地台
             mpb ??= new MaterialPropertyBlock();
             if (terrain)
             {
                 terrain.GetPropertyBlock(mpb); mpb.Clear();
-                if (era == 0)
+                if (grim0)
+                {
+                    // 灰橄榄枯苔植绒 + 枯黄败草 + 深褐车辙湿泥路 + 冷青黑页岩 + 潮湿卵石河床（贴图本身写实，倍率只做压暗偏色）
+                    if (grimGrassTex) mpb.SetTexture("_GrassTex", grimGrassTex);
+                    if (grimDryTex) mpb.SetTexture("_DryTex", grimDryTex);
+                    if (grimRoadTex) mpb.SetTexture("_DirtTex", grimRoadTex);
+                    if (grimRockTex) mpb.SetTexture("_RockTex", grimRockTex);
+                    if (grimSandTex) mpb.SetTexture("_SandTex", grimSandTex);
+                    mpb.SetColor("_GrassColor", new Color(0.62f, 0.62f, 0.54f));
+                    mpb.SetColor("_GrassColor2", new Color(0.70f, 0.63f, 0.52f));
+                    mpb.SetColor("_DryColor", new Color(0.52f, 0.48f, 0.42f));
+                    mpb.SetColor("_DirtColor", new Color(0.55f, 0.49f, 0.45f));
+                    mpb.SetColor("_RockColor", new Color(0.70f, 0.76f, 0.80f));
+                    mpb.SetColor("_SandColor", new Color(0.60f, 0.58f, 0.56f));
+                }
+                else if (era == 0)
                 {
                     // 秋日暖金石板奇幻战场：手绘贴图本色校调，让石板路通透干净、暖橄榄草坪衬托无底座角色
                     if (autumnGrassTex) mpb.SetTexture("_GrassTex", autumnGrassTex);
@@ -134,6 +157,14 @@ namespace WarTable.Game
                 if (future) { mpb.SetColor("_ShallowColor", new Color(0.4f, 0.9f, 0.98f, 0.45f)); mpb.SetColor("_DeepColor", new Color(0.05f, 0.42f, 0.6f, 0.9f)); }
                 // 深空：河道 = 一道缓缓流动的熔渣（余烬矿帮的名字由来），暗橙红、不过曝
                 else if (space) { mpb.SetColor("_ShallowColor", new Color(1f, 0.4f, 0.04f, 0.85f)); mpb.SetColor("_DeepColor", new Color(0.42f, 0.07f, 0.01f, 0.97f)); }
+                else if (grim0)
+                {
+                    // 写实：浑浊深青黑微缩树脂水，天光与泡沫都收敛（去掉泳池青）
+                    mpb.SetColor("_ShallowColor", new Color(0.19f, 0.24f, 0.23f, 0.62f));
+                    mpb.SetColor("_DeepColor", new Color(0.035f, 0.062f, 0.068f, 0.95f));
+                    mpb.SetColor("_SkyColor", new Color(0.40f, 0.44f, 0.48f, 1f));
+                    mpb.SetColor("_FoamColor", new Color(0.52f, 0.52f, 0.48f, 1f));
+                }
                 else if (era == 0)
                 {
                     // 秋日主战场：通透翡翠青碧水潭与暖白浪花泡沫
@@ -158,7 +189,7 @@ namespace WarTable.Game
                 {
                     if (!r) continue;
                     r.GetPropertyBlock(mpb); mpb.Clear();
-                    if (gothic) mpb.SetColor("_WorldTint", new Color(0.7f, 0.72f, 0.8f));
+                    if (gothic) mpb.SetColor("_WorldTint", GothTint(new Color(0.7f, 0.72f, 0.8f)));
                     else if (space && r.transform.parent && r.transform.parent.name.Contains("Bridge")) mpb.SetColor("_WorldTint", new Color(0.46f, 0.44f, 0.50f));
                     else if (future || space) mpb.SetColor("_WorldTint", new Color(0.86f, 0.9f, 1f));
                     r.SetPropertyBlock(mpb);
@@ -171,7 +202,7 @@ namespace WarTable.Game
                     if (!r) continue;
                     r.GetPropertyBlock(mpb); mpb.Clear();
                     if (space) mpb.SetColor("_WorldTint", new Color(0.56f, 0.32f, 0.40f));
-                    else if (gothic) mpb.SetColor("_WorldTint", new Color(0.68f, 0.70f, 0.78f));
+                    else if (gothic) mpb.SetColor("_WorldTint", GothTint(new Color(0.68f, 0.70f, 0.78f)));
                     else if (future) mpb.SetColor("_WorldTint", new Color(0.84f, 0.88f, 1.0f));
                     r.SetPropertyBlock(mpb);
                 }
@@ -210,6 +241,13 @@ namespace WarTable.Game
                         mpb.SetColor("_DeepColor", new Color(0.06f, 0.44f, 0.65f, 0.95f));
                         mpb.SetFloat("_Emissive", 0.35f);
                     }
+                    else if (grim0)
+                    {
+                        mpb.SetColor("_ShallowColor", new Color(0.34f, 0.40f, 0.40f, 0.86f));
+                        mpb.SetColor("_DeepColor", new Color(0.07f, 0.11f, 0.12f, 0.95f));
+                        mpb.SetColor("_FoamColor", new Color(0.70f, 0.70f, 0.66f, 1f));
+                        mpb.SetFloat("_Emissive", 0f);
+                    }
                     r.SetPropertyBlock(mpb);
                 }
             if (skyDome)
@@ -222,6 +260,15 @@ namespace WarTable.Game
                     mpb.SetColor("_HorizonColor", new Color(0.22f, 0.15f, 0.26f));
                     mpb.SetColor("_LowerColor", new Color(0.05f, 0.06f, 0.13f));
                     mpb.SetColor("_SunColor", new Color(0.90f, 0.46f, 0.22f));
+                }
+                else if (grim0)
+                {
+                    // 写实：阴沉的战场天色（只在桌面预览 / 编辑器里看得到，MR 是透视）
+                    mpb.SetColor("_ZenithColor", new Color(0.19f, 0.22f, 0.26f));
+                    mpb.SetColor("_MidColor", new Color(0.36f, 0.38f, 0.40f));
+                    mpb.SetColor("_HorizonColor", new Color(0.56f, 0.53f, 0.49f));
+                    mpb.SetColor("_LowerColor", new Color(0.20f, 0.20f, 0.21f));
+                    mpb.SetColor("_SunColor", new Color(0.92f, 0.80f, 0.60f));
                 }
                 else if (gothic)
                 {
@@ -294,7 +341,7 @@ namespace WarTable.Game
                             mpb.SetColor("_WorldTint", new Color(0.46f, 0.54f, 0.66f));
                         }
                     }
-                    else if (gothic) mpb.SetColor("_WorldTint", new Color(0.62f, 0.64f, 0.72f));
+                    else if (gothic) mpb.SetColor("_WorldTint", GothTint(new Color(0.62f, 0.64f, 0.72f)));
                     else if (future) mpb.SetColor("_WorldTint", new Color(0.86f, 0.90f, 1.0f));
                     r.SetPropertyBlock(mpb);
                 }

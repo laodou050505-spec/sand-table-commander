@@ -368,6 +368,11 @@ namespace WarTable.Sim
             ["cl_wolfarcher"] = (1.35, 1.20),
             ["kd_knight"] = (1.30, 1.25),
         };
+        /// <summary>
+        /// 单机人机（StandardSinglePlayer）玩家方（0 队 / 王国）全体加成：12-08 用户 PICO 实机反馈红方数值太高 → 不削红方，抬玩家方。
+        /// 与 TroopTuning 相乘；坐骑血量同步放大。对称排位（SymmetricRanked）不生效。
+        /// </summary>
+        public static double PlayerEdgeHp = 1.15, PlayerEdgeArmor = 1.08;   // 16 局单机规则双 AI：无加成 蓝7:红9 → 本档 13:3（1.25/1.15 档 14:2，过于一边倒）
         public enum EnemyPlanKind { None, PushWest, PushEast, ContestAltar, SplitPressure }
         public EnemyPlanKind ActiveEnemyPlan = EnemyPlanKind.None;
         public double EnemyPlanX, EnemyPlanZ;

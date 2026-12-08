@@ -67,8 +67,10 @@ namespace WarTable.Command
         readonly Dictionary<string, int> startCounts = new();
         /// <summary>本局布阵期或交战期玩家是否已经下过至少一次指令。</summary>
         public bool AnyPlayerCommand { get; private set; }
-        /// <summary>桌面键鼠预览允许左键直接单击蓝旗选中/取消，头显端保持 false 防误触。</summary>
+        /// <summary>桌面键鼠预览允许左键直接单击蓝旗选中/取消，头显端开启配合 SingleClickSelect。</summary>
         public bool AllowClickSelect;
+        /// <summary>头显单选清爽切换模式：点击未选中我军时清旧选新，点击唯一已选我军时取消选中。</summary>
+        public bool SingleClickSelect;
         /// <summary>布阵期预定了进攻目标或战略点目标的部队数。</summary>
         public int QueuedCount => queued.Count + queuedMoba.Count;
         /// <summary>交战中是否全部我军都还处于原地待命（玩家未下令）。</summary>
@@ -1265,6 +1267,24 @@ namespace WarTable.Command
             {
                 case TargetKind.Own:
                     if (!AllowClickSelect || groupsNow[Me][g].Count == 0) break;
+                    if (SingleClickSelect)
+                    {
+                        if (Selected.Count == 1 && Selected.Contains(g))
+                        {
+                            Selected.Remove(g);
+                            Feedback?.Invoke("deselect");
+                        }
+                        else
+                        {
+                            Selected.Clear();
+                            Selected.Add(g);
+                            Feedback?.Invoke("select");
+                            Say(Loc.Current == Loc.Lang.Zh
+                                ? $"已选中【{GroupLabel(g)}】：看敌军/箭楼/地面轻捏下令，或捏住直接拖"
+                                : $"Selected [{GroupLabel(g)}]: pinch enemy/tower/ground to order, or pinch-drag");
+                        }
+                        break;
+                    }
                     if (Selected.Contains(g))
                     {
                         Selected.Remove(g);

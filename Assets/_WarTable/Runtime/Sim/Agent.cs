@@ -252,6 +252,8 @@ namespace WarTable.Sim
         public double Hp, MaxHp;
         /// <summary>单位级护甲倍率（默认 1.0；轻 RTS 按 MobaState.TroopTuning 校准阵营强弱，不改共用的兵种定义）。</summary>
         public double ArmorMul = 1.0;
+        /// <summary>已吃过单机人机的玩家方加成（MobaState.PlayerEdge*），防止重复叠加。</summary>
+        public bool PlayerEdge;
         public bool Alive;
         /// <summary>已逃离战场。</summary>
         public bool Gone;

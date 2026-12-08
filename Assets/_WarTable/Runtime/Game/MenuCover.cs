@@ -80,7 +80,11 @@ namespace WarTable.Game
         public Transform editorEye;
         public GameAudio sound;
         int lastHover = -1, stableHover = -1, hoverCand = -1; float hoverCandT;
-        const float HoverSettle = 0.06f;
+        const float HoverSettle = 0.03f;
+        /// <summary>当前手部射线指向菜单项的精确世界交点、发出射线的手索引及是否锁中可点击项。</summary>
+        public Vector3? CurrentAimWorld { get; private set; }
+        public int CurrentAimHand { get; private set; } = -1;
+        public bool CurrentAimLocked { get; private set; }
         [Tooltip("离头的水平距离 / 低于眼睛多少（米）")] public float distance = 0.8f, below = -0.04f;   // 11-13：整体上移 8 cm（原来 0.04）
         [Tooltip("罩子把房间压暗到多少（0 不压，1 全黑）")] public float dim = 0.68f;
 
@@ -331,19 +335,57 @@ namespace WarTable.Game
                 pinch = Mouse.current.leftButton.isPressed;
             }
             int hover = -1;
+            CurrentAimWorld = null; CurrentAimHand = -1; CurrentAimLocked = false;
             if (gaze.HasValue && press < 0f)
             {
-                // 11-16 用户：不要限定成眼睛必须盯着 → 手指着也行（头到指尖的连线），逐条试，第一条碰到菜单项的算数；编辑器里只有鼠标这一条
-                // 11-19 晚 用户：“眼睛看哪里，只有一个按钮变色；现在看别的按钮会有两个亮着”——手的指向线排在视线前面、时有时无，
-                //   每帧选中的按钮在“眼睛看的”和“手指着的”之间来回跳，两个都半亮 → 有眼动时只用眼睛；没有眼动（只有头朝向）才加上手的指向线
-                rays.Clear(); if (mr && mr.Active) { if (mr.EyeTracked) rays.Add(mr.Gaze); else mr.Pointers(rays); } else rays.Add(gaze.Value);
-                foreach (var ray in rays)
+                // XR 优先级：手柄优先手柄射线，裸手眼动优先注视线；未点中具体项时也在封面平面显示自由柔和光标
+                if (mr && mr.Active)
                 {
-                    // 打中好几项时（理论上同页不重叠）取最近的
-                    float best = float.MaxValue;
-                    for (int i = 0; i < items.Length; i++)
-                        if (items[i].page == page && items[i].show > 0.9f && Hit(items[i], ray, out float d) && d < best) { best = d; hover = i; }
-                    if (hover >= 0) break;
+                    mr.Pointers(rays);
+                    foreach (var ray in rays)
+                    {
+                        float best = float.MaxValue;
+                        for (int i = 0; i < items.Length; i++)
+                            if (items[i].page == page && items[i].show > 0.9f && Hit(items[i], ray, out float d, pad: true) && d < best)
+                            { best = d; hover = i; }
+                        if (hover >= 0)
+                        {
+                            CurrentAimWorld = ray.GetPoint(best);
+                            CurrentAimHand = mr.LastPointerHand;
+                            CurrentAimLocked = true;
+                            break;
+                        }
+                    }
+                    if (hover < 0 && rays.Count > 0)
+                    {
+                        var r0 = rays[0];
+                        Vector3 o = transform.InverseTransformPoint(r0.origin), v = transform.InverseTransformVector(r0.direction);
+                        if (Mathf.Abs(v.z) > 1e-5f)
+                        {
+                            float k = -o.z / v.z;
+                            if (k > 0f)
+                            {
+                                var p = o + v * k;
+                                if (Mathf.Abs(p.x) < 0.75f && Mathf.Abs(p.y) < 0.55f)
+                                {
+                                    CurrentAimWorld = transform.TransformPoint(p);
+                                    CurrentAimHand = mr.LastPointerHand;
+                                    CurrentAimLocked = false;
+                                }
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    rays.Clear(); rays.Add(gaze.Value);
+                    foreach (var ray in rays)
+                    {
+                        float best = float.MaxValue;
+                        for (int i = 0; i < items.Length; i++)
+                            if (items[i].page == page && items[i].show > 0.9f && Hit(items[i], ray, out float d) && d < best) { best = d; hover = i; }
+                        if (hover >= 0) break;
+                    }
                 }
             }
             // 指尖悬在某项前方（还没碰上）：先把它点亮，优先于视线
@@ -355,7 +397,8 @@ namespace WarTable.Game
             if (press < 0f)
                 for (int i = 0; i < items.Length; i++)
                     if (items[i].page == page && items[i].show > 0.9f && Poke.Touch(items[i].root, items[i].hit, mr)) { touch = i; break; }
-            // 换按钮要稳住 HoverSettle 秒才算（视线落在两项边缘时不来回闪）；离开所有按钮立刻熄
+            // 换按钮要稳住 HoverSettle 秒才算视觉高亮；点击沿保留瞬时 rawHover，杜绝快捏被吞
+            int rawHover = hover;
             if (hover != stableHover) { if (hover < 0) { stableHover = -1; hoverCand = -1; } else if (hover == hoverCand) { hoverCandT += dt; if (hoverCandT >= HoverSettle) stableHover = hover; } else { hoverCand = hover; hoverCandT = 0f; } }
             else hoverCand = -1;
             hover = stableHover;
@@ -364,10 +407,15 @@ namespace WarTable.Game
             int litItem = hover == latch ? -1 : hover;   // 只影响亮不亮，捏照样生效
             bool tap = mr && mr.Active ? mr.PinchDown : pinch && !wasPinch;   // 11-06：头显上用每只手各自的按下沿
             if (tap && Intro < IntroEnd) { introStart = Time.time - IntroEnd; tap = false; }   // 开场中捏一下 = 跳过
-            if (hover >= 0 && hover != lastHover && sound) sound.Cue("hover");
+            if (hover >= 0 && hover != lastHover)
+            {
+                if (sound) sound.Cue("hover");
+                if (mr && mr.ControllerMode) mr.Haptic(mr.LastPointerHand >= 0 ? mr.LastPointerHand : 1, 0.14f, 0.025f);
+            }
             lastHover = hover;
+            int tapTarget = hover >= 0 ? hover : rawHover;
             if (touch >= 0 && touch != lastTouch && Intro >= IntroEnd) Press(touch);
-            else if (tap && hover >= 0) Press(hover);
+            else if (tap && tapTarget >= 0) Press(tapTarget);
             lastTouch = touch;
             wasPinch = pinch;
             if (Keyboard.current != null)
@@ -450,7 +498,7 @@ namespace WarTable.Game
         }
 
         /// <summary>视线和项所在平面（项本地 z = 0）求交，交点落在热区矩形里才算看着；d = 沿视线的距离。</summary>
-        static bool Hit(Item it, Ray r, out float d)
+        static bool Hit(Item it, Ray r, out float d, bool pad = false)
         {
             d = 0f;
             var t = it.root;
@@ -461,7 +509,9 @@ namespace WarTable.Game
             if (k <= 0f) return false;
             var p = o + v * k;
             d = Vector3.Distance(r.origin, t.TransformPoint(p));
-            return it.hit.Contains(new Vector2(p.x, p.y));
+            var hr = it.hit;
+            if (pad) hr = new Rect(hr.xMin - 0.012f, hr.yMin - 0.012f, hr.width + 0.024f, hr.height + 0.024f);
+            return hr.Contains(new Vector2(p.x, p.y));
         }
 
         static float OutBack(float x) { const float c = 2.2f; x -= 1f; return 1f + (c + 1f) * x * x * x + c * x * x; }

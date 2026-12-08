@@ -43,6 +43,9 @@ namespace WarTable.Command
     {
         /// <summary>拖动超过这么多码才算划线，否则算点一下。</summary>
         public const double ClickYards = 5;
+        /// <summary>当前生效的拖拽启动距离阈值（头显可放宽，消除眼跳误拖）；短按限时判定在此时间内视为点击。</summary>
+        public double DragStartYards = ClickYards;
+        public double ClickHoldMax = 0.0;
 
         enum Mode { Idle, Flag, Draw, Outside, Drag, Radial }
 
@@ -95,7 +98,7 @@ namespace WarTable.Command
             {
                 if (mode != Mode.Drag || pending == null || Start == null || End == null) return null;
                 var s = Start.Value; var e = End.Value;
-                return Hypot(e.x - s.x, e.z - s.z) >= ClickYards ? (pending.Value, s, e) : null;
+                return Hypot(e.x - s.x, e.z - s.z) >= DragStartYards ? (pending.Value, s, e) : null;
             }
         }
 
@@ -167,7 +170,8 @@ namespace WarTable.Command
             if (m == Mode.Radial) return rp >= 0 && pt != null ? new PinchEvent { type = PinchKind.Order, target = pt.Value, x = rp } : null;
             if ((m != Mode.Draw && m != Mode.Drag) || st == null || en == null) return null;
             var s = st.Value; var e = en.Value;
-            bool click = Hypot(e.x - s.x, e.z - s.z) < ClickYards;
+            double dist = Hypot(e.x - s.x, e.z - s.z);
+            bool click = dist < DragStartYards || (m == Mode.Drag && ClickHoldMax > 0.0 && heldT < ClickHoldMax && dist < DragStartYards * 1.6);
             if (m == Mode.Drag)
                 return click ? new PinchEvent { type = PinchKind.Target, target = pt!.Value }
                              : new PinchEvent { type = PinchKind.DragTo, target = pt!.Value, x = e.x, z = e.z };

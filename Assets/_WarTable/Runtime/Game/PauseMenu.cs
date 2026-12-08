@@ -148,7 +148,11 @@ namespace WarTable.Game
             if (Open && press < 0f)
                 for (int i = 0; i < items.Length; i++) if (Poke.Near(items[i].root, items[i].hit, mr)) { hover = i; break; }
             bool btnNear = button && mr && mr.Active && (TipHover(mr.Left) || TipHover(mr.Right));   // 指尖靠近暂停键：只放大提亮，不算看着（免得另一只手捏部队时误开暂停）
-            if (hover >= 0 && hover != lastHover && sound) sound.Cue("hover");
+            if (hover >= 0 && hover != lastHover)
+            {
+                if (sound) sound.Cue("hover");
+                if (Open && mr && mr.ControllerMode) mr.Haptic(mr.LastPointerHand >= 0 ? mr.LastPointerHand : 1, 0.14f, 0.02f);
+            }
             lastHover = hover;
 
             bool tap = mr && mr.Active ? mr.PinchDown : pinch && !wasPinch;   // 11-06：头显上用每只手各自的按下沿
@@ -170,7 +174,9 @@ namespace WarTable.Game
             else if (tap && hover >= 0) { pressed = hover; press = 0f; if (sound) sound.Cue("press"); }
             if (btnTouch || touch >= 0) owned = true;
             btnTouchWas = btnTouch; lastTouch = touch;
-            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            bool menuKey = (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+                        || (xrOn && mr && mr.MenuButtonDown);
+            if (menuKey)
             {
                 if (OnEscapeOverride == null || !OnEscapeOverride()) Toggle();
             }

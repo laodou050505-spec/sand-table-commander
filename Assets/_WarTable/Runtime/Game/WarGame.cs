@@ -67,6 +67,12 @@ namespace WarTable.Game
         public ArmoryPanel armory;
         /// <summary>4A 桌顶高空破界大招视觉切片。</summary>
         public SkyUltimateSpectacle skyUltimate;
+        /// <summary>MR 天幕陨石天降奇观演出。</summary>
+        public SkyMeteorSpectacle skyMeteor;
+        /// <summary>MR 破界巨物奇观扩展系统（2 米泰坦巨刃贯岛 / 1.9 米黑曜巨神破墙砸锤）。</summary>
+        public MrMegalithSpectacles megalithSpectacles;
+        float nextMeteorFlagPoll;
+        int mrUltCycle;
         /// <summary>纯正欧美奇幻 MR 三大巨物奇观演出（黑曜熔岩巨神 / 战旗巨龙 / 35功星门流星）。</summary>
         public MrMythicSpectacle mythicSpectacle;
         /// <summary>向测试探针与子系统广播每帧已派发的战斗事件。</summary>
@@ -295,6 +301,22 @@ namespace WarTable.Game
                 skyUltimate.transform.SetParent(transform, false);
             }
             skyUltimate.hitFx = hitFx;
+            if (!skyMeteor) skyMeteor = GetComponentInChildren<SkyMeteorSpectacle>(true);
+            if (!skyMeteor)
+            {
+                skyMeteor = new GameObject("SkyMeteorSpectacle").AddComponent<SkyMeteorSpectacle>();
+                skyMeteor.transform.SetParent(transform, false);
+            }
+            skyMeteor.hitFx = hitFx;
+            skyMeteor.shakeHost = skyUltimate;
+            if (!megalithSpectacles) megalithSpectacles = GetComponentInChildren<MrMegalithSpectacles>(true);
+            if (!megalithSpectacles)
+            {
+                megalithSpectacles = new GameObject("MrMegalithSpectacles").AddComponent<MrMegalithSpectacles>();
+                megalithSpectacles.transform.SetParent(transform, false);
+            }
+            megalithSpectacles.hitFx = hitFx;
+            megalithSpectacles.shakeHost = skyUltimate;
             if (view && view.mobaView) view.mobaView.hitFx = hitFx;
             if (!mythicSpectacle)
             {
@@ -329,6 +351,8 @@ namespace WarTable.Game
             if (sound) sound.StopBattle();
             if (field) field.Clear();
             if (skyUltimate) skyUltimate.HideAndReset();
+            if (skyMeteor) skyMeteor.HideAndReset();
+            if (megalithSpectacles) megalithSpectacles.HideAndReset();
             if (mythicSpectacle) mythicSpectacle.HideAll();
             if (result) result.Hide();
             if (tutorial) tutorial.Stop();
@@ -383,7 +407,7 @@ namespace WarTable.Game
             if (b.Moba != null)
             {
                 b.Moba.Loadouts[0] = RtsProfileStore.Current.ActiveLoadout.Clone();
-                b.Moba.RuleMode = MobaRuleMode.StandardSinglePlayer;   // 单机人机：红方天剑用让分值（见 MobaState.Skyblade*Ai）
+                b.SetRuleMode(MobaRuleMode.StandardSinglePlayer);   // 单机人机：红方天剑用让分值（见 MobaState.Skyblade*Ai），玩家方吃 PlayerEdge 血甲加成（含开局部队）
             }
             Battle = b;
             Brain = new AI(b);
@@ -391,15 +415,20 @@ namespace WarTable.Game
             if (signs) signs.SyncLegend();
             if (field) { field.Clear(); Command.Ordered += field.OnOrder; }
             if (sound) { sound.StopBattle(); Command.Ordered += (c, _) => sound.Order(c); }
+            Command.Ordered += (_, _) => { if (mr && mr.Active && mr.ControllerMode) mr.Haptic(pinchHand >= 0 ? pinchHand : 1, 0.25f, 0.04f); };
             if (tutorial) { Command.Feedback += tutorial.OnAction; Command.Ordered += (c, _) => tutorial.OnAction(c); }
             Command.Feedback += k =>
             {
                 if (k == "deny" && field) field.OnDeny();
+                if (mr && mr.Active && mr.ControllerMode && (k == "select" || k == "deselect" || k == "fight"))
+                    mr.Haptic(pinchHand >= 0 ? pinchHand : 1, 0.20f, 0.03f);
                 if (!sound) return;
                 if (k != "fight") sound.Cue(k == "deselect" ? "select" : k);   // 开战的鼓在开战回调里，不管从哪条路径开战都会响
             };
             if (result) result.Hide();
             if (skyUltimate) skyUltimate.HideAndReset();
+            if (skyMeteor) skyMeteor.HideAndReset();
+            if (megalithSpectacles) megalithSpectacles.HideAndReset();
             if (mythicSpectacle) { mythicSpectacle.EnsureBuilt(board); mythicSpectacle.HideAll(); }
             view.Build(b, board);
             meStart = b.Agents.Count(a => a.Team == 0);
@@ -489,6 +518,40 @@ namespace WarTable.Game
             bool blocked = armoryOpen || (pause && (pause.Captures || pause.Open));
             if (blocked) { if (Command != null) Command.Pinch.Cancel(); }
             else if (mr && mr.Active) HeadsetInput(); else PreviewInput();
+            // 调试/演示三大破界巨物奇观：F9/F10/F11 或 persistentDataPath/trigger_{meteor,blade,colossus}.flag（XR 与桌面通用）
+            if ((Now == Phase.Deploy || Now == Phase.Fight) && board)
+            {
+                bool poll = Time.unscaledTime >= nextMeteorFlagPoll;
+                if (poll) nextMeteorFlagPoll = Time.unscaledTime + 0.20f;
+                bool ConsumeDebugTrigger(Key k, string flagName)
+                {
+                    if (Keyboard.current != null && Keyboard.current[k].wasPressedThisFrame) return true;
+                    if (!poll) return false;
+                    string fp = System.IO.Path.Combine(Application.persistentDataPath, flagName);
+                    if (!System.IO.File.Exists(fp)) return false;
+                    try { System.IO.File.Delete(fp); } catch { }
+                    return true;
+                }
+
+                if (ConsumeDebugTrigger(Key.F9, "trigger_meteor.flag") && skyMeteor)
+                {
+                    if (megalithSpectacles) megalithSpectacles.HideAndReset();
+                    Debug.Log("[WT-METEOR] Triggered via debug hotkey/flag");
+                    skyMeteor.Trigger(board, Vector3.zero, true, mr && mr.Active);
+                }
+                else if (ConsumeDebugTrigger(Key.F10, "trigger_blade.flag") && megalithSpectacles)
+                {
+                    if (skyMeteor) skyMeteor.HideAndReset();
+                    Debug.Log("[WT-MEGA-BLADE] Triggered via debug hotkey/flag");
+                    megalithSpectacles.TriggerTitanBlade(board, Vector3.zero, mr && mr.Active);
+                }
+                else if (ConsumeDebugTrigger(Key.F11, "trigger_colossus.flag") && megalithSpectacles)
+                {
+                    if (skyMeteor) skyMeteor.HideAndReset();
+                    Debug.Log("[WT-MEGA-COLOSSUS] Triggered via debug hotkey/flag");
+                    megalithSpectacles.TriggerColossusTitan(board, Vector3.zero, mr && mr.Active);
+                }
+            }
             // 11-10 用户：手势识别不好、常误触 → 去掉所有指挥手势，改成右侧令架上的三支令牌（OrderRack），扔到沙盘上 = 对全军下令。
             // 放在输入分支外：编辑器预览也显示令架，暂停键拿走这一捏时令牌也照常归位（拿令牌只在交战中、没在抓沙盘时）
             PokeTroops();
@@ -560,12 +623,29 @@ namespace WarTable.Game
                 {
                     skyUltimate.PulseBoardShake(board, 0.35f, 0.0028f);
                 }
-                else if (ev is CommanderUltimateEvent cu && skyUltimate && board)
+                else if (ev is CommanderUltimateEvent cu && (skyUltimate || skyMeteor || megalithSpectacles) && board)
                 {
                     float y = (float)(Battle.Terrain?.Height(cu.X, cu.Z) ?? 1.4);
                     var localP = new Vector3(-(float)cu.X, y, (float)cu.Z) * BoardMap.Yard;
                     bool isGoldUlt = cu.Team == 0 && Battle.Moba != null && Battle.Moba.Loadouts != null && Battle.Moba.Loadouts.Length > 0 && Battle.Moba.Loadouts[0].GoldenSkyblade;
-                    skyUltimate.Trigger(board, localP, cu.Team == 0, isGoldUlt);
+                    if (mr && mr.Active)
+                    {
+                        int pick = (mrUltCycle++) % 3;
+                        if (pick == 1 && megalithSpectacles)
+                            megalithSpectacles.TriggerTitanBlade(board, localP, true);
+                        else if (pick == 2 && megalithSpectacles)
+                            megalithSpectacles.TriggerColossusTitan(board, localP, true);
+                        else if (skyMeteor)
+                            skyMeteor.Trigger(board, localP, cu.Team == 0, true);
+                        else if (megalithSpectacles)
+                            megalithSpectacles.TriggerTitanBlade(board, localP, true);
+                        else if (skyUltimate)
+                            skyUltimate.Trigger(board, localP, cu.Team == 0, isGoldUlt);
+                    }
+                    else if (skyUltimate)
+                    {
+                        skyUltimate.Trigger(board, localP, cu.Team == 0, isGoldUlt);
+                    }
                 }
                 else if (ev is ReinforceSummonEvent rs && mythicSpectacle && board)
                 {
@@ -846,7 +926,10 @@ namespace WarTable.Game
         void HeadsetInput()
         {
             var gaze = mr.Gaze;
+            mr.Pointers(ptrRays);
+            Ray activeRay = ptrRays.Count > 0 ? ptrRays[0] : gaze;
             var l = mr.Left; var r = mr.Right;
+            int activeAimHand = mr.ControllerMode ? (mr.LastPointerHand >= 0 ? mr.LastPointerHand : (r.tracked ? 1 : 0)) : -1;
             ViewClear.Board = board;
             if (l.tracked || r.tracked || handsSeenT == 0f) handsSeenT = Time.time;
             HandsLostFor = Time.time - handsSeenT;
@@ -867,32 +950,32 @@ namespace WarTable.Game
             bool onLegend = false;
             if (signs && !Paused && (Now == Phase.Deploy || Now == Phase.Fight))
             {
-                mr.Pointers(ptrRays);
                 foreach (var pr in ptrRays)
                     if (signs.LegendInput(pr, mr.PinchDown)) { onLegend = true; break; }
             }
             // 11-07 真机日志：把手挪到眼前木框正中后，正是手自然搁着、捏合的地方——单手一捏就被当成“想抓沙盘”吞掉。
             // 现在只有两只手都靠在各自的把手上才算要拖沙盘（TrayRig 也只认双手），单手捏到把手附近照常交给战场
+            if (deck && (Now == Phase.Place || Now == Phase.Deploy || Now == Phase.Fight)) deck.EvaluateRemoteFocus();
             bool onHandles = tray && tray.Placed && tray.HandleHot(0) && tray.HandleHot(1);
-            bool onOrders = orders && orders.Captures || deck && deck.Captures;   // 手靠着 / 拿着令牌、悬在指挥台的按钮上：这一捏不交给战场
+            bool onOrders = (orders && orders.Captures) || (deck && (deck.Captures || deck.HasRemoteFocus || deck.Dragging || deck.PinchConsumedThisFrame));   // 手靠着 / 拿着令牌、悬在或注视控制台按钮上：这一捏不交给战场
             if (raw && (!rawPinchWas || switched)) { rimPinch = onLegend || onHandles || onOrders; rimWhy = onLegend ? "legend" : onHandles ? "handles" : onOrders ? "orders" : "-"; }
             if (!raw) rimPinch = false;
             rawPinchWas = raw;
             bool pinching = raw && !switched && !rimPinch && !grabbing && (!tray || tray.Placed);
-            // 防抖锁：既避免收手时二次误捏，又保证连续调遣不同部队时手感跟手不卡顿
+            // 缩短防抖粘滞延迟，保证手势操作跟手爽脆
             if (!pinching)
             {
-                if (pinchGate && Command != null) lockUntil = Time.time + (Command.Pinch.Drawing ? 0.35f : 0.18f);
+                if (pinchGate && Command != null) lockUntil = Time.time + (Command.Pinch.Drawing ? 0.10f : 0.06f);
                 pinchGate = false; pinchSince = -1f;
             }
             else if (!pinchGate)
             {
                 if (pinchSince < 0f) pinchSince = Time.time;
-                if (pinchSince >= lockUntil && Time.time - pinchSince >= 0.045f) pinchGate = true;
+                if (pinchSince >= lockUntil && Time.time - pinchSince >= 0.015f) pinchGate = true;
             }
             pinching = pinchGate;
 
-            // 确保 FingerCue 已建好（在战役地图 / 选卡阶段也提供指尖光圈与金色指向细线）
+            // 确保 FingerCue 已建好（覆盖封面 / 摆盘 / 战役地图 / 战局全流程）
             if (!fingerCue && gestureFlash)
             {
                 fingerCue = new GameObject("FingerCue").AddComponent<FingerCue>(); fingerCue.transform.SetParent(transform, false);
@@ -909,54 +992,94 @@ namespace WarTable.Game
                     else if (campaign.Map && campaign.Map.PointerHitWorld.HasValue)
                     { campAim = campaign.Map.PointerHitWorld; campHot = campaign.Map.HoverNode != null; }
                 }
-                int ch = r.tracked ? 1 : l.tracked ? 0 : -1;
-                if (fingerCue) fingerCue.Tick(!Paused && !grabbing, campHot ? ch : -1, this, campAim, ch);
+                int ch = mr.ControllerMode ? activeAimHand : (r.tracked ? 1 : l.tracked ? 0 : -1);
+                if (fingerCue) fingerCue.Tick(!Paused && !grabbing, campHot ? ch : -1, this, campAim, ch, campHot);
                 return;
             }
-            // 封面的交互（看着菜单项捏一下）在 MenuCover 里；摆沙盘在 TrayRig 里（摆沙盘时保留手指光圈，方便确认捏合状态）
+            // 封面、摆沙盘或未进局前同样保留常驻柔和光标与手柄指向线，清晰显示落点与捏合状态
             if (Now == Phase.Cover || Now == Phase.Place || Command == null)
             {
                 ReachHand = -1; Tether(false, default, default);
-                bool showPlaceCue = Now == Phase.Place && !Paused && !grabbing;
-                if (fingerCue) fingerCue.Tick(showPlaceCue, -1, this);
+                Vector3? aimPt = null;
+                int aimH = activeAimHand;
+                bool aimLocked = false;
+                if (Now == Phase.Cover && menu)
+                {
+                    aimPt = menu.CurrentAimWorld;
+                    aimH = menu.CurrentAimHand >= 0 ? menu.CurrentAimHand : activeAimHand;
+                    aimLocked = menu.CurrentAimLocked;
+                }
+                else if (Now == Phase.Place)
+                {
+                    if (deck && deck.ActiveRayHitWorld.HasValue) { aimPt = deck.ActiveRayHitWorld; aimH = mr.ControllerMode ? activeAimHand : deck.ActiveRayHand; aimLocked = true; }
+                    else if (tray && tray.ActiveHandleRayPoint.HasValue) { aimPt = tray.ActiveHandleRayPoint; aimH = tray.ActiveHandleRayHand; aimLocked = true; }
+                    else if (deck && deck.DeckPlaneAimWorld.HasValue) { aimPt = deck.DeckPlaneAimWorld; aimLocked = false; }
+                    else if (view.terrainCollider && view.terrainCollider.Raycast(activeRay, out var ph, 30f)) { aimPt = ph.point; aimLocked = false; }
+                }
+                bool showCue = !Paused && !grabbing;
+                if (fingerCue) fingerCue.Tick(showCue, aimLocked ? aimH : -1, this, aimPt, aimH, aimLocked);
                 return;
             }
             if (grabbing) Command.Pinch.Cancel();
-            Command.AllowClickSelect = false;
+            Command.AllowClickSelect = true;
+            Command.SingleClickSelect = true;
+            bool isRealXR = !(MRInput.Sim && !UnityEngine.XR.XRSettings.isDeviceActive);
+            Command.Pinch.DragStartYards = isRealXR ? 8.5 : PinchCommand.ClickYards;
+            Command.Pinch.ClickHoldMax = isRealXR ? 0.22 : 0.0;
 
-            // 先看手伸到了哪块令牌上（不靠眼睛）；正捏着时只看捏的那只手
+            // 先看裸手是否伸到了哪块令牌上（近手直抓最高优先级；手柄模式直接走激光指向）
             PinchTarget? reach = null; int rh = -1; float rdist = 9f;
-            if (!Paused && !grabbing && (Now == Phase.Deploy || Now == Phase.Fight))
+            if (!mr.ControllerMode && !Paused && !grabbing && (Now == Phase.Deploy || Now == Phase.Fight))
                 for (int i = 0; i < 2; i++)
                 {
                     if (pinchHand >= 0 && pinchHand != i) continue;
                     var t0 = ReachTarget(i == 0 ? l : r, out float d0);
                     if (t0.HasValue && d0 < rdist) { rdist = d0; reach = t0; rh = i; }
                 }
-            // 隔空指向兜底（桌面模式和沉浸模式均生效）：手没直接碰着令牌时，头→指尖连线指着哪支我军旗牌就能选它并隔空拖动
+            // 远距注视 / 手柄激光拾取（我军 / 敌军 / 帅旗）
             bool pointed = false; Vector3? pointAimPos = null;
-            if (!reach.HasValue && !Paused && !grabbing && (Now == Phase.Deploy || Now == Phase.Fight) && !(orders && orders.Captures) && !(deck && deck.Captures) && !onLegend)
-                for (int i = 1; i >= 0 && !reach.HasValue; i--)   // 右手优先
+            if (!reach.HasValue && !Paused && !grabbing && (Now == Phase.Deploy || Now == Phase.Fight) && !onOrders && !onLegend)
+            {
+                float aimTol = mr.ControllerMode ? 0.085f : (mr.EyeTracked ? GazeTolEye : GazeTolHead);
+                var aimT = AimTarget(activeRay, aimTol);
+                if (aimT.HasValue)
                 {
-                    if (pinchHand >= 0 && pinchHand != i) continue;
-                    var h = i == 0 ? l : r;
-                    if (!h.tracked) continue;
-                    var d = (h.pinch ? h.pinchPoint : h.indexTip) - mr.Head;
-                    if (d.sqrMagnitude < 0.02f || Vector3.Angle(d, mr.cam.transform.forward) > 55f) continue;
-                    var t0 = PointOwn(new Ray(mr.Head, d.normalized));
-                    if (t0.HasValue)
-                    {
-                        reach = t0; rh = i; rdist = 0.03f; pointed = true;
-                        if (signs && signs.OwnTile(FromGrpName(t0.Value.group), out var tp, out _)) pointAimPos = tp;
-                    }
+                    reach = aimT;
+                    rh = mr.ControllerMode ? activeAimHand : (pinchHand >= 0 ? pinchHand : (r.tracked ? 1 : l.tracked ? 0 : -1));
+                    rdist = 0.03f;
+                    pointed = true;
+                    if (aimT.Value.kind == TargetKind.Standard && standard)
+                        pointAimPos = standard.position;
+                    else if (signs && signs.TryGetTile(aimT.Value.kind == TargetKind.Own ? BattleCommand.Me : BattleCommand.Foe, FromGrpName(aimT.Value.group), out var tt, out _))
+                        pointAimPos = tt.position;
                 }
+            }
             ReachHand = rh;
-            // 手刚碰到一块令牌：轻响一声（= 可以捏了）
-            if (reach.HasValue && !raw && (!reachPrev.HasValue || reachPrev.Value.kind != reach.Value.kind || reachPrev.Value.group != reach.Value.group) && sound) sound.Cue("hover");
+            // 手刚碰到 / 瞄准到一块新令牌：轻响一声并带轻微手柄震动（= 可以点选/抓了）
+            if (reach.HasValue && !raw && (!reachPrev.HasValue || reachPrev.Value.kind != reach.Value.kind || reachPrev.Value.group != reach.Value.group))
+            {
+                if (sound) sound.Cue("hover");
+                if (mr.ControllerMode) mr.Haptic(activeAimHand, 0.12f, 0.02f);
+            }
             if (!raw && !SameTarget(reach, reachPrev)) reachSince = Time.time;
             reachPrev = raw ? reachPrev : reach;
             if (orders && orders.HoverHand >= 0) rh = orders.HoverHand;   // 靠着令牌时手指圈也变金
-            if (fingerCue) fingerCue.Tick((Now == Phase.Deploy || Now == Phase.Fight) && !Paused && !grabbing, rh, this, pointed && !pinching ? pointAimPos : null, pointed ? rh : -1);
+            Vector3? groundAim = null;
+            if (!(deck && deck.ActiveRayHitWorld.HasValue) && !pointAimPos.HasValue
+                && !onOrders && !onLegend && !Paused && !grabbing)
+            {
+                if (deck && deck.DeckPlaneAimWorld.HasValue)
+                    groundAim = deck.DeckPlaneAimWorld;
+                else if (view.terrainCollider && view.terrainCollider.Raycast(activeRay, out var gh, (tray && tray.Immersive) ? 180f : 30f))
+                    groundAim = gh.point;
+            }
+            bool cueLocked = (deck && deck.ActiveRayHitWorld.HasValue) || (pointed && !pinching && pointAimPos.HasValue) || (reach.HasValue && !pointed);
+            Vector3? cueAim = deck && deck.ActiveRayHitWorld.HasValue ? deck.ActiveRayHitWorld
+                            : (pointed && !pinching ? pointAimPos : (!pinching ? groundAim : null));
+            int cueHand = mr.ControllerMode ? activeAimHand
+                        : (deck && deck.ActiveRayHitWorld.HasValue ? deck.ActiveRayHand : (pointed || groundAim.HasValue ? rh : -1));
+            int cueReachHand = deck && deck.ActiveRayHitWorld.HasValue ? deck.ActiveRayHand : rh;
+            if (fingerCue) fingerCue.Tick((Now == Phase.Deploy || Now == Phase.Fight) && !Paused && !grabbing, cueReachHand, this, cueAim, cueHand, cueLocked);
 
             // 视线落在什么上：短暂移开（眨眼、眼跳）0.3 秒内仍算看着刚才那个，捏的时候不会扑空
             // 11-08 用户：别靠眼睛盯——眼睛大致看着那片，手捏住旗牌就能拖。像隔空捏东西：从眼睛连向捏合手指的这条线碰到哪块旗牌，就是哪支部队。
@@ -1014,11 +1137,15 @@ namespace WarTable.Game
             P2? point = null;
             if (pinching && !xrPinch)
             {
-                // 手碰到令牌即可直接拿（不再因停顿不足 0.25s 吞掉捏合）；若是隔空指着的，走头→手射线拖动
+                // 手碰到令牌即可直接拿（不再因停顿不足 0.25s 吞掉捏合）；远距起手记录注视/手柄落点为拖拽起点
                 directGrab = reach.HasValue && rh == pinchHand && !pointed && Time.time - reachSince >= ReachDwell;
                 if (reach.HasValue && !pointed && !directGrab && Time.time - reachSince < ReachDwell) directGrab = true;
-                var startRay = new Ray(mr.Head, (hand.pinchPoint - mr.Head).normalized);
-                dragStart = view.terrainCollider && view.terrainCollider.Raycast(startRay, out var hit, 60f) ? hit.point : null;
+                Ray startRay = mr.ControllerMode
+                    ? (mr.StableBestRay(pinchHand, out var sCtrl, 0.045f) ? sCtrl : activeRay)
+                    : mr.StableGaze(0.05f);
+                dragStart = view.terrainCollider && view.terrainCollider.Raycast(startRay, out var hit, (tray && tray.Immersive) ? 180f : 60f) ? hit.point : null;
+                if (!dragStart.HasValue && !mr.EyeTracked && mr.BestRay(pinchHand, out var bStart))
+                    dragStart = view.terrainCollider && view.terrainCollider.Raycast(bStart, out var hitB, (tray && tray.Immersive) ? 180f : 60f) ? hitB.point : null;
                 handStart = hand.pinchPoint;
                 if (directGrab) dragStart = DirectDrop(hand.pinchPoint) ?? dragStart;
                 // 若射线略过边缘没打中地形，用目标部队自身脚下作为拖动起点，保证不会因起点为空拖不动
@@ -1031,20 +1158,51 @@ namespace WarTable.Game
             }
             if (pinching && dragStart.HasValue)
             {
-                // 手的位置：平滑 60 ms 去手抖，并滞后 80 ms——松手那一下手指张开会让捏点跳，线的终点取松手前的位置
+                // 手的位置：平滑 60 ms 去手抖，并滞后 75 ms——松手那一下手指张开会让捏点和射线抖动，取松手前稳定位置
                 handHist.Enqueue((Time.time, hand.pinchPoint));
                 while (handHist.Count > 1 && Time.time - handHist.Peek().t > ReleaseLag) handHist.Dequeue();
                 var lagged = handHist.Peek().p;
                 handSmooth = xrPinch ? Vector3.Lerp(handSmooth, lagged, 1f - Mathf.Exp(-Time.deltaTime / 0.06f)) : lagged;
-                // 11-08：落点 = “眼睛 → 手指”这条线和地面的交点，旗牌始终压在手指下面（隔空拖）；线打不到沙盘时才按手的位移 × 增益推算
-                // 拖部队时旗牌浮在落点上方约 10 码：把这条线整体往下平移这么高再求交点，旗牌就正好压在手指下（划线不平移）
+                // 拖部队时旗牌浮在落点上方约 10 码：把射线整体往下平移这么高再求交点，旗牌正好压在手指下
                 float lift = Command.Pinch.Holding.HasValue ? board.lossyScale.y * BoardMap.Yard * 10f : 0f;
                 Vector3? w;
-                if (directGrab) w = DirectDrop(handSmooth);   // 伸手拿的：落在手的正下方（远处按延伸）；落到沙盘外就停在上一个落点
+                if (directGrab)
+                {
+                    w = DirectDrop(handSmooth);   // 伸手拿的：落在手的正下方（远处按延伸）；落到沙盘外就停在上一个落点
+                }
+                else if (mr.ControllerMode)
+                {
+                    var baseRay = mr.StableBestRay(pinchHand, out var sbRay, 0.045f) ? sbRay : activeRay;
+                    var hr = new Ray(baseRay.origin - Vector3.up * lift, baseRay.direction);
+                    w = view.terrainCollider && view.terrainCollider.Raycast(hr, out var hh, (tray && tray.Immersive) ? 180f : 60f)
+                        ? hh.point
+                        : dragStart.Value + (handSmooth - handStart) * dragGain;
+                }
                 else
                 {
-                    var hr = new Ray(mr.Head - Vector3.up * lift, (handSmooth - mr.Head).normalized);
-                    w = view.terrainCollider && view.terrainCollider.Raycast(hr, out var hh, 60f) ? hh.point : dragStart.Value + (handSmooth - handStart) * dragGain;
+                    // 裸手远距拖拽改由「手腕相对位移」驱动，眼睛自由观战，彻底消灭眼跳导致短捏变拖与部队乱飞
+                    Vector3 dHand = handSmooth - handStart;
+                    if (dHand.magnitude < 0.032f)
+                    {
+                        w = dragStart.Value;
+                    }
+                    else
+                    {
+                        Vector3 horizDelta = new Vector3(dHand.x, 0f, dHand.z);
+                        float hMag = horizDelta.magnitude;
+                        if (hMag > 1e-4f)
+                        {
+                            float effH = Mathf.Max(0f, hMag - 0.022f);
+                            horizDelta = horizDelta / hMag * effH;
+                        }
+                        float deltaGain = (tray && tray.Immersive) ? Mathf.Clamp(dragGain * 1.4f, 4f, 18f) : Mathf.Clamp(dragGain * 1.6f, 2.4f, 4.2f);
+                        Vector3 wantW = dragStart.Value + horizDelta * deltaGain;
+                        var lpClamp = board.InverseTransformPoint(wantW) / BoardMap.Yard;
+                        double cx = System.Math.Clamp(-lpClamp.x, -BoardMap.HalfX + 1.5, BoardMap.HalfX - 1.5);
+                        double cz = System.Math.Clamp(lpClamp.z, -BoardMap.HalfZ + 1.5, BoardMap.HalfZ - 1.5);
+                        double cy = Battle.Terrain!.Height(cx, cz);
+                        w = SimToWorld(cx, cy, cz);
+                    }
                 }
                 if (w.HasValue) { var lp = board.InverseTransformPoint(w.Value) / BoardMap.Yard; point = new P2(-lp.x, lp.z); }
             }
@@ -1289,21 +1447,37 @@ namespace WarTable.Game
                     if (sd2 <= (mtClick.Value.radius + 1.6) * (mtClick.Value.radius + 1.6)) preferStructClick = true;
                 }
             }
+            bool deploying = Command.Deploying;
             foreach (var f in Command.Flags())
             {
                 var kind = f.team == BattleCommand.Me ? TargetKind.Own : TargetKind.Foe;
                 if (preferStructClick && kind == TargetKind.Foe) continue;
-                float bias = sel && kind == TargetKind.Foe ? 0.55f : 1f;
+                bool alreadySelected = sel && kind == TargetKind.Own && Command.Selected.Contains(f.group);
+                float bias = deploying && kind == TargetKind.Foe ? 1.25f
+                           : sel && kind == TargetKind.Foe ? 0.78f : 1f;
                 float sc = 1f;
                 if (signs && signs.TileScore(f.team, f.group, ray, out float ts)) sc = Mathf.Min(sc, ts * 0.5f);
-                var to = SimToWorld(f.x, Battle.Terrain!.Height(f.x, f.z) + 5, f.z) - ray.origin;
-                sc = Mathf.Min(sc, Vector3.Angle(ray.direction, to) * Mathf.Deg2Rad / tol);
-                if (ground.HasValue)
+                if (deploying && kind == TargetKind.Foe)
                 {
-                    var (rx, rz, rr) = Command.Ring(f.group, f.team);
-                    var lp = board.InverseTransformPoint(ground.Value) / BoardMap.Yard;
-                    float d = (float)(System.Math.Sqrt((-lp.x - rx) * (-lp.x - rx) + (lp.z - rz) * (lp.z - rz)) / rr);
-                    if (d < 1f) sc = Mathf.Min(sc, d * 0.9f);
+                    // 布阵期仅正视敌军旗牌中心 (ts < 0.72f) 时才选中敌军，彻底消除遥指敌军抢走我军布阵与点选
+                    if (sc > 0.36f) continue;
+                }
+                else if (!alreadySelected)
+                {
+                    var to = SimToWorld(f.x, Battle.Terrain!.Height(f.x, f.z) + 5, f.z) - ray.origin;
+                    sc = Mathf.Min(sc, Vector3.Angle(ray.direction, to) * Mathf.Deg2Rad / tol);
+                    if (ground.HasValue)
+                    {
+                        var (rx, rz, rr) = Command.Ring(f.group, f.team);
+                        var lp = board.InverseTransformPoint(ground.Value) / BoardMap.Yard;
+                        float d = (float)(System.Math.Sqrt((-lp.x - rx) * (-lp.x - rx) + (lp.z - rz) * (lp.z - rz)) / rr);
+                        if (d < 1f) sc = Mathf.Min(sc, d * 0.9f);
+                    }
+                }
+                else if (sc > 0.325f)
+                {
+                    // 已选中的我军在 1:1 / 近距下跳过脚下大圈与粗角度匹配，只认直接正视旗牌中心 (ts < 0.65f)
+                    continue;
                 }
                 sc *= bias;
                 if (sc < score) { score = sc; best = new PinchTarget(kind, ToGrp(f.group)); }

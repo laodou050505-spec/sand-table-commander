@@ -38,7 +38,54 @@ namespace WarTable.EditorTools
             c.videoSeeThrough = true;
             EditorUtility.SetDirty(c);
             AssetDatabase.SaveAssets();
+            EnsureAlwaysIncludedShaders();
             return $"hand={c.handTracking} eye={c.eyeTracking} vst={c.videoSeeThrough} support={c.handTrackingSupportType}";
+        }
+
+        /// <summary>确保运行时通过 Shader.Find 动态加载的核心特效着色器加入 AlwaysIncludedShaders，防止 Android 打包裁剪。</summary>
+        static void EnsureAlwaysIncludedShaders()
+        {
+            var gsAssets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset");
+            if (gsAssets == null || gsAssets.Length == 0) return;
+            var so = new SerializedObject(gsAssets[0]);
+            var prop = so.FindProperty("m_AlwaysIncludedShaders");
+            if (prop == null || !prop.isArray) return;
+
+            bool dirty = false;
+            string[] shaderPaths =
+            {
+                "Assets/_WarTable/Shaders/WarTableMagicVfx.shader",
+                "Assets/_WarTable/Shaders/SkybladeVfx.shader",
+            };
+
+            foreach (var sp in shaderPaths)
+            {
+                var shader = AssetDatabase.LoadAssetAtPath<Shader>(sp);
+                if (!shader) continue;
+                bool exists = false;
+                for (int i = 0; i < prop.arraySize; i++)
+                {
+                    if (prop.GetArrayElementAtIndex(i).objectReferenceValue == shader)
+                    {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists)
+                {
+                    int idx = prop.arraySize;
+                    prop.InsertArrayElementAtIndex(idx);
+                    prop.GetArrayElementAtIndex(idx).objectReferenceValue = shader;
+                    dirty = true;
+                }
+            }
+
+            if (dirty)
+            {
+                so.ApplyModifiedPropertiesWithoutUndo();
+                AssetDatabase.SaveAssets();
+            }
+            Debug.Log("[WT] AlwaysIncludedShaders 已确保包含 MagicVfx / SkybladeVfx");
         }
 
         /// <summary>应用图标：Art/Icon/icon_1024.png 等四张（11-19 晚换成新封面那套：重甲骑士半身像 + 金线日轮 + 深藏青底，Tools/make_app_icon.py 合成）。默认 + 安卓各尺寸。</summary>

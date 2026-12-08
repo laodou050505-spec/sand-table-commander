@@ -2,6 +2,8 @@
 //  - 顶点色是混合权重：r 干草  g 土路  b 岩石  a 河床沙石（都为 0 时是青草）
 //  - 贴图用物体空间 xz 平铺（沙盘整体移动 / 缩放时纹理跟着走）；岩石用三向投影，陡坡不拉伸
 //  - 没有贴图时用颜色 + 程序噪声兜底
+//  - 12-08 战锤写实微缩地台（_GrimMini = 1）：恢复高频砂砾颗粒（不再压成丝绒草坪）、墨洗凹缝、
+//    泥路车辙低洼处湿泥反光、河床沿岸潮湿压暗；暗部换墨洗炭灰褐。全部 ALU，不加采样
 Shader "WarTable/TerrainSplat"
 {
     Properties
@@ -38,6 +40,7 @@ Shader "WarTable/TerrainSplat"
         TEXTURE2D(_GrassTex); SAMPLER(sampler_GrassTex);
         TEXTURE2D(_DryTex); TEXTURE2D(_DirtTex); TEXTURE2D(_RockTex); TEXTURE2D(_SandTex);
         half _StylizedCartoon; // 全局欧美卡通风格化手绘地形开关
+        #include "WarTableGrim.hlsl"
         CBUFFER_START(UnityPerMaterial)
             half4 _GrassColor, _GrassColor2, _DryColor, _DirtColor, _RockColor, _SandColor, _ShadowColor;
             float _Tile, _RockTile, _NoiseScale, _NoiseAmount, _ShadeSoft, _Ambient, _BlendSharp;
@@ -95,11 +98,20 @@ Shader "WarTable/TerrainSplat"
             {
                 float2 uv = i.positionOS.xz * _Tile;
                 half sc = saturate(_StylizedCartoon);
+                half gm = saturate(_GrimMini);
                 // 按风格切换单/双层程序噪声，砍掉 80%+ 无效 fbm ALU 计算
                 float n1 = vnoise(i.positionOS.xz * _NoiseScale);
                 float n2 = sc < 0.95 ? vnoise(i.positionOS.xz * _NoiseScale * 3.7 + 11.0) : n1;
                 // 欧美卡通模式：减弱高频碎噪，保留丝绒平涂草坪质感与清晰暖米大方石板砖路
                 half detailN = lerp(0.85 + 0.3 * n2, 0.96 + 0.08 * n1, sc);
+                // 写实：高频砂砾颗粒（像素级以下自动淡出，VR 里不闪）
+                half grit = 1.0h;
+                if (gm > 0.001h)
+                {
+                    float2 gp = uv * 9.3;
+                    half aa = saturate(1.6h - length(fwidth(gp)) * 1.4h);
+                    grit = lerp(1.0h, 0.86h + 0.28h * vnoise(gp), aa * gm);
+                }
 
                 // 先计算五层权重并做阈值裁剪，仅采样当前像素实际可见的地表纹理
                 half4 w = i.w;
@@ -110,6 +122,7 @@ Shader "WarTable/TerrainSplat"
                 half invSum = rcp(g + w.r + w.g + w.b + w.a + 1e-4);
 
                 half3 alb = 0;
+                half wet = 0;
                 if (g > 0.005h)
                 {
                     half3 grass = lerp(_GrassColor.rgb, _GrassColor2.rgb, saturate((n1 - 0.35) * 2.2) * _NoiseAmount) * detailN;
@@ -125,7 +138,13 @@ Shader "WarTable/TerrainSplat"
                 }
                 if (w.g > 0.005h)
                 {
-                    half3 dirt = _DirtColor.rgb * lerp(0.88 + 0.25 * n2, 0.97 + 0.06 * n1, sc) * SAMPLE_TEXTURE2D(_DirtTex, sampler_GrassTex, uv * lerp(0.9, 1.85, sc)).rgb;
+                    half3 roadTex = SAMPLE_TEXTURE2D(_DirtTex, sampler_GrassTex, uv * lerp(0.9, 1.85, sc)).rgb;
+                    half3 dirt = _DirtColor.rgb * lerp(0.88 + 0.25 * n2, 0.97 + 0.06 * n1, sc) * roadTex;
+                    // 写实：车辙与低洼处（贴图暗部）是积水湿泥——更暗、带一点水光
+                    half rl = dot(roadTex, half3(0.3h, 0.59h, 0.11h));
+                    half rut = (1.0h - smoothstep(0.16h, 0.42h, rl)) * gm;
+                    dirt *= 1.0h - rut * 0.35h;
+                    wet += rut * w.g;
                     alb += dirt * w.g;
                 }
                 if (w.b > 0.005h)
@@ -140,19 +159,39 @@ Shader "WarTable/TerrainSplat"
                 if (w.a > 0.005h)
                 {
                     half3 sand = _SandColor.rgb * detailN * SAMPLE_TEXTURE2D(_SandTex, sampler_GrassTex, uv * 1.25).rgb;
+                    // 写实：河床沿岸潮湿深色带
+                    sand *= 1.0h - 0.3h * gm;
+                    wet += 0.65h * gm * w.a;
                     alb += sand * w.a;
                 }
                 alb *= invSum;
+                wet *= invSum;
+                // 写实：墨洗——贴图暗部（砂砾缝、草根、车辙）沉下去；高频颗粒
+                if (gm > 0.001h)
+                {
+                    half al = dot(alb, half3(0.3h, 0.59h, 0.11h));
+                    alb = lerp(alb, al.xxx, 0.3h * gm);                    // 地台整体压饱和：灰橄榄枯苔、深褐泥，不要芥末黄 / 橙红土
+                    alb *= lerp(1.0h, lerp(0.66h, 1.0h, smoothstep(0.03h, 0.26h, al)), _GrimWashDepth * gm) * grit;
+                }
 
                 float3 nrm = normalize(i.normalWS);
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
-                half wrap = saturate(dot(nrm, main.direction) * 0.5 + 0.5);
-                half lit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap) * lerp(0.18, 1.0, main.shadowAttenuation);
-                half3 shCol = lerp(_ShadowColor.rgb, half3(0.32, 0.43, 0.68), sc * 0.85);
-                half3 warmHi = lerp(1.0.xxx, half3(1.10, 1.03, 0.88), sc);
+                half ndlRaw = dot(nrm, main.direction);
+                half wrap = saturate(ndlRaw * 0.5 + 0.5);
+                half cartoonLit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap);
+                half grimLit = saturate((ndlRaw + 0.18h) * 0.85h);
+                half lit = lerp(cartoonLit, grimLit, gm) * lerp(lerp(0.18h, 0.16h, gm), 1.0, main.shadowAttenuation);
+                half3 shCol = lerp(lerp(_ShadowColor.rgb, half3(0.32, 0.43, 0.68), sc * 0.85), _GrimWash.rgb, gm);
+                half3 warmHi = lerp(lerp(1.0.xxx, half3(1.10, 1.03, 0.88), sc), 1.0.xxx, gm);
                 half3 col = alb * lerp(shCol, warmHi, lit) * main.color;
                 // 岩脊与坡顶淡雅干扫高光，让立体地形与石板边缘更具手绘层次
                 col += alb * pow(saturate(nrm.y), 3.0) * (w.b * 0.24 + w.g * 0.06 + 0.04) * sc * lit;
+                // 写实：湿泥 / 潮湿河岸在侧斜主光下的一点水光
+                if (wet > 0.01h)
+                {
+                    float3 vdir = normalize(GetWorldSpaceViewDir(i.positionWS));
+                    col += main.color * GrimSpec(nrm, main.direction, vdir, 0.3h) * 0.03h * wet * saturate(ndlRaw) * main.shadowAttenuation;
+                }
                 col += alb * SampleSH(nrm) * lerp(_Ambient, _Ambient * 0.85, sc);
                 col = ApplyWarTableFogOfWar(col, i.positionWS, 1.0h);
                 col = MixFog(col, i.fog);

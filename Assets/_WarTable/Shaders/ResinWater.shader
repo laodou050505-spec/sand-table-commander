@@ -2,6 +2,8 @@
 //  - 半透明，顶点色 a = 水深（0 岸边 → 1 河心）：浅处透出河床，深处偏青蓝
 //  - 程序噪声做细小涟漪法线，慢慢顺流漂；太阳高光 + 菲涅尔天光
 //  - 岸边一圈浅色泡沫线（按深度）
+//  - 12-08 战锤写实（_GrimMini = 1）：浑浊深青黑微缩树脂水——天光反射收敛、去掉卡通硬边泡沫，
+//    沿岸一圈潮湿暗带（浅水处更不透明、更暗），只留一点灰白脏沫
 Shader "WarTable/ResinWater"
 {
     Properties
@@ -33,6 +35,7 @@ Shader "WarTable/ResinWater"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             half _StylizedCartoon;
+            half _GrimMini;
             CBUFFER_START(UnityPerMaterial)
                 half4 _DeepColor, _ShallowColor, _SkyColor, _FoamColor; float4 _Flow; float _RippleScale, _RippleStrength, _Gloss;
             CBUFFER_END
@@ -72,20 +75,24 @@ Shader "WarTable/ResinWater"
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 half depth = saturate(i.color.a);
                 half sc = saturate(_StylizedCartoon);
-                half4 body = lerp(_ShallowColor, _DeepColor, smoothstep(0.0, lerp(0.9, 0.72, sc), depth));
-                half fres = pow(1 - saturate(dot(n, v)), lerp(4.0, 3.0, sc));
-                half3 col = body.rgb * (lerp(0.55, 0.72, sc) + 0.42 * main.color * main.shadowAttenuation) + _SkyColor.rgb * fres * lerp(0.5, 0.72, sc);
+                half gm = saturate(_GrimMini);
+                half4 body = lerp(_ShallowColor, _DeepColor, smoothstep(0.0, lerp(lerp(0.9, 0.72, sc), 0.45, gm), depth));
+                half fres = pow(1 - saturate(dot(n, v)), lerp(lerp(4.0, 3.0, sc), 4.5, gm));
+                half3 col = body.rgb * (lerp(0.55, 0.72, sc) + 0.42 * main.color * main.shadowAttenuation) + _SkyColor.rgb * fres * lerp(lerp(0.5, 0.72, sc), 0.38, gm);
                 float3 hv = normalize(main.direction + v);
                 half glint = pow(saturate(dot(n, hv)), _Gloss);
-                half toonGlint = lerp(glint, smoothstep(0.18, 0.34, glint) * 0.85 + glint * 0.45, sc);
+                half toonGlint = lerp(glint, smoothstep(0.18, 0.34, glint) * 0.85 + glint * 0.45, sc * (1.0 - gm));
                 col += main.color * half3(1.0, 0.96, 0.84) * toonGlint * 0.65 * main.shadowAttenuation;
                 // 欧美卡通模式下加强岸边双层清脆泡沫与浅水波动线条
                 half noiseRipple = vnoise(p * _RippleScale * 0.7 + _Time.y * _Flow.xy * 1.4);
                 half foamBase = smoothstep(0.20, 0.02, depth) * (0.55 + 0.45 * noiseRipple);
                 half foamCartoon = saturate(step(0.12, smoothstep(0.24, 0.03, depth) * (0.45 + 0.55 * noiseRipple)) * 0.85 + foamBase * 0.4);
-                half foam = lerp(foamBase, foamCartoon, sc);
+                half foam = lerp(foamBase, foamCartoon, sc * (1.0 - gm)) * lerp(1.0, 0.45, gm);
                 col = lerp(col, _FoamColor.rgb, foam * lerp(0.6, 0.78, sc));
-                return half4(col, saturate(body.a + fres * 0.3 + foam * 0.42));
+                // 写实：沿岸潮湿暗带——浅水不再透亮，像树脂里掺了泥
+                half bank = smoothstep(0.32, 0.0, depth) * gm;
+                col *= 1.0 - bank * 0.35;
+                return half4(col, saturate(body.a + fres * 0.3 + foam * 0.42 + bank * 0.3));
             }
             ENDHLSL
         }

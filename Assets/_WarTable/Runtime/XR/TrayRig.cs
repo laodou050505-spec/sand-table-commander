@@ -39,13 +39,18 @@ namespace WarTable.XR
         public Vector3? PressCenter => null;
 
         /// <summary>把手离手的捏点多近算“捏住了”（米）。</summary>
-        public const float HandleReach = 0.07f;
+        public const float HandleReach = 0.115f;
         /// <summary>调整阶段把手的捏取范围放大，单手就能拖。</summary>
         public bool EasyMove;
-        public const float EasyReach = 0.1f;
+        public const float EasyReach = 0.155f;
         float Reach => EasyMove ? EasyReach : HandleReach;
         int oneHand = -1; Vector3 oneStart; TrayPose oneFrom; readonly bool[] pinchWas = new bool[2];
         bool hotL, hotR;
+        bool oneHandByRay; float oneRayDist; Vector3 oneRayStart;
+        TrayPose smoothPose; bool smoothInit;
+        /// <summary>调整阶段通过远距射线悬停在把手上时记录命中世界位置与手编号，供 FingerCue 高亮连线。</summary>
+        public Vector3? ActiveHandleRayPoint { get; private set; }
+        public int ActiveHandleRayHand { get; private set; } = -1;
 
         /// <summary>放大模式（真人比例，战场铺在地板上）。</summary>
         public bool Immersive { get; private set; }
@@ -179,7 +184,8 @@ namespace WarTable.XR
 
             if (Immersive)
             {
-                hotL = hotR = false; Grabbing = false;
+                hotL = hotR = false; Grabbing = false; smoothInit = false;
+                ActiveHandleRayPoint = null; ActiveHandleRayHand = -1;
                 var p = Pose;
                 if (slideT >= 0f)
                 {
@@ -200,55 +206,91 @@ namespace WarTable.XR
                 return;
             }
 
+            ActiveHandleRayPoint = null; ActiveHandleRayHand = -1;
             bool both = l.tracked && r.tracked && l.pinch && r.pinch;
             // 桌面：左手捏左把手、右手捏右把手才开始拖 / 转 / 缩放 / 升降；只捏住一个、或在别处捏都不动沙盘
-            hotL = l.tracked && Vector3.Distance(l.pinchPoint, Handle(0)) < Reach;
-            hotR = r.tracked && Vector3.Distance(r.pinchPoint, Handle(1)) < Reach;
+            bool nearL = l.tracked && Vector3.Distance(l.pinchPoint, Handle(0)) < Reach;
+            bool nearR = r.tracked && Vector3.Distance(r.pinchPoint, Handle(1)) < Reach;
+            hotL = nearL;
+            hotR = nearR;
             if (EasyMove)
             {
-                // 调整阶段：哪只手靠在任一把手上（不分左右）
-                hotL = l.tracked && (Vector3.Distance(l.pinchPoint, Handle(0)) < Reach || Vector3.Distance(l.pinchPoint, Handle(1)) < Reach);
-                hotR = r.tracked && (Vector3.Distance(r.pinchPoint, Handle(0)) < Reach || Vector3.Distance(r.pinchPoint, Handle(1)) < Reach);
+                // 调整阶段：仅认近手靠近任一把手（不再用远距手部射线隔空钩把手，防止手放胸前误抓沙盘）
+                nearL = l.tracked && (Vector3.Distance(l.pinchPoint, Handle(0)) < Reach || Vector3.Distance(l.pinchPoint, Handle(1)) < Reach);
+                nearR = r.tracked && (Vector3.Distance(r.pinchPoint, Handle(0)) < Reach || Vector3.Distance(r.pinchPoint, Handle(1)) < Reach);
+                hotL = nearL;
+                hotR = nearR;
             }
             bool twoNow = Grabbing && oneHand < 0;
-            if (both && !twoNow && hotL && hotR && !Blocked)
+            if (both && !twoNow && nearL && nearR && !Blocked)
             {
-                Grabbing = true; oneHand = -1;
+                Grabbing = true; oneHand = -1; oneHandByRay = false;
+                smoothPose = Pose; smoothInit = true;
                 grab.Begin(l.pinchPoint, r.pinchPoint, Pose);
             }
             else if (twoNow && !both) Grabbing = false;
             else if (EasyMove && !Grabbing)
             {
-                // 单手：刚捏下去（这一帧之前没捏）、捏点在把手上
+                // 单手：刚捏下去且捏点落在近手把手上
                 for (int i = 0; i < 2 && oneHand < 0; i++)
                 {
                     var h = i == 0 ? l : r; bool hot = i == 0 ? hotL : hotR;
-                    if (h.tracked && h.pinch && !pinchWas[i] && hot) { oneHand = i; oneStart = h.pinchPoint; oneFrom = Pose; Grabbing = true; }
+                    if (h.tracked && h.pinch && !pinchWas[i] && hot)
+                    {
+                        oneHand = i; oneFrom = Pose; Grabbing = true;
+                        smoothPose = Pose; smoothInit = true;
+                        oneHandByRay = false;
+                        oneStart = h.pinchPoint;
+                    }
                 }
             }
             if (Grabbing && oneHand >= 0)
             {
                 var h = oneHand == 0 ? l : r;
-                if (!h.tracked || !h.pinch) { Grabbing = false; oneHand = -1; }
+                if (!h.tracked || !h.pinch) { Grabbing = false; oneHand = -1; oneHandByRay = false; }
                 else
                 {
+                    Vector3 delta = h.pinchPoint - oneStart;
                     // 高度也跟着手走（端着托盘挪）；最高到眼睛下方 15 cm，最低到眼睛下方 1.5 m（差不多是地板）
-                    var pos = oneFrom.pos + (h.pinchPoint - oneStart);
+                    var pos = oneFrom.pos + delta;
                     pos.y = Mathf.Clamp(pos.y, input.Head.y - 1.5f, input.Head.y - 0.15f);
                     var toB = pos - input.Head; toB.y = 0;
                     float yaw = toB.sqrMagnitude > 1e-4f ? Mathf.Atan2(-toB.x, -toB.z) * Mathf.Rad2Deg : oneFrom.yaw;   // 始终正对玩家
-                    Pose = new TrayPose { pos = pos, yaw = yaw, scale = oneFrom.scale };
-                    Apply();
+                    ApplySmoothed(new TrayPose { pos = pos, yaw = yaw, scale = oneFrom.scale });
                 }
             }
             else if (Grabbing)
             {
                 var p = grab.Update(l.pinchPoint, r.pinchPoint);
                 p.pos.y = Mathf.Clamp(p.pos.y, input.Head.y - 1.5f, input.Head.y - 0.15f);
-                Pose = p; Apply();
+                ApplySmoothed(p);
             }
-            if (!Grabbing) oneHand = -1;
+            if (!Grabbing) { oneHand = -1; oneHandByRay = false; smoothInit = false; }
             pinchWas[0] = l.tracked && l.pinch; pinchWas[1] = r.tracked && r.pinch;
+        }
+
+        void ApplySmoothed(TrayPose target)
+        {
+            if (MRInput.Sim && !UnityEngine.XR.XRSettings.isDeviceActive)
+            {
+                Pose = target;
+                Apply();
+                return;
+            }
+            if (!smoothInit)
+            {
+                smoothPose = target;
+                smoothInit = true;
+            }
+            else
+            {
+                float k = 1f - Mathf.Exp(-Mathf.Max(Time.deltaTime, 1e-4f) * 18f);
+                smoothPose.pos = Vector3.Lerp(smoothPose.pos, target.pos, k);
+                smoothPose.yaw = Mathf.LerpAngle(smoothPose.yaw, target.yaw, k);
+                smoothPose.scale = Mathf.Lerp(smoothPose.scale, target.scale, k);
+            }
+            Pose = smoothPose;
+            Apply();
         }
 
         void Apply()

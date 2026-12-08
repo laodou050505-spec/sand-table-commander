@@ -2,6 +2,11 @@
 // 对标《Clash Royale》《Warcraft》《Demeo》手涂桌游树脂手办质感：
 //  - 兼容 WarTable/MiniLit 全部基础材质属性，支持无缝切换；
 //  - 新增：自上而下明暗立体渐变（头肩亮、脚底压实）+ 风格化双色 Ramp 阴影 + 干扫棱角高光 + 清晰 Rim 轮廓光 + 受击闪白。
+//  - 12-08 战锤写实微缩涂装（_GrimMini = 1）：冷钢锐利冷白高光 / 青铜暗金高光 / 皮布哑光（GGX 粗糙度分级）、
+//    金属漫反射压暗、墨洗暗部与凹槽沉积、屏幕空间曲率棱边冷白磨损、下半身沉稳压暗（WarTableGrim.hlsl，零额外采样）。
+//  - 12-08 材质分区遮罩（_MatMask = 1）：贴图 Alpha 存逐纹素材质类别（0 钢 / .25 黄铜 / .5 皮肤 / .75 皮木 / 1 布），
+//    由多视角材质 ID 图投射烘焙而来（Tools/stylized_pipeline/grim_material_mask.py），取代色度猜测（骨白布不再被当成钢）；
+//    此时输出 Alpha 只取 _BaseColor.a × _Alpha，贴图 Alpha 不参与透明 / 裁切。同一次采样，零额外开销。
 Shader "WarTable/StylizedMini"
 {
     Properties
@@ -33,6 +38,8 @@ Shader "WarTable/StylizedMini"
         _OutlineHint ("暗边描线压实", Range(0, 0.5)) = 0.14
         _Flash ("受击闪白", Range(0, 1)) = 0
         _Alpha ("透明度", Range(0, 1)) = 1
+        _Desat ("写实重涂：压饱和（只在写实画风下生效）", Range(0, 1)) = 0
+        [ToggleUI] _MatMask ("贴图 Alpha = 材质分区遮罩", Float) = 0
         [Enum(UnityEngine.Rendering.CullMode)] _Cull ("剔除", Float) = 2
     }
 
@@ -47,6 +54,7 @@ Shader "WarTable/StylizedMini"
         TEXTURE2D(_EmissionMap); SAMPLER(sampler_EmissionMap);
         half4 _ToyGrade;
         half _ToyContrast;
+        #include "WarTableGrim.hlsl"
 
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
@@ -54,7 +62,7 @@ Shader "WarTable/StylizedMini"
             half _UseVertexColor, _RampThreshold, _RampSmooth, _Gloss, _GlossSize;
             half _DryBrushStrength, _GradLow, _GradHigh, _ModelHeight, _RimPower, _RimStrength, _Ambient;
             half _MetalBoost, _MicroRelief, _OutlineHint;
-            half _Cutoff, _Flash, _Alpha, _Cull;
+            half _Cutoff, _Flash, _Alpha, _Cull, _Desat, _MatMask;
         CBUFFER_END
         ENDHLSL
 
@@ -120,8 +128,13 @@ Shader "WarTable/StylizedMini"
             half4 frag(Varyings i, half facing : VFACE) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
+                half gm = saturate(_GrimMini);
                 half4 rawTex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv);
                 half4 tex = rawTex * _BaseColor * i.color;
+                half useMask = step(0.5h, _MatMask);
+                tex.a = lerp(tex.a, _BaseColor.a * i.color.a, useMask);       // 遮罩模式：贴图 Alpha 不是透明度
+                half preL = dot(tex.rgb, half3(0.299h, 0.587h, 0.114h));
+                tex.rgb = lerp(tex.rgb, preL.xxx, _Desat * gm);
                 half tc = _ToyContrast > 0 ? _ToyContrast : 1.05;
                 tex.rgb = saturate((tex.rgb - 0.45) * tc + 0.45);
                 #if defined(_ALPHATEST_ON)
@@ -142,7 +155,7 @@ Shader "WarTable/StylizedMini"
                 float det = dot(dPdx, r1);
                 float3 surfGrad = sign(det) * (dLdx * r1 + dLdy * r2);
                 float gradScale = 1.0 / (max(abs(det), 1e-6) * 0.25 + 1.0);
-                float3 n = normalize(nGeo - clamp(surfGrad * gradScale, -0.45, 0.45) * _MicroRelief);
+                float3 n = normalize(nGeo - clamp(surfGrad * gradScale, -0.45, 0.45) * _MicroRelief * lerp(1.0h, 0.8h, gm));
 
                 // 智能区分支柱金属（银钢、金饰、青铜）与手涂布料/皮肤
                 half maxC = max(tex.r, max(tex.g, tex.b));
@@ -151,48 +164,84 @@ Shader "WarTable/StylizedMini"
                 half silverMask = (1.0 - smoothstep(0.06h, 0.20h, chroma)) * smoothstep(0.24h, 0.52h, texLuma);
                 half goldMask = smoothstep(0.18h, 0.45h, chroma) * smoothstep(0.42h, 0.68h, tex.r) * smoothstep(0.28h, 0.55h, tex.g) * (1.0 - smoothstep(0.26h, 0.42h, tex.b));
                 half metalMask = saturate(max(silverMask, goldMask) * _MetalBoost);
+                // 材质分区遮罩：Alpha 0 钢 / .25 黄铜 / .5 皮肤 / .75 皮木 / 1 布（双线性与 mip 过渡处平滑退化）
+                half mA = rawTex.a;
+                half steelW = 1.0h - smoothstep(0.08h, 0.18h, mA);
+                half brassW = saturate(1.0h - abs(mA - 0.25h) * 8.0h);
+                // 暖色度的「钢」= 锈铁（兽人粗铆甲）：更粗糙、金属感更弱；也顺带软化旧皮甲被分成钢的情况
+                half rust = smoothstep(0.07h, 0.18h, chroma) * step(tex.b + 0.02h, tex.r) * steelW;
+                half maskMetal = saturate(steelW * (1.0h - 0.6h * rust) + brassW);
+                half nonMetalRough = mA < 0.75h ? lerp(0.55h, 0.64h, saturate((mA - 0.5h) * 4.0h)) : lerp(0.64h, 0.88h, saturate((mA - 0.75h) * 4.0h));
+                goldMask = lerp(goldMask, brassW / max(maskMetal, 0.001h), useMask);
+                metalMask = lerp(metalMask, maskMetal * saturate(0.25h + 0.6h * _MetalBoost), useMask);   // 轻甲 0.45→0.52、重甲 0.8→0.73：大片板甲不至于镀铬
 
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
 
-                // 1. 风格化手涂 Ramp 阴影（暖阳亮面 + 柔和冷紫蓝暗面，金属区域暗面对比略深以凸显质感）
-                half ndl = dot(n, main.direction) * 0.5 + 0.5;
+                // 1. 受光：卡通 = 双色 Ramp（暖阳亮面 + 冷紫蓝暗面）；写实 = 近似兰伯特 + 墨洗炭灰暗面
+                half ndlRaw = dot(n, main.direction);
+                half ndl = ndlRaw * 0.5 + 0.5;
                 half ramp = smoothstep(_RampThreshold - _RampSmooth * 0.5, _RampThreshold + _RampSmooth * 0.5, ndl);
-                ramp *= lerp(0.32, 1.0, main.shadowAttenuation);
+                half grimLit = saturate((ndlRaw + 0.1h) * 0.91h);
+                ramp = lerp(ramp, grimLit, gm);
+                ramp *= lerp(lerp(0.32h, 0.12h, gm), 1.0, main.shadowAttenuation);
                 half3 metalShadow = _ShadowColor.rgb * half3(0.76, 0.80, 0.92);
                 half3 shTint = lerp(_ShadowColor.rgb, metalShadow, metalMask * 0.7);
-                half3 lightTone = lerp(shTint, _WarmLightTint.rgb, ramp);
-                half3 col = tex.rgb * lightTone * main.color;
+                shTint = lerp(shTint, _GrimWash.rgb * lerp(1.0h, 0.8h, metalMask), gm);
+                half3 lightTone = lerp(shTint, lerp(_WarmLightTint.rgb, half3(1, 1, 1), gm), ramp);
+                half wash = lerp(1.0h, GrimWashAO(texLuma), gm);
+                half3 alb = tex.rgb * (1.0h - metalMask * lerp(0.5h, 0.3h, useMask) * gm);   // 写实：金属漫反射压暗，亮的交给高光（遮罩模式金属判得准、更足，少压一点）
+                half3 col = alb * lightTone * main.color * wash;
 
-                // 2. 自上而下手办明暗渐变（头肩更亮、脚底沉稳）
+                // 2. 自上而下明暗渐变（卡通：头肩更亮；写实：脚底与下半身沉下去，像涂装时底部积了墨洗）
                 half gradK = saturate(i.localY / max(0.05, _ModelHeight));
-                col *= lerp(_GradLow, _GradHigh, gradK);
+                col *= lerp(lerp(_GradLow, _GradHigh, gradK), lerp(0.66h, 1.04h, smoothstep(0.0h, 0.75h, gradK)), gm);
 
-                // 3. 金属与清漆双层高光 + 晴空伪环境反射 + 朝上棱角干扫
+                // 3. 高光：卡通 = 清漆 + 金属 Blinn；写实 = GGX 粗糙度分级（冷钢 0.3 / 青铜 0.42 / 皮布 0.85）
                 float3 h = normalize(main.direction + v);
                 half ndh = saturate(dot(n, h));
                 half baseSpec = _Gloss > 0.001h ? pow(ndh, _GlossSize) * _Gloss : 0;
                 half metalSpec = pow(ndh, max(16.0h, _GlossSize * 1.45h)) * (0.28h + 0.42h * metalMask) * metalMask;
                 half3 specTint = lerp(main.color, lerp(main.color, tex.rgb * 1.35h, 0.55h), metalMask);
                 half specVal = (baseSpec + metalSpec) * (0.45h + 0.55h * ramp);
+                half3 specCol = specTint * specVal * (1.0h - gm);
+                if (gm > 0.001h)
+                {
+                    half rough = lerp(lerp(0.85h, nonMetalRough, useMask), lerp(lerp(0.30h, 0.42h, goldMask), lerp(0.36h, 0.46h, goldMask) + rust * 0.32h, useMask), metalMask);
+                    half3 steelF0 = lerp(tex.rgb, half3(0.86h, 0.88h, 0.92h), 0.55h);          // 冷钢：偏冷白
+                    half3 bronzeF0 = tex.rgb * half3(1.05h, 0.88h, 0.62h);                       // 青铜金饰：暗金
+                    half3 f0 = lerp(half3(0.04h, 0.04h, 0.04h), lerp(steelF0, bronzeF0, goldMask), metalMask);
+                    specCol += main.color * f0 * GrimSpec(n, main.direction, v, rough) * saturate(ndlRaw) * main.shadowAttenuation * 0.42h * gm;
+                }
 
-                // 晴空天光向上伪环境反射（金属甲片朝向天空自动泛起亮银/暖金天光光泽）
+                // 伪环境反射（卡通：晴空亮银 / 暖金；写实：阴天冷灰 / 暗铜，只在金属上）
                 float3 rVec = reflect(-v, n);
                 half skyRef = smoothstep(-0.15h, 0.85h, rVec.y) * metalMask;
-                half3 skyEnvCol = lerp(half3(0.72, 0.84, 0.98), half3(1.0, 0.88, 0.62), goldMask);
-                col += specTint * specVal + skyEnvCol * skyRef * tex.rgb * 0.42h;
+                half3 skyEnvCol = lerp(lerp(half3(0.72, 0.84, 0.98), half3(1.0, 0.88, 0.62), goldMask),
+                                       lerp(half3(0.50h, 0.53h, 0.57h), half3(0.62h, 0.50h, 0.32h), goldMask), gm);
+                col += specCol + skyEnvCol * skyRef * tex.rgb * lerp(0.42h, 0.36h, gm);
 
-                half upBrush = pow(saturate(n.y), 2.5) * _DryBrushStrength * (0.5 + 0.5 * ramp);
+                half upBrush = pow(saturate(n.y), 2.5) * _DryBrushStrength * (0.5 + 0.5 * ramp) * lerp(1.0h, 0.45h, gm);
                 col += _DryBrushColor.rgb * upBrush * tex.rgb;
+
+                // 写实：屏幕空间曲率 → 甲片 / 刃口 / 盾缘凸棱冷白干扫磨损，凹槽墨洗沉积
+                if (gm > 0.001h)
+                {
+                    half curv = GrimCurvature(nGeo, dPdx, dPdy);
+                    half edge = saturate(curv) * _GrimEdgeWear * lerp(0.4h, 1.15h, metalMask) * gm;
+                    half3 edgeCol = lerp(tex.rgb * 0.65h + 0.18h, half3(0.84h, 0.86h, 0.90h), metalMask);
+                    col = col * (1.0h - saturate(-curv) * 0.5h * gm) + edgeCol * edge * (0.3h + 0.7h * ramp) * main.color;
+                }
 
                 // 4. 环境球补光
                 half4 g = _ToyGrade.w > 0 ? _ToyGrade : half4(1, 1, 1, 1);
-                col += tex.rgb * SampleSH(n) * _Ambient * g.y;
+                col += tex.rgb * SampleSH(n) * _Ambient * g.y * wash;
 
-                // 5. 极微掠射角暗边描线压实 + 清晰轮廓边缘光（兼顾雕像感与立体分离度）
+                // 5. 极微掠射角暗边描线压实 + 轮廓边缘光（写实模式收成冷灰细轮廓）
                 half fres = 1.0 - saturate(dot(nGeo, v));
                 col *= 1.0 - smoothstep(0.68h, 0.96h, fres) * _OutlineHint * (1.0 - metalMask * 0.5h);
                 half rimMask = pow(fres, _RimPower) * (0.45 + 0.55 * saturate(n.y * 0.5 + 0.5));
-                col += _RimColor.rgb * rimMask * (_RimStrength + 0.14h * metalMask) * g.x;
+                half3 rimCol = lerp(_RimColor.rgb, half3(0.62h, 0.66h, 0.72h), gm);
+                col += rimCol * rimMask * (_RimStrength * lerp(1.0h, 0.6h, gm) + 0.14h * metalMask) * g.x;
 
                 // 全局饱和度/亮度微调
                 half luma = dot(col, half3(0.3, 0.59, 0.11));

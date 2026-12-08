@@ -29,15 +29,18 @@ namespace WarTable.Game
         static Material sharedMat;
         static Material sharedTopMat;
 
-        static readonly Color ColNavy = new(0.065f, 0.09f, 0.155f, 0.90f);
-        static readonly Color ColNavyAlert = new(0.28f, 0.08f, 0.07f, 0.94f);
-        static readonly Color ColGold = new(0.89f, 0.74f, 0.44f, 0.95f);
-        static readonly Color ColIvory = new(0.96f, 0.93f, 0.86f, 1f);
-        static readonly Color ColSub = new(0.92f, 0.82f, 0.60f, 1f);
-        static readonly Color ColBlue = new(0.26f, 0.56f, 0.95f, 1f);
-        static readonly Color ColRed = new(0.84f, 0.24f, 0.19f, 1f);
-        static readonly Color ColTrack = new(0.14f, 0.17f, 0.24f, 0.88f);
-        static readonly Color ColBadgeBg = new(0.14f, 0.21f, 0.35f, 0.96f);
+        // 12-08 战锤写实（BoardLook.Grim）：去手游感——深海军蓝底 + 亮金框 → 暗石磨砂底 + 做旧青铜框 + 羊皮纸字；蓝红阵营色压一档饱和
+        static bool G => BoardLook.Grim;
+        static Color ColNavy => G ? new Color(0.07f, 0.064f, 0.058f, 0.92f) : new Color(0.065f, 0.09f, 0.155f, 0.90f);
+        static Color ColNavyAlert => G ? new Color(0.24f, 0.07f, 0.05f, 0.94f) : new Color(0.28f, 0.08f, 0.07f, 0.94f);
+        static Color ColGold => G ? new Color(0.62f, 0.50f, 0.30f, 0.95f) : new Color(0.89f, 0.74f, 0.44f, 0.95f);
+        static Color ColIvory => G ? new Color(0.91f, 0.86f, 0.73f, 1f) : new Color(0.96f, 0.93f, 0.86f, 1f);
+        static Color ColSub => G ? new Color(0.84f, 0.74f, 0.54f, 1f) : new Color(0.92f, 0.82f, 0.60f, 1f);
+        static Color ColBlue => G ? new Color(0.30f, 0.48f, 0.76f, 1f) : new Color(0.26f, 0.56f, 0.95f, 1f);
+        static Color ColRed => G ? new Color(0.70f, 0.20f, 0.15f, 1f) : new Color(0.84f, 0.24f, 0.19f, 1f);
+        static Color ColTrack => G ? new Color(0.12f, 0.11f, 0.10f, 0.88f) : new Color(0.14f, 0.17f, 0.24f, 0.88f);
+        static Color ColBadgeBg => G ? new Color(0.17f, 0.15f, 0.12f, 0.96f) : new Color(0.14f, 0.21f, 0.35f, 0.96f);
+        static Color PanelDark(Color navy) => G ? new Color(0.065f, 0.06f, 0.055f, navy.a) : navy;
 
         /// <summary>加载项目内置开源中文字体（思源宋体 Bold），若缺失则退回系统动态中文字体。</summary>
         public static Font LoadUIFont()
@@ -166,7 +169,7 @@ namespace WarTable.Game
             mrr.SetParent(topBg.rectTransform, false);
             mrr.anchoredPosition = new Vector2(0, 4);
             mrr.sizeDelta = new Vector2(944, 44);
-            mobaPanelBg = MakePanel(mrr, "MobaRowBg", Vector2.zero, new Vector2(936, 42), new Color(0.045f, 0.065f, 0.12f, 0.82f), mat);
+            mobaPanelBg = MakePanel(mrr, "MobaRowBg", Vector2.zero, new Vector2(936, 42), PanelDark(new Color(0.045f, 0.065f, 0.12f, 0.82f)), mat);
 
             meritTrack = MakePanel(mrr, "MeritTrack", new Vector2(-332, 0), new Vector2(256, 30), ColTrack, mat);
             var mfGo = new GameObject("MeritFill");
@@ -218,7 +221,7 @@ namespace WarTable.Game
             // 2. 战役节点悬浮铭牌（460 x 116，缩放到约 0.25m x 0.064m）
             (nodeCanvas, nodeRect) = MakeCanvas("HUD_CampNode", 460f, 116f, 0.00054f, 60);
             MakePanel(nodeRect, "NBorder", Vector2.zero, new Vector2(460, 116), ColGold, matTop);
-            var nbg = MakePanel(nodeRect, "NBg", Vector2.zero, new Vector2(452, 108), new Color(0.06f, 0.085f, 0.15f, 0.95f), matTop);
+            var nbg = MakePanel(nodeRect, "NBg", Vector2.zero, new Vector2(452, 108), PanelDark(new Color(0.06f, 0.085f, 0.15f, 0.95f)), matTop);
             nodeTitle = MakeText(nbg.rectTransform, "NTitle", new Vector2(0, 22), new Vector2(428, 46), font, 30, ColGold, TextAnchor.MiddleCenter, matTop);
             nodeDesc = MakeText(nbg.rectTransform, "NDesc", new Vector2(0, -24), new Vector2(428, 42), font, 22, ColIvory, TextAnchor.MiddleCenter, matTop);
             nodeDesc.resizeTextForBestFit = true;
@@ -295,7 +298,7 @@ namespace WarTable.Game
             var font = LoadUIFont();
             var mat = CreateUIMaterial(false);
             var (c, rt) = MakeCanvas("UnitStrip_" + key, 178f, 36f, 0.00032f, 35);
-            MakePanel(rt, "Bg", Vector2.zero, new Vector2(178, 36), new Color(0.06f, 0.08f, 0.14f, 0.88f), mat);
+            MakePanel(rt, "Bg", Vector2.zero, new Vector2(178, 36), PanelDark(new Color(0.06f, 0.08f, 0.14f, 0.88f)), mat);
             var track = MakePanel(rt, "Track", new Vector2(36, 0), new Vector2(88, 12), ColTrack, mat);
             var fillGo = new GameObject("Fill");
             var frt = fillGo.AddComponent<RectTransform>();

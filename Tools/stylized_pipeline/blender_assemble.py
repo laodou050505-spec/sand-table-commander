@@ -20,6 +20,8 @@ from mathutils import Euler, Matrix, Vector
 PROJ = pathlib.Path(__file__).resolve().parents[2]
 SLICE_MODELS = PROJ / "ArtSource" / "StylizedCartoon" / "models"
 AUTUMN_MODELS = PROJ / "ArtSource" / "StylizedCartoon" / "autumn_scene" / "models"
+GRIM_MODELS = PROJ / "ArtSource" / "Grim" / "models"   # 12-08 战锤写实微缩重生成（generate_grim_assets.py）
+GRIM_CHARS = PROJ / "ArtSource" / "Grim" / "chars" / "models"   # 12-08 战锤写实 18 兵种（generate_grim_roster.py）
 BACKUP_DIR = PROJ / "ArtSource" / "StylizedCartoon" / "backup_orig"
 TROOPS_DIR = PROJ / "Assets" / "_WarTable" / "Art" / "Models" / "Demo" / "troops"
 PROPS_DIR = PROJ / "Assets" / "_WarTable" / "Art" / "Models" / "Demo" / "props"
@@ -760,7 +762,42 @@ def process_building(name: str, src_root: pathlib.Path = None):
 
 
 def main():
+    global SLICE_MODELS   # grimchar / grimprop 模式把模型源目录切到 ArtSource/Grim
     args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    if "grimchar" in args:
+        # 写实兵种：process_character 按模块全局 SLICE_MODELS 找 rig.glb，换成 Grim 目录；
+        # 动作仍从 backup_orig/troops/<兵种>.fbx（最早的写实原版骨架动作）重定向，Demo/troops/<兵种>.fbx 原地覆盖、GUID 不变
+        SLICE_MODELS = GRIM_CHARS
+        targets = [a for a in args if a != "grimchar"] or sorted(d.name for d in GRIM_CHARS.iterdir() if d.is_dir())
+        for b in targets:
+            if not (GRIM_CHARS / b / "rig.glb").exists():
+                print(f"[{b}] Grim 兵种缺 rig.glb，跳过")
+                continue
+            process_character(b)
+            (GRIM_CHARS / b / "assembled.txt").write_text("ok\n", encoding="utf-8")
+        return
+    if "grimprop" in args:
+        # 写实兵器：沿用 process_prop（刃朝 +Y、握把归零、按 PROP_TARGETS 长度），模型源换成 Grim 目录，Demo/props/<名>.fbx 原地覆盖
+        SLICE_MODELS = GRIM_MODELS
+        for b in [a for a in args if a != "grimprop"] or [n for n in PROP_TARGETS if (GRIM_MODELS / n).exists()]:
+            if not ((GRIM_MODELS / b / "smart_uv.glb").exists() or (GRIM_MODELS / b / "model.glb").exists()):
+                print(f"[{b}] Grim 兵器未就绪，跳过")
+                continue
+            process_prop(b)
+            (GRIM_MODELS / b / "assembled.txt").write_text("ok\n", encoding="utf-8")
+        return
+    if "grim" in args:
+        sub = [a for a in args if a != "grim"]
+        targets = sub or sorted(d.name for d in GRIM_MODELS.iterdir() if d.is_dir() and d.name not in PROP_TARGETS)
+        for b in targets:
+            folder = GRIM_MODELS / b
+            if not (folder / "model.glb").exists() and not (folder / "smart_uv.glb").exists():
+                print(f"[{b}] Grim 模型未就绪，跳过")
+                continue
+            # 同名 P2 目录原地替换（Unity 预制体 GUID 不变）；原卡通版已在 git / backup_orig 里
+            process_building(b, src_root=GRIM_MODELS)
+            (folder / "assembled.txt").write_text("ok\n", encoding="utf-8")
+        return
     if "autumn" in args:
         sub = [a for a in args if a != "autumn"]
         targets = [a for a in sub if a in AUTUMN_BUILDINGS] or list(AUTUMN_BUILDINGS)

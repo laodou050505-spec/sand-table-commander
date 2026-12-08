@@ -258,12 +258,38 @@ namespace WarTable.Sim
                 a.Hp = a.MaxHp;
                 a.ArmorMul = tune.Armor;
             }
+            if (mobaSt != null) ApplyPlayerEdge(a, mobaSt);
             a.Y = Terrain?.Height(x, z) ?? 0;
             a.Morale = StartMorale[a.Team];
             Agents.Add(a);
             byId[a.Id] = a;
             Initial[a.Team]++;
             return a;
+        }
+
+        /// <summary>单机人机的玩家方加成（只给 0 队、只加一次；血量按当前比例放大，坐骑一起）。</summary>
+        static void ApplyPlayerEdge(Agent a, MobaState m)
+        {
+            if (a.PlayerEdge || a.Team != 0 || m.RuleMode != MobaRuleMode.StandardSinglePlayer) return;
+            a.PlayerEdge = true;
+            double frac = a.MaxHp > 0 ? a.Hp / a.MaxHp : 1.0;
+            a.MaxHp *= MobaState.PlayerEdgeHp;
+            a.Hp = a.MaxHp * frac;
+            a.ArmorMul *= MobaState.PlayerEdgeArmor;
+            if (a.Mount != null)
+            {
+                double mf = a.Mount.MaxHp > 0 ? a.Mount.Hp / a.Mount.MaxHp : 1.0;
+                a.Mount.MaxHp *= MobaState.PlayerEdgeHp;
+                a.Mount.Hp = a.Mount.MaxHp * mf;
+            }
+        }
+
+        /// <summary>切换轻 RTS 规则模式：开局部队在 SetupBattle 里已经生成，切到单机人机时要给场上的玩家方补上加成。</summary>
+        public void SetRuleMode(MobaRuleMode mode)
+        {
+            if (Moba == null) return;
+            Moba.RuleMode = mode;
+            foreach (var a in Agents) ApplyPlayerEdge(a, Moba);
         }
 
         /// <summary>根据 Id 查找战斗员。</summary>

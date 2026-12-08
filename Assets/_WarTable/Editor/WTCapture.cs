@@ -227,6 +227,144 @@ namespace WarTable.EditorTools
             }
         }
 
+        /// <summary>
+        /// 12-08 材质分区遮罩验收：WT_SHOT_MASK=kd_footman,cl_warrior（逗号分隔），每个兵种一张 11_mask_&lt;id&gt;.png，
+        /// 从左到右 = 正面·色度猜测 | 正面·Alpha 遮罩 | 背面·色度猜测 | 背面·Alpha 遮罩（猜测版用临时克隆材质把 _MatMask 关掉）。
+        /// 批处理：-executeMethod WarTable.EditorTools.WTCapture.CaptureMaskCompare（WT_SHOT_DIR 指定输出目录）。
+        /// </summary>
+        public static void CaptureMaskCompare()
+        {
+            string outDir = System.Environment.GetEnvironmentVariable("WT_SHOT_DIR");
+            if (string.IsNullOrEmpty(outDir)) outDir = Path.GetFullPath("Logs/StyleAudit");
+            Directory.CreateDirectory(outDir);
+            var ids = (System.Environment.GetEnvironmentVariable("WT_SHOT_MASK") ?? "kd_footman,cl_warrior").Split(',');
+            GrimDioramaOverhaul.RefreshMatMasks();   // 先把刚烘焙好遮罩的兵种材质切到 _MatMask=1
+
+            EditorSceneManager.OpenScene("Assets/_WarTable/Scenes/Board.unity", OpenSceneMode.Single);
+            var cover = GameObject.Find(CoverBuilder.Root);
+            if (cover) cover.SetActive(false);
+            var boardGo = GameObject.Find(BoardBuilder.Root);
+            if (!boardGo) { Debug.LogError("[WTCapture] 找不到棋盘根节点"); return; }
+            boardGo.SetActive(true);
+            var board = boardGo.transform;
+            var blook = boardGo.GetComponent<BoardLook>();
+            if (blook) blook.Apply();
+            Settings.EraOverride = -1;
+            Settings.Era = 0;
+            var eraLook = boardGo.GetComponentInChildren<EraLook>(true);
+            var applyEra = typeof(EraLook).GetMethod("Apply", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (eraLook && applyEra != null) applyEra.Invoke(eraLook, new object[] { 0 });
+            var armPrev = board.Find(ArmyPreview.Root);
+            if (armPrev) armPrev.gameObject.SetActive(false);
+
+            foreach (var rawId in ids)
+            {
+                string id = rawId.Trim();
+                var pf = AssetDatabase.LoadAssetAtPath<GameObject>($"{DemoFigures.PrefabDir}/{id}.prefab");
+                if (!pf) { Debug.LogWarning($"[WTCapture] 缺少预制体 {id}"); continue; }
+                var root = new GameObject("__MaskCompare");
+                root.transform.SetParent(board, false);
+                var temps = new System.Collections.Generic.List<Material>();
+                try
+                {
+                    var slots = new[] { (x: -2.4f, yaw: 198f, guess: true), (x: -0.8f, yaw: 198f, guess: false), (x: 0.8f, yaw: 18f, guess: true), (x: 2.4f, yaw: 18f, guess: false) };   // 预制体 +Z 背对本机位：yaw≈180 才是正面
+                    foreach (var s in slots)
+                    {
+                        var (pos, up) = ArmyPreview.Ground(s.x, 25.3f);
+                        var go = (GameObject)PrefabUtility.InstantiatePrefab(pf, root.transform);
+                        go.transform.localPosition = pos;
+                        go.transform.localRotation = Quaternion.FromToRotation(Vector3.up, up) * Quaternion.Euler(0, s.yaw, 0);
+                        go.transform.localScale = Vector3.one * 1.4f;
+                        var fig = go.transform.Find("Figure");
+                        if (fig) fig.rotation = Quaternion.FromToRotation(fig.up, board.up) * fig.rotation;
+                        var rig = go.GetComponent<FigureRig>();
+                        if (rig && rig.rider)
+                        {
+                            var clip = DemoFigures.Clip("troops", id, "Ready1H") ?? rig.rider.Get("Idle") ?? DemoFigures.Clip("troops", id, "Idle");
+                            if (clip) clip.SampleAnimation(rig.rider.gameObject, 0.2f * Mathf.Max(0.1f, clip.length));
+                        }
+                        if (!s.guess) continue;
+                        foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+                        {
+                            var mats = r.sharedMaterials;
+                            for (int i = 0; i < mats.Length; i++)
+                            {
+                                if (!mats[i] || !mats[i].HasProperty("_MatMask")) continue;
+                                var c = new Material(mats[i]);
+                                c.SetFloat("_MatMask", 0f);
+                                temps.Add(c);
+                                mats[i] = c;
+                            }
+                            r.sharedMaterials = mats;
+                        }
+                    }
+                    ArmyPreview.ReleaseGround();
+
+                    Bounds b = default;
+                    bool has = false;
+                    foreach (var r in root.GetComponentsInChildren<Renderer>())
+                    {
+                        if (!has) { b = r.bounds; has = true; } else b.Encapsulate(r.bounds);
+                    }
+                    if (!has) continue;
+                    var dir = board.TransformDirection(new Vector3(0f, 0.22f, 1f)).normalized;
+                    float halfW = Mathf.Max(b.extents.x, b.extents.z) * 1.12f;
+                    float dist = halfW / Mathf.Tan(0.5f * 2f * Mathf.Atan(Mathf.Tan(0.5f * 30f * Mathf.Deg2Rad) * 1.6f));
+                    Shot(Path.Combine(outDir, $"11_mask_{id}.png"), b.center + dir * dist, b.center, 30f, 1600, 1000, new Color(0.30f, 0.31f, 0.33f));
+                }
+                finally
+                {
+                    Object.DestroyImmediate(root);
+                    foreach (var m in temps) Object.DestroyImmediate(m);
+                }
+            }
+            Debug.Log("[WTCapture] 材质遮罩对照截图完成 → " + outDir);
+        }
+
+        /// <summary>
+        /// 12-08 MR 1:1 放大模式（TrayRig.LifeScale ≈ 91 倍）真人视角验收：站在蓝方内城门石道 (0, 40.5) 眼高 1.65 m 望向红方。
+        /// 输出 12_immersive.png（平视）与 12_immersive_ground.png（看脚前 4 m）。12-08 试过随缩放加密地面平铺：PICO 级角分辨率下石子缩到亚像素、
+        /// 还出横向重复条纹，反而更糊，已撤回——放大模式下原平铺的大颗粒反而更清楚。
+        /// 批处理：-executeMethod WarTable.EditorTools.WTCapture.CaptureImmersive（WT_SHOT_DIR 指定输出目录）。
+        /// </summary>
+        public static void CaptureImmersive()
+        {
+            string outDir = System.Environment.GetEnvironmentVariable("WT_SHOT_DIR");
+            if (string.IsNullOrEmpty(outDir)) outDir = Path.GetFullPath("Logs/StyleAudit");
+            Directory.CreateDirectory(outDir);
+            EditorSceneManager.OpenScene("Assets/_WarTable/Scenes/Board.unity", OpenSceneMode.Single);
+            var cover = GameObject.Find(CoverBuilder.Root);
+            if (cover) cover.SetActive(false);
+            var boardGo = GameObject.Find(BoardBuilder.Root);
+            if (!boardGo) { Debug.LogError("[WTCapture] 找不到棋盘根节点"); return; }
+            boardGo.SetActive(true);
+            var board = boardGo.transform;
+            var blook = boardGo.GetComponent<BoardLook>();
+            if (blook) blook.Apply();
+            Settings.EraOverride = -1;
+            Settings.Era = 0;
+            var eraLook = boardGo.GetComponentInChildren<EraLook>(true);
+            var applyEra = typeof(EraLook).GetMethod("Apply", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (eraLook && applyEra != null) applyEra.Invoke(eraLook, new object[] { 0 });
+            var armPrev = board.Find(ArmyPreview.Root);
+            if (armPrev) Object.DestroyImmediate(armPrev.gameObject);
+            ArmyPreview.Build();
+
+            float s = WarTable.XR.TrayRig.LifeScale;
+            board.position = Vector3.zero;
+            board.rotation = Quaternion.identity;
+            board.localScale = Vector3.one * (BoardMap.BoardScale * s);
+            float Y = BoardMap.Yard;
+            Vector3 Local(float x, float z) => new Vector3(x, BoardMap.Height(x, z), z) * Y;
+            var feet = board.TransformPoint(Local(0f, 40.5f));
+            var eye = feet + Vector3.up * 1.65f;
+            var look = board.TransformPoint(Local(0f, 10f)) + Vector3.up * 1.2f;
+            var lookDown = feet + board.TransformDirection(Vector3.back) * 4f;
+            Shot(Path.Combine(outDir, "12_immersive.png"), eye, look, 70f, 1600, 1000, new Color(0.48f, 0.52f, 0.56f));
+            Shot(Path.Combine(outDir, "12_immersive_ground.png"), eye, lookDown, 70f, 1600, 1000, new Color(0.48f, 0.52f, 0.56f));
+            Debug.Log($"[WTCapture] 1:1 放大模式截图完成 scale={s:0.0} → " + outDir);
+        }
+
         static void CaptureLiveCombatAction(Transform board, string outDir)
         {
             var root = new GameObject("__LiveCombatShowcase");
@@ -235,12 +373,20 @@ namespace WarTable.EditorTools
             {
                 // 在战场中央暖米石板广场展示两组无底座英雄动态：
                 // 左侧双雄全速奔跑冲锋（Tripo_run），右侧双雄持剑斧高位凌空猛劈硬撼（Tripo_slash：左蛮右骑外展武器与面容，盾牌收于外后侧）
+                // WT_SHOT_PAIR=蓝,红（如 kd_footman,cl_warrior）：换成指定兵种对（12-08 写实兵种试点验收用）
+                string blueId = "kd_guard", redId = "cl_guardian";
+                var pair = System.Environment.GetEnvironmentVariable("WT_SHOT_PAIR");
+                if (!string.IsNullOrEmpty(pair) && pair.Contains(","))
+                {
+                    var ps2 = pair.Split(',');
+                    blueId = ps2[0].Trim(); redId = ps2[1].Trim();
+                }
                 var actors = new[]
                 {
-                    (id: "kd_guard",    x:  5.8f, z: 26.2f, yaw: -75f, clip: "Tripo_run",   t: 0.24f, scale: 1.38f),
-                    (id: "cl_guardian", x:  0.8f, z: 26.2f, yaw:  95f, clip: "Tripo_run",   t: 0.42f, scale: 1.38f),
-                    (id: "cl_guardian", x: -3.4f, z: 24.4f, yaw: -58f, clip: "Tripo_slash", t: 0.24f, scale: 1.42f),
-                    (id: "kd_guard",    x: -7.2f, z: 24.4f, yaw:  58f, clip: "Tripo_slash", t: 0.24f, scale: 1.42f),
+                    (id: blueId, x:  5.8f, z: 26.2f, yaw: -75f, clip: "Tripo_run",   t: 0.24f, scale: 1.38f),
+                    (id: redId,  x:  0.8f, z: 26.2f, yaw:  95f, clip: "Tripo_run",   t: 0.42f, scale: 1.38f),
+                    (id: redId,  x: -3.4f, z: 24.4f, yaw: -58f, clip: "Tripo_slash", t: 0.24f, scale: 1.42f),
+                    (id: blueId, x: -7.2f, z: 24.4f, yaw:  58f, clip: "Tripo_slash", t: 0.24f, scale: 1.42f),
                 };
 
                 Vector3 clashPos = Vector3.zero;
@@ -261,7 +407,10 @@ namespace WarTable.EditorTools
                     var rig = go.GetComponent<FigureRig>();
                     if (rig && rig.rider)
                     {
-                        var clip = rig.rider.Get(ac.clip) ?? DemoFigures.Clip("troops", ac.id, ac.clip) ?? DemoFigures.Clip("troops", ac.id, "Ready1H");
+                        // 没有 Tripo 预设动作的兵种（写实重生成只带原版 50 段）退回原版同类动作
+                        string alt = ac.clip == "Tripo_run" ? "Run" : "Chop1H";
+                        var clip = rig.rider.Get(ac.clip) ?? DemoFigures.Clip("troops", ac.id, ac.clip)
+                                   ?? rig.rider.Get(alt) ?? DemoFigures.Clip("troops", ac.id, alt) ?? DemoFigures.Clip("troops", ac.id, "Ready1H");
                         if (clip) clip.SampleAnimation(rig.rider.gameObject, ac.t * Mathf.Max(0.1f, clip.length));
                         var ik = rig.rider.GetComponent<FigureHandIK>();
                         if (ik)

@@ -96,12 +96,22 @@ namespace WarTable.Game
         public string HoverTipText { get => KeyHint.Strip(hoverTip); private set => hoverTip = value; }
         /// <summary>方案 A 拖放瞄准对外实时状态。</summary>
         public bool DraggingAction => dragKind != null;
+        public bool Dragging => dragKind != null;
         public string DragKind => dragKind;
         public bool DragHasDrop => dragDropSim.HasValue;
         public P2 DragDropSim => dragDropSim ?? default;
         public int DragDropLane => dragDropSim.HasValue ? (dragDropSim.Value.x >= 0 ? -1 : 1) : (game ? game.PreferredSummonLane : -1);
         /// <summary>悬停或切换右台援军路时向外暴露目标分路（-1 西 / +1 东 / 0 无），供沙盘亮出空降圈。</summary>
         public int HoverPreviewLane { get; private set; }
+        /// <summary>当玩家视线或射线远距悬停在指挥台任意 3D 按钮上时暴露世界位置与手编号，供 FingerCue 高亮提示焦点。</summary>
+        public Vector3? ActiveRayHitWorld { get; private set; }
+        public int ActiveRayHand { get; private set; } = -1;
+        /// <summary>当前帧远距视线/指针是否全局唯一锁定了指挥台某个按钮。</summary>
+        public bool HasRemoteFocus => remoteWinner != RemoteSlot.None;
+        /// <summary>当视线/手柄射线扫过指挥台面板但未锁中按钮时，给出面板交点供常驻柔光光标显示。</summary>
+        public Vector3? DeckPlaneAimWorld => lastDeckPlaneWorld;
+        /// <summary>当前帧控制台是否已消费本帧 PinchDown，防止战局重复触发。</summary>
+        public bool PinchConsumedThisFrame { get; private set; }
         float lanePreviewUntil;
 
         /// <summary>同帧即时检测桌面鼠标是否悬停在任一可见 3D 指挥台按钮上，消除 Update 先于 LateUpdate 的 1 帧竞态。</summary>
@@ -210,15 +220,42 @@ namespace WarTable.Game
         const int MouseDragHand = 2;
         string dragKind;
         int dragHand = -1;
-        Vector3 dragStartPos;
+        bool dragByRay;
+        readonly Queue<(float t, P2 sim, Vector3 world)> dragDropHist = new();
+        Vector3 dragStartPos, dragHandOrigin;
+        float dragStartTime;
         Vector2 dragStartMousePos;
         bool dragMoved;
         P2? dragDropSim;
         Vector3 dragDropWorld;
+
+        enum RemoteSlot
+        {
+            None, Main, Mode, Stance, Tech, Ult,
+            Squad0, Squad1, Squad2, Squad3,
+            Summon0, Summon1, Summon2, Summon3,
+            Era0, Era1, Era2, Era3, Era4,
+            Order0, Order1, Order2
+        }
+        RemoteSlot remoteWinner, prevRemoteWinner;
+        int remoteEvalFrame = -1;
+        float modeGazeDwell, remoteHoldUntil;
+        Vector3? lastDeckPlaneWorld;
+        readonly List<Ray> remoteRays = new(4);
         static readonly string[] SummonKinds = { "siege", "spear", "raid", "archer" };
         static readonly int[] RightEmblemIds = { 0, 1, 2, 4 };
         static readonly Color[] OrderCol = { new(0.82f, 0.15f, 0.09f), new(0.14f, 0.42f, 0.86f), new(0.9f, 0.58f, 0.1f) };
         static readonly Color[] MobaCol = { new(0.76f, 0.42f, 0.16f), new(0.20f, 0.48f, 0.78f), new(0.74f, 0.24f, 0.20f), new(0.18f, 0.58f, 0.36f) };
+
+        // 12-08 战锤写实（BoardLook.Grim）：控制台去掉红绿蓝橙糖果圆帽 → 黑曜石 / 炮铜印座，功能色只留在低饱和金属色环与微光徽记上
+        static readonly Color GrimObsidian = new(0.085f, 0.085f, 0.095f), GrimGunmetal = new(0.28f, 0.29f, 0.31f), GrimBronze = new(0.50f, 0.38f, 0.20f);
+        static readonly Color GrimBadgeIron = new(0.05f, 0.046f, 0.042f), GrimAgedGold = new(0.60f, 0.48f, 0.27f), GrimParchment = new(0.91f, 0.86f, 0.73f);
+        /// <summary>功能色 → 低饱和金属色（帝国深蓝 / 青铜金 / 血铁红 / 铜绿），压一半饱和度、略压暗。</summary>
+        static Color GrimTone(Color c)
+        {
+            float l = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f;
+            var d = Color.Lerp(new Color(l, l, l), c, 0.5f) * 0.82f; d.a = c.a; return d;
+        }
         static readonly int ColorId = Shader.PropertyToID("_BaseColor"), EmisId = Shader.PropertyToID("_EmissionColor"), MapId = Shader.PropertyToID("_BaseMap"),
                             MainTexId = Shader.PropertyToID("_MainTex"), LegacyColorId = Shader.PropertyToID("_Color"),
                             BumpId = Shader.PropertyToID("_BumpMap"), MaskId = Shader.PropertyToID("_MetallicGlossMap");
@@ -326,18 +363,41 @@ namespace WarTable.Game
                 if (m.HasProperty("_Ambient")) m.SetFloat("_Ambient", 0.65f);
                 return m;
             }
-            matStone = MakeM("M_DeckStone", new Color(0.19f, 0.21f, 0.27f), new Color(0.09f, 0.11f, 0.16f), new Color(0.55f, 0.65f, 0.80f), 0.24f);
-            matWood = MakeM("M_DeckOak", new Color(0.34f, 0.21f, 0.12f), new Color(0.16f, 0.09f, 0.05f), new Color(0.75f, 0.56f, 0.36f), 0.30f);
-            matGold = MakeM("M_DeckGilt", new Color(0.68f, 0.53f, 0.24f), new Color(0.25f, 0.17f, 0.06f), new Color(0.94f, 0.82f, 0.50f), 0.56f);
-            matSteel = MakeM("M_DeckSteel", new Color(0.46f, 0.52f, 0.62f), new Color(0.18f, 0.22f, 0.30f), new Color(0.76f, 0.86f, 0.98f), 0.52f);
-            matCrystal = MakeM("M_DeckCrystal", new Color(0.28f, 0.54f, 0.84f), new Color(0.10f, 0.20f, 0.40f), new Color(0.80f, 0.96f, 1.0f), 0.68f);
+            if (BoardLook.Grim)
+            {
+                // 12-08 战锤写实：风化黑曜石座 + 做旧发黑铸铁 + 哑光暗青铜饰边 + 炮铜钢件（不要亮金、不要糖果宝石）
+                matStone = MakeM("M_DeckStone", GrimObsidian, new Color(0.03f, 0.03f, 0.035f), new Color(0.40f, 0.42f, 0.46f), 0.30f);
+                matWood = MakeM("M_DeckOak", new Color(0.12f, 0.11f, 0.10f), new Color(0.04f, 0.035f, 0.03f), new Color(0.40f, 0.38f, 0.36f), 0.36f);
+                matGold = MakeM("M_DeckGilt", GrimBronze, new Color(0.10f, 0.07f, 0.04f), new Color(0.62f, 0.52f, 0.36f), 0.46f);
+                matSteel = MakeM("M_DeckSteel", GrimGunmetal, new Color(0.06f, 0.06f, 0.07f), new Color(0.60f, 0.63f, 0.68f), 0.50f);
+                matCrystal = MakeM("M_DeckCrystal", new Color(0.16f, 0.19f, 0.24f), new Color(0.04f, 0.05f, 0.07f), new Color(0.50f, 0.56f, 0.64f), 0.55f);
+                foreach (var gm in new[] { matStone, matWood, matGold, matSteel, matCrystal })
+                {
+                    if (gm.HasProperty("_RimStrength")) gm.SetFloat("_RimStrength", 0.18f);
+                    if (gm.HasProperty("_Ambient")) gm.SetFloat("_Ambient", 0.5f);
+                }
+                if (matStone.HasProperty("_MetalBoost")) matStone.SetFloat("_MetalBoost", 0.3f);
+                if (matWood.HasProperty("_MetalBoost")) matWood.SetFloat("_MetalBoost", 0.9f);
+                if (matGold.HasProperty("_MetalBoost")) matGold.SetFloat("_MetalBoost", 1.5f);
+                if (matSteel.HasProperty("_MetalBoost")) matSteel.SetFloat("_MetalBoost", 1.2f);
+            }
+            else
+            {
+                matStone = MakeM("M_DeckStone", new Color(0.19f, 0.21f, 0.27f), new Color(0.09f, 0.11f, 0.16f), new Color(0.55f, 0.65f, 0.80f), 0.24f);
+                matWood = MakeM("M_DeckOak", new Color(0.34f, 0.21f, 0.12f), new Color(0.16f, 0.09f, 0.05f), new Color(0.75f, 0.56f, 0.36f), 0.30f);
+                matGold = MakeM("M_DeckGilt", new Color(0.68f, 0.53f, 0.24f), new Color(0.25f, 0.17f, 0.06f), new Color(0.94f, 0.82f, 0.50f), 0.56f);
+                matSteel = MakeM("M_DeckSteel", new Color(0.46f, 0.52f, 0.62f), new Color(0.18f, 0.22f, 0.30f), new Color(0.76f, 0.86f, 0.98f), 0.52f);
+                matCrystal = MakeM("M_DeckCrystal", new Color(0.28f, 0.54f, 0.84f), new Color(0.10f, 0.20f, 0.40f), new Color(0.80f, 0.96f, 1.0f), 0.68f);
+            }
 
             medallionTex = BuildEnamelMedallionTex(256);
-            matEnamel = MakeM("M_DeckEnamel", Color.white, new Color(0.12f, 0.14f, 0.22f), new Color(0.88f, 0.94f, 1.0f), 0.78f);
+            matEnamel = MakeM("M_DeckEnamel", Color.white, BoardLook.Grim ? new Color(0.04f, 0.04f, 0.045f) : new Color(0.12f, 0.14f, 0.22f),
+                BoardLook.Grim ? new Color(0.52f, 0.55f, 0.60f) : new Color(0.88f, 0.94f, 1.0f), BoardLook.Grim ? 0.6f : 0.78f);
             if (matEnamel.HasProperty(MapId)) matEnamel.SetTexture(MapId, medallionTex);
             if (matEnamel.HasProperty("_GlossSize")) matEnamel.SetFloat("_GlossSize", 44f);
             if (matEnamel.HasProperty("_DryBrushStrength")) matEnamel.SetFloat("_DryBrushStrength", 0.30f);
-            if (matEnamel.HasProperty("_RimStrength")) matEnamel.SetFloat("_RimStrength", 0.52f);
+            if (matEnamel.HasProperty("_RimStrength")) matEnamel.SetFloat("_RimStrength", BoardLook.Grim ? 0.22f : 0.52f);
+            if (BoardLook.Grim && matEnamel.HasProperty("_DryBrushStrength")) matEnamel.SetFloat("_DryBrushStrength", 0.12f);
 
             ornateRimMesh = BuildOrnateBevelRimMesh(32, 0.82f, 1.02f, 0.82f);
             domedCapMesh = BuildDomedMedallionMesh(32, 0.84f, 0.30f);
@@ -628,6 +688,16 @@ namespace WarTable.Game
             if (m.HasProperty("_RimStrength")) m.SetFloat("_RimStrength", 0.32f);
             if (m.HasProperty("_Gloss")) m.SetFloat("_Gloss", 0.35f);
             if (m.HasProperty("_Ambient")) m.SetFloat("_Ambient", 0.68f);
+            if (BoardLook.Grim)
+            {
+                // 写实：鎏金底座 → 做旧暗青铜 + 风化黑石（压暗压饱和，金属部分交给 GGX 暗金高光）
+                if (m.HasProperty(ColorId)) m.SetColor(ColorId, new Color(0.50f, 0.46f, 0.42f));
+                if (m.HasProperty("_Desat")) m.SetFloat("_Desat", 0.5f);
+                if (m.HasProperty("_RimStrength")) m.SetFloat("_RimStrength", 0.16f);
+                if (m.HasProperty("_RimColor")) m.SetColor("_RimColor", new Color(0.55f, 0.52f, 0.46f));
+                if (m.HasProperty("_Ambient")) m.SetFloat("_Ambient", 0.5f);
+                if (m.HasProperty("_MetalBoost")) m.SetFloat("_MetalBoost", 1.2f);
+            }
             return m;
         }
 
@@ -1035,6 +1105,174 @@ namespace WarTable.Game
             return Quaternion.LookRotation(Vector3.ProjectOnPlane(f.away, n).normalized, n);
         }
 
+        /// <summary>同帧单赢家远距焦点仲裁：近手在台旁直接屏蔽远距，否则以手柄/眼动射线选出全控制台唯一最近按钮（含滞回粘性与大容差磁吸）。</summary>
+        public void EvaluateRemoteFocus()
+        {
+            if (remoteEvalFrame == Time.frameCount) return;
+            remoteEvalFrame = Time.frameCount;
+
+            if (!show || !built || !root || !root.gameObject.activeInHierarchy || !(mr && mr.Active)
+                || (MRInput.Sim && !UnityEngine.XR.XRSettings.isDeviceActive)
+                || dragKind != null || (game && game.tray && game.tray.Grabbing))
+            {
+                remoteWinner = RemoteSlot.None;
+                prevRemoteWinner = RemoteSlot.None;
+                remoteHoldUntil = 0f;
+                lastDeckPlaneWorld = null;
+                modeGazeDwell = 0f;
+                return;
+            }
+
+            // 裸手模式下近手优先屏蔽：任一只手接近控制台或按钮时交由近手触碰/抓握；手柄模式下始终启用激光瞄准
+            if (!mr.ControllerMode)
+            {
+                for (int hi = 0; hi < 2; hi++)
+                {
+                    var h = hi == 0 ? mr.Left : mr.Right;
+                    if (!h.tracked) continue;
+                    var ptr = h.pinch ? h.pinchPoint : h.indexTip;
+                    if (Vector3.Distance(ptr, frame.origin) < 0.22f
+                        || (leftPod && leftPod.gameObject.activeInHierarchy && Vector3.Distance(ptr, leftPod.position) < 0.22f)
+                        || (rightPod && rightPod.gameObject.activeInHierarchy && Vector3.Distance(ptr, rightPod.position) < 0.22f))
+                    {
+                        remoteWinner = RemoteSlot.None;
+                        prevRemoteWinner = RemoteSlot.None;
+                        remoteHoldUntil = 0f;
+                        lastDeckPlaneWorld = null;
+                        modeGazeDwell = 0f;
+                        return;
+                    }
+                    bool NearSlot(Transform cap) => cap && cap.gameObject.activeInHierarchy && Vector3.Distance(ptr, cap.position) < 0.14f;
+                    if (NearSlot(mainCap) || NearSlot(modeCap) || NearSlot(mobaStanceCap) || NearSlot(mobaTechCap) || NearSlot(mobaLaneCap))
+                    {
+                        remoteWinner = RemoteSlot.None;
+                        prevRemoteWinner = RemoteSlot.None;
+                        remoteHoldUntil = 0f;
+                        lastDeckPlaneWorld = null;
+                        modeGazeDwell = 0f;
+                        return;
+                    }
+                    for (int i = 0; i < 4; i++)
+                    {
+                        if (NearSlot(squadCapT[i]) || (i < 3 && NearSlot(orderCapT[i])))
+                        {
+                            remoteWinner = RemoteSlot.None;
+                            prevRemoteWinner = RemoteSlot.None;
+                            remoteHoldUntil = 0f;
+                            lastDeckPlaneWorld = null;
+                            modeGazeDwell = 0f;
+                            return;
+                        }
+                    }
+                }
+            }
+
+            lastDeckPlaneWorld = null;
+            mr.Pointers(remoteRays);
+            var moba = game ? game.Battle?.Moba : null;
+            bool mobaOn = mobaMode && moba != null;
+            bool mobaFight = mobaOn && orderLive;
+            bool imm = Immersive;
+
+            RemoteSlot winner = RemoteSlot.None;
+            float bestNorm = 1.0f;
+            bool hitModeRaw = false;
+
+            void EvalSlot(Ray ray, RemoteSlot slot, Transform cap, float allowR)
+            {
+                if (!cap || !cap.gameObject.activeInHierarchy) return;
+                Vector3 c = cap.position;
+                float proj = Vector3.Dot(c - ray.origin, ray.direction);
+                if (proj <= 0.12f || proj >= 2.2f) return;
+                float perp = Vector3.Cross(ray.direction, c - ray.origin).magnitude;
+                float norm = perp / allowR;
+                if (slot == prevRemoteWinner) norm *= 0.78f;   // 滞回粘性保护：锁定按钮边缘轻微眼抖不闪跳
+                if (norm < bestNorm) { bestNorm = norm; winner = slot; }
+            }
+
+            if (remoteRays.Count > 0)
+            {
+                Ray primary = remoteRays[0];
+                if (modeCap && modeCap.gameObject.activeInHierarchy)
+                {
+                    Vector3 mc = modeCap.position;
+                    float mProj = Vector3.Dot(mc - primary.origin, primary.direction);
+                    if (mProj > 0.12f && mProj < 2.2f)
+                    {
+                        float mPerp = Vector3.Cross(primary.direction, mc - primary.origin).magnitude;
+                        if (mPerp < (imm ? 0.024f * 1.65f : 0.019f * 1.20f)) hitModeRaw = true;
+                    }
+                }
+                if (imm) modeGazeDwell = hitModeRaw ? 1f : 0f;
+                else if (hitModeRaw) modeGazeDwell += Time.unscaledDeltaTime;
+                else modeGazeDwell = 0f;
+
+                foreach (var ray in remoteRays)
+                {
+                    bestNorm = 1.0f;
+                    winner = RemoteSlot.None;
+                    if (mainPod && mainPod.gameObject.activeInHierarchy)
+                    {
+                        if (mobaFight) EvalSlot(ray, RemoteSlot.Ult, mainCap, MainR * 1.60f);
+                        else if (main != Main.None) EvalSlot(ray, RemoteSlot.Main, mainCap, MainR * 1.60f);
+                    }
+                    if (mobaOn)
+                    {
+                        EvalSlot(ray, RemoteSlot.Stance, mobaStanceCap, 0.019f * 1.75f);
+                        EvalSlot(ray, RemoteSlot.Tech, mobaTechCap, 0.019f * 1.75f);
+                        for (int i = 0; i < 4; i++) EvalSlot(ray, RemoteSlot.Squad0 + i, squadCapT[i], 0.022f * 1.75f);
+                        for (int i = 0; i < 3; i++) EvalSlot(ray, RemoteSlot.Summon0 + i, orderCapT[i], OrderR * 1.75f);
+                        EvalSlot(ray, RemoteSlot.Summon3, mobaLaneCap, OrderR * 1.75f);
+                    }
+                    else
+                    {
+                        for (int i = 0; i < Settings.Eras; i++) EvalSlot(ray, RemoteSlot.Era0 + i, eraPed[i], 0.022f * 1.75f);
+                        for (int i = 0; i < 3; i++) EvalSlot(ray, RemoteSlot.Order0 + i, orderCapT[i], OrderR * 1.75f);
+                    }
+                    // 桌面模式下「1:1 亲临」需凝视 >= 0.20s 才参与竞争；1:1 下「返回沙盘」零延迟秒切
+                    if (imm || modeGazeDwell >= 0.20f)
+                        EvalSlot(ray, RemoteSlot.Mode, modeCap, imm ? 0.024f * 1.65f : 0.019f * 1.20f);
+
+                    if (winner != RemoteSlot.None) break;
+                }
+
+                // 70ms 眨眼缓冲：瞬时失焦短暂保底上一目标，避免边缘高频闪灭
+                if (winner != RemoteSlot.None)
+                {
+                    remoteHoldUntil = Time.unscaledTime + 0.07f;
+                }
+                else if (prevRemoteWinner != RemoteSlot.None && Time.unscaledTime < remoteHoldUntil)
+                {
+                    winner = prevRemoteWinner;
+                }
+                else
+                {
+                    // 未锁中具体按钮时计算台面平面交点，显示轻柔常驻贴面光标
+                    var deckRot = DeckRot(frame);
+                    var deckPlane = new Plane(deckRot * Vector3.up, frame.origin + Vector3.up * 0.015f);
+                    if (deckPlane.Raycast(primary, out float enter) && enter > 0.10f && enter < 2.2f)
+                    {
+                        Vector3 hitW = primary.GetPoint(enter);
+                        Vector3 lp = Quaternion.Inverse(deckRot) * (hitW - frame.origin);
+                        if (Mathf.Abs(lp.x) <= 0.42f && lp.z >= -0.08f && lp.z <= 0.10f)
+                            lastDeckPlaneWorld = hitW;
+                    }
+                }
+            }
+            else
+            {
+                modeGazeDwell = 0f;
+            }
+
+            if (winner != prevRemoteWinner && winner != RemoteSlot.None)
+            {
+                if (game && game.sound) game.sound.Cue("hover");
+                if (mr.ControllerMode) mr.Haptic(mr.LastPointerHand >= 0 ? mr.LastPointerHand : 1, 0.14f, 0.02f);
+            }
+            prevRemoteWinner = winner;
+            remoteWinner = winner;
+        }
+
         // ------------------------------------------------------------ 每帧
 
         void LateUpdate()
@@ -1046,10 +1284,14 @@ namespace WarTable.Game
             if (root.gameObject.activeSelf != on) root.gameObject.SetActive(on);
             Captures = false;
             HoverTipText = "";
+            ActiveRayHitWorld = null;
+            ActiveRayHand = -1;
+            PinchConsumedThisFrame = false;
             if (!on)
             {
                 mainBtn.Reset(); modeBtn.Reset(); foreach (var b in eraBtn) b?.Reset(); foreach (var b in orderBtn) b?.Reset();
                 ClearDrag(); HideMobaBadges();
+                remoteWinner = RemoteSlot.None; prevRemoteWinner = RemoteSlot.None; remoteHoldUntil = 0f; lastDeckPlaneWorld = null; modeGazeDwell = 0f;
                 mainShownT = -1f; mapTouchWas = false; ultReadyWas = false; return;
             }
             bool zh = Loc.Current == Loc.Lang.Zh;
@@ -1061,6 +1303,17 @@ namespace WarTable.Game
             var moba = game.Battle?.Moba;
             bool mobaOn = mobaMode && moba != null;
             bool mobaFight = mobaOn && orderLive;
+
+            bool mainOn = main != Main.None || mobaFight;
+            if (mainPod.gameObject.activeSelf != mainOn) mainPod.gameObject.SetActive(mainOn);
+            mainPod.SetPositionAndRotation(frame.origin, rot);
+            bool showLeft = mobaOn || (!hideEras && !BoardMap.MobaEnabled) || (mr && mr.Active && !BoardMap.MobaEnabled);
+            if (leftPod.gameObject.activeSelf != showLeft) leftPod.gameObject.SetActive(showLeft);
+            leftPod.SetPositionAndRotation(frame.origin - rot * new Vector3(LeftX, 0f, 0f), rot);
+            bool showRight = mobaOn || !BoardMap.MobaEnabled;
+            if (rightPod.gameObject.activeSelf != showRight) rightPod.gameObject.SetActive(showRight);
+            rightPod.SetPositionAndRotation(frame.origin + rot * new Vector3(RightX, 0f, 0f), rot);
+            EvaluateRemoteFocus();
 
             if (!mobaOn)
             {
@@ -1084,8 +1337,6 @@ namespace WarTable.Game
             Quaternion badgeRot = ComputeUnifiedBadgeRot(eye, rot);
 
             // ── 正中大按钮（常规/布阵期：就位/开战；MOBA 战斗期：100 功王牌天剑；两侧为轻 RTS 姿态与升本钮）
-            bool mainOn = main != Main.None || mobaFight;
-            if (mainPod.gameObject.activeSelf != mainOn) mainPod.gameObject.SetActive(mainOn);
             if (ultCrystalSpire && ultCrystalSpire.gameObject.activeSelf != mobaFight)
                 ultCrystalSpire.gameObject.SetActive(mobaFight);
             if (mainOn && !mobaFight)
@@ -1093,9 +1344,11 @@ namespace WarTable.Game
                 if (main != mainWas || mainShownT < 0f) mainShownT = t;
                 mainPod.SetPositionAndRotation(frame.origin, rot);
                 bool live = t - mainShownT > 0.8f && !grabbing;
-                mainBtn.Tick(mr, live, editorCam);
+                mainBtn.Tick(mr, live, editorCam, remoteWinner == RemoteSlot.Main, false);
+                if (mainBtn.LastRayPoint.HasValue) { ActiveRayHitWorld = mainBtn.LastRayPoint; ActiveRayHand = mainBtn.Hand; }
                 mainPress = Mathf.MoveTowards(mainPress, mainBtn.Down || mainBtn.Pressed ? 1f : 0f, dt * 12f);
-                mainCap.localPosition = new Vector3(0f, 0.016f - 0.008f * mainPress, 0f);
+                mainCap.localPosition = new Vector3(0f, 0.016f + (mainBtn.Hover ? 0.003f : 0f) - 0.008f * mainPress, 0f);
+                mainCap.localScale = Vector3.Lerp(mainCap.localScale, Vector3.one * (mainBtn.Hover ? 1.10f : 1f), Mathf.Min(1f, dt * 16f));
                 var tex = main == Main.Ready ? (zh ? readyZh : readyEn) : (zh ? fightZh : fightEn);
                 float pulse = 0.5f + 0.5f * Mathf.Sin(t * 3.2f);
                 var baseCol = main == Main.Ready ? new Color(0.20f, 0.65f, 0.52f) : new Color(0.82f, 0.22f, 0.14f);
@@ -1110,6 +1363,7 @@ namespace WarTable.Game
                 }
                 if (mainBtn.Pressed)
                 {
+                    PinchConsumedThisFrame = true;
                     if (game.sound) game.sound.Cue("stamp");
                     Debug.Log("[WT-IN] deck-main " + main);
                     if (main == Main.Ready) OnReady?.Invoke(); else OnFight?.Invoke();
@@ -1127,8 +1381,6 @@ namespace WarTable.Game
             mainWas = main;
 
             // ── 左侧托架：MOBA 模式 = 4 主力军团快捷棋座 + 最左 1:1 开关；摆沙盘期在 MOBA 下隐藏旧 5 时代以免闪回穿帮
-            bool showLeft = mobaOn || (!hideEras && !BoardMap.MobaEnabled) || (mr && mr.Active && !BoardMap.MobaEnabled);
-            if (leftPod.gameObject.activeSelf != showLeft) leftPod.gameObject.SetActive(showLeft);
             leftPod.SetPositionAndRotation(frame.origin - rot * new Vector3(LeftX, 0f, 0f), rot);
 
             if (mobaOn)
@@ -1155,7 +1407,8 @@ namespace WarTable.Game
                     if (!ready) continue;
                     bool cur = i == Settings.Era;
                     var b = eraBtn[i];
-                    b.Tick(mr, eraLive && !cur && !grabbing && dragKind == null, editorCam);
+                    b.Tick(mr, eraLive && !cur && !grabbing && dragKind == null, editorCam, remoteWinner == RemoteSlot.Era0 + i, false);
+                    if (b.LastRayPoint.HasValue) { ActiveRayHitWorld = b.LastRayPoint; ActiveRayHand = b.Hand; }
                     if (b.Hover && !cur && eraLive) hoverNow = i;
                     eraPop[i] = Mathf.MoveTowards(eraPop[i], cur ? 1f : b.Hover && eraLive ? 0.6f : 0f, dt * 7f);
                     ped.localPosition = new Vector3(-((Settings.Eras - 1 - i) * EraStep), 0.009f + 0.004f * eraPop[i], 0f);
@@ -1173,6 +1426,7 @@ namespace WarTable.Game
                     }
                     if (b.Pressed)
                     {
+                        PinchConsumedThisFrame = true;
                         pickT = t; pickEra = i;
                         if (game.sound) game.sound.Cue("stamp");
                         Debug.Log("[WT-IN] deck-era " + i);
@@ -1186,21 +1440,20 @@ namespace WarTable.Game
                 if (modeCap.gameObject.activeSelf != modeOn) modeCap.gameObject.SetActive(modeOn);
                 if (modeOn)
                 {
-                    modeBtn.Tick(mr, modeLive && !grabbing && dragKind == null, editorCam);
+                    modeBtn.Tick(mr, modeLive && !grabbing && dragKind == null, editorCam, remoteWinner == RemoteSlot.Mode, false);
+                    if (modeBtn.LastRayPoint.HasValue) { ActiveRayHitWorld = modeBtn.LastRayPoint; ActiveRayHand = modeBtn.Hand; }
                     modePress = Mathf.MoveTowards(modePress, modeBtn.Down || modeBtn.Pressed ? 1f : 0f, dt * 12f);
                     modeCap.localPosition = new Vector3(hideEras ? 0f : -(Settings.Eras * EraStep + 0.006f), 0.012f - 0.005f * modePress, 0f);
                     var c = imm ? new Color(0.85f, 0.6f, 0.2f) : new Color(0.25f, 0.5f, 0.85f);
                     Tint(modeCapR, c * (modeLive ? 1f : 0.45f), c * (modeBtn.Hover && modeLive ? 0.8f : 0.2f));
                     var tex = imm ? (zh ? tableZh : tableEn) : (zh ? immerseZh : immerseEn);
                     if (modeLabel) { modeLabel.gameObject.SetActive(tex); if (tex) SetLab(modeLabel, tex, Color.white); }
-                    if (modeBtn.Pressed) { if (game.sound) game.sound.Cue("stamp"); Debug.Log("[WT-IN] deck-mode"); OnMode?.Invoke(); }
+                    if (modeBtn.Pressed) { PinchConsumedThisFrame = true; if (game.sound) game.sound.Cue("stamp"); Debug.Log("[WT-IN] deck-mode"); OnMode?.Invoke(); }
                     Captures |= modeBtn.Hover;
                 }
             }
 
             // ── 右侧托架：MOBA 全时段 = 星门造兵台（花军费）+ 分路钮；非 MOBA = 常规军令；MOBA 摆沙盘期隐藏以免闪回旧军令
-            bool showRight = mobaOn || !BoardMap.MobaEnabled;
-            if (rightPod.gameObject.activeSelf != showRight) rightPod.gameObject.SetActive(showRight);
             rightPod.SetPositionAndRotation(frame.origin + rot * new Vector3(RightX, 0f, 0f), rot);
             if (mobaOn)
             {
@@ -1211,7 +1464,8 @@ namespace WarTable.Game
                 for (int i = 0; i < 3; i++)
                 {
                     var b = orderBtn[i];
-                    b.Tick(mr, orderLive && !grabbing, editorCam);
+                    b.Tick(mr, orderLive && !grabbing, editorCam, remoteWinner == RemoteSlot.Order0 + i, false);
+                    if (b.LastRayPoint.HasValue) { ActiveRayHitWorld = b.LastRayPoint; ActiveRayHand = b.Hand; }
                     orderPress[i] = Mathf.MoveTowards(orderPress[i], b.Down || b.Pressed ? 1f : 0f, dt * 12f);
                     orderCapT[i].localPosition = new Vector3(OrderX0 + i * OrderStep, 0.0115f - 0.005f * orderPress[i], 0f);
                     float flash = Mathf.Clamp01(1f - (t - orderFlash[i]) / 0.6f);
@@ -1229,6 +1483,7 @@ namespace WarTable.Game
                     if (orderLabel[i]) { orderLabel[i].gameObject.SetActive(tex); if (tex) { float lum = orderLive ? 1f : 0.5f; SetLab(orderLabel[i], tex, new Color(lum, lum, lum, 1f)); } }
                     if (b.Pressed)
                     {
+                        PinchConsumedThisFrame = true;
                         orderFlash[i] = t;
                         if (game.sound) game.sound.Cue("stamp");
                         Debug.Log("[WT-IN] deck-order " + i);
@@ -1357,6 +1612,7 @@ namespace WarTable.Game
         {
             if (rs == null) return;
             col.a = 1f;
+            if (BoardLook.Grim) { TintGrim(rs, col, emis); return; }
             foreach (var r in rs)
             {
                 if (!r) continue;
@@ -1367,6 +1623,26 @@ namespace WarTable.Game
                 else if (r.sharedMaterial == matStone || r.sharedMaterial == matWood) { mpb.SetColor(ColorId, new Color(0.20f, 0.22f, 0.28f)); mpb.SetColor(EmisId, emis * 0.06f); }
                 else if (ringMat && r.sharedMaterial != capMat && r.sharedMaterial != switchMat && r.sharedMaterial != glow && r.sharedMaterial != matCrystal && r.sharedMaterial != matEnamel) { mpb.SetColor(ColorId, col); mpb.SetColor(EmisId, emis * 0.12f); }
                 else { mpb.SetColor(ColorId, col); mpb.SetColor(EmisId, emis * 0.65f); }
+                r.SetPropertyBlock(mpb);
+            }
+        }
+
+        /// <summary>写实涂装版的按钮着色：帽面 = 黑曜石 / 炮铜（只透一点功能色），功能色走金属色环，自发光收成暗处才看得出的符文微光。</summary>
+        void TintGrim(Renderer[] rs, Color col, Color emis)
+        {
+            var tone = GrimTone(col);
+            var faint = GrimTone(emis);
+            foreach (var r in rs)
+            {
+                if (!r) continue;
+                r.GetPropertyBlock(mpb);
+                var sm = r.sharedMaterial;
+                if (r.name.StartsWith("Glow")) { mpb.SetColor(ColorId, new Color(0.05f, 0.045f, 0.04f, 1f) + faint * 0.35f); mpb.SetColor(EmisId, faint * 0.9f); }
+                else if (sm == matGold) { mpb.SetColor(ColorId, Color.Lerp(GrimBronze, tone, 0.45f)); mpb.SetColor(EmisId, faint * 0.08f); }
+                else if (sm == matSteel) { mpb.SetColor(ColorId, GrimGunmetal); mpb.SetColor(EmisId, faint * 0.06f); }
+                else if (sm == matStone || sm == matWood) { mpb.SetColor(ColorId, GrimObsidian); mpb.SetColor(EmisId, Color.black); }
+                else if (ringMat && sm != capMat && sm != switchMat && sm != glow && sm != matCrystal && sm != matEnamel) { mpb.SetColor(ColorId, Color.Lerp(GrimBronze, tone, 0.5f)); mpb.SetColor(EmisId, faint * 0.08f); }
+                else { mpb.SetColor(ColorId, Color.Lerp(new Color(0.13f, 0.13f, 0.14f), tone, 0.22f)); mpb.SetColor(EmisId, faint * 0.2f); }
                 r.SetPropertyBlock(mpb);
             }
         }
@@ -1398,7 +1674,7 @@ namespace WarTable.Game
             var trt = tGo.AddComponent<RectTransform>(); trt.SetParent(rt, false); trt.sizeDelta = new Vector2(w - 8f, h - 6f);
             var txt = tGo.AddComponent<Text>();
             txt.font = font; txt.fontSize = fontSize; txt.alignment = TextAnchor.MiddleCenter;
-            txt.color = new Color(0.97f, 0.94f, 0.86f, 1f); txt.material = uiMat; txt.raycastTarget = false;
+            txt.color = BoardLook.Grim ? GrimParchment : new Color(0.97f, 0.94f, 0.86f, 1f); txt.material = uiMat; txt.raycastTarget = false;
             txt.resizeTextForBestFit = true; txt.resizeTextMinSize = 11; txt.resizeTextMaxSize = fontSize;
 
             go.SetActive(false);
@@ -1421,7 +1697,18 @@ namespace WarTable.Game
             var tr = card.root.transform;
             tr.SetPositionAndRotation(parent.TransformPoint(localPos), badgeRot);
             if (card.lastText != txt) { card.lastText = txt; card.text.text = KeyHint.Strip(txt); }
-            if (card.lastBg != bgCol) { card.lastBg = bgCol; card.bg.color = bgCol; card.border.color = borderCol; }
+            if (card.lastBg != bgCol)
+            {
+                card.lastBg = bgCol;
+                if (BoardLook.Grim)
+                {
+                    // 写实：黑铁底 + 做旧暗金细框（状态色只透一点，选中 / 可造 / 就绪仍分得清）
+                    var bg = Color.Lerp(GrimBadgeIron, bgCol, 0.28f); bg.a = bgCol.a;
+                    var bd = Color.Lerp(GrimAgedGold, GrimTone(borderCol), 0.45f); bd.a = borderCol.a;
+                    card.bg.color = bg; card.border.color = bd;
+                }
+                else { card.bg.color = bgCol; card.border.color = borderCol; }
+            }
         }
 
         void HideMobaBadges()
@@ -1437,7 +1724,8 @@ namespace WarTable.Game
 
         void ClearDrag()
         {
-            dragKind = null; dragHand = -1; dragMoved = false; dragDropSim = null;
+            dragKind = null; dragHand = -1; dragByRay = false; dragMoved = false; dragDropSim = null;
+            dragDropHist.Clear();
             if (dragOrb && dragOrb.gameObject.activeSelf) dragOrb.gameObject.SetActive(false);
             if (dragBeam && dragBeam.enabled) dragBeam.enabled = false;
         }
@@ -1451,9 +1739,11 @@ namespace WarTable.Game
             if (modeCap.gameObject.activeSelf != modeOn) modeCap.gameObject.SetActive(modeOn);
             if (modeOn)
             {
-                modeBtn.Tick(mr, modeLive && !grabbing && dragKind == null, editorCam);
+                modeBtn.Tick(mr, modeLive && !grabbing && dragKind == null, editorCam, remoteWinner == RemoteSlot.Mode, false);
+                if (modeBtn.LastRayPoint.HasValue) { ActiveRayHitWorld = modeBtn.LastRayPoint; ActiveRayHand = modeBtn.Hand; }
                 modePress = Mathf.MoveTowards(modePress, modeBtn.Down || modeBtn.Pressed ? 1f : 0f, dt * 12f);
-                modeCap.localPosition = new Vector3(MobaModeX, 0.012f - 0.005f * modePress, 0f);
+                modeCap.localPosition = new Vector3(MobaModeX, 0.012f + (modeBtn.Hover && modeLive ? 0.0025f : 0f) - 0.005f * modePress, 0f);
+                modeCap.localScale = Vector3.Lerp(modeCap.localScale, Vector3.one * (modeBtn.Hover && modeLive ? 1.10f : 1f), Mathf.Min(1f, dt * 16f));
                 var c = imm ? new Color(0.78f, 0.56f, 0.18f) : new Color(0.20f, 0.46f, 0.76f);
                 Tint(modeCapR, c * (modeLive ? 1f : 0.45f), c * (modeBtn.Hover && modeLive ? 0.75f : 0.18f));
                 if (modeIconR)
@@ -1465,7 +1755,7 @@ namespace WarTable.Game
                     modeIconR.SetPropertyBlock(mpb);
                 }
                 if (modeLabel) modeLabel.gameObject.SetActive(false);
-                if (modeBtn.Pressed) { if (game.sound) game.sound.Cue("stamp"); Debug.Log("[WT-IN] deck-mode"); OnMode?.Invoke(); }
+                if (modeBtn.Pressed) { PinchConsumedThisFrame = true; if (game.sound) game.sound.Cue("stamp"); Debug.Log("[WT-IN] deck-mode"); OnMode?.Invoke(); }
                 Captures |= modeBtn.Hover;
                 SetBadge(mobaBadges[9], leftPod, new Vector3(MobaModeX, 0.044f, 0.024f), badgeRot,
                     imm ? (zh ? "返回\n沙盘" : "TABLE") : (zh ? "1:1\n亲临" : "1:1\nSCALE"),
@@ -1500,11 +1790,11 @@ namespace WarTable.Game
                 string stanceShort = cmd != null ? cmd.StanceShortZh(grp) : (zh ? "守" : "GRD");
 
                 bool hov, tap; int pinch; Vector3 sp;
-                ProbeMobaSlot(5 + i, squadCapT[i], 0.022f, liveSlot, true, dt, out hov, out tap, out pinch, out sp);
+                ProbeMobaSlot(5 + i, squadCapT[i], 0.022f, liveSlot, true, dt, RemoteSlot.Squad0 + i, out hov, out tap, out pinch, out sp, out bool byRay5);
                 if (pinch >= 0)
                 {
                     string dragId = alive ? ("squad:" + grp) : SquadReviveKinds[i];
-                    StartDrag(dragId, pinch, sp, alive ? SquadCols[i] : new Color(0.98f, 0.80f, 0.26f));
+                    StartDrag(dragId, pinch, sp, alive ? SquadCols[i] : new Color(0.98f, 0.80f, 0.26f), byRay5);
                 }
                 else if (tap)
                 {
@@ -1544,8 +1834,9 @@ namespace WarTable.Game
 
                 bool draggingThis = dragKind == "squad:" + grp || (!alive && dragKind == SquadReviveKinds[i]);
                 squadPress[i] = Mathf.MoveTowards(squadPress[i], tap ? 1f : draggingThis ? 0.5f : 0f, dt * 12f);
-                float lift = selected ? 0.0045f : (hov && (alive || canRevive) ? 0.0022f : 0f);
+                float lift = selected ? 0.0045f : (hov && (alive || canRevive) ? 0.003f : 0f);
                 sq.localPosition = new Vector3(squadXs[i], 0.008f + lift - 0.004f * squadPress[i], 0f);
+                squadCapT[i].localScale = Vector3.Lerp(squadCapT[i].localScale, Vector3.one * ((hov || draggingThis) && liveSlot ? 1.10f : 1f), Mathf.Min(1f, dt * 16f));
 
                 float flash = Mathf.Clamp01(1f - (t - squadFlash[i]) / 0.55f);
                 var sc = SquadCols[i];
@@ -1631,7 +1922,7 @@ namespace WarTable.Game
                 }
 
                 bool hovS, tapS; int pinchS; Vector3 spS;
-                ProbeMobaSlot(10, mobaStanceCap, 0.019f, !grabbing && dragKind == null, false, dt, out hovS, out tapS, out pinchS, out spS);
+                ProbeMobaSlot(10, mobaStanceCap, 0.019f, !grabbing && dragKind == null, false, dt, RemoteSlot.Stance, out hovS, out tapS, out pinchS, out spS, out _);
                 if (tapS || pinchS >= 0)
                 {
                     mobaStanceFlash = t;
@@ -1647,7 +1938,8 @@ namespace WarTable.Game
                         : "[Stance [H]] Guard (hold position) → Stealth (never auto-break in bush) → Attack";
                 }
                 mobaStancePress = Mathf.MoveTowards(mobaStancePress, tapS ? 1f : 0f, dt * 12f);
-                mobaStanceCap.localPosition = new Vector3(-MobaAuxOffsetX, 0.0115f - 0.005f * mobaStancePress, 0f);
+                mobaStanceCap.localPosition = new Vector3(-MobaAuxOffsetX, 0.0115f + (hovS ? 0.003f : 0f) - 0.005f * mobaStancePress, 0f);
+                mobaStanceCap.localScale = Vector3.Lerp(mobaStanceCap.localScale, Vector3.one * (hovS ? 1.10f : 1f), Mathf.Min(1f, dt * 16f));
                 var stCol = curStance switch
                 {
                     UnitStance.Aggressive => new Color(0.92f, 0.42f, 0.16f),
@@ -1678,7 +1970,7 @@ namespace WarTable.Game
                 bool upgNow = eco != null && eco.UpgradingTech;
                 bool canTech = mobaFight && eco != null && tier < 3 && !upgNow && eco.Gold >= nextCost;
                 bool hovT, tapT; int pinchT; Vector3 spT;
-                ProbeMobaSlot(11, mobaTechCap, 0.019f, canTech && !grabbing && dragKind == null, false, dt, out hovT, out tapT, out pinchT, out spT);
+                ProbeMobaSlot(11, mobaTechCap, 0.019f, canTech && !grabbing && dragKind == null, false, dt, RemoteSlot.Tech, out hovT, out tapT, out pinchT, out spT, out _);
                 if (tapT || pinchT >= 0)
                 {
                     mobaTechFlash = t;
@@ -1699,7 +1991,8 @@ namespace WarTable.Game
                             : $"[Upgrade T{tier + 1} [E] ({(int)nextCost}G)] Unlock higher-tier troops";
                 }
                 mobaTechPress = Mathf.MoveTowards(mobaTechPress, tapT ? 1f : 0f, dt * 12f);
-                mobaTechCap.localPosition = new Vector3(MobaAuxOffsetX, 0.0115f + (canTech ? 0.0022f : 0f) - 0.005f * mobaTechPress, 0f);
+                mobaTechCap.localPosition = new Vector3(MobaAuxOffsetX, 0.0115f + (canTech ? 0.0022f : 0f) + (hovT && canTech ? 0.003f : 0f) - 0.005f * mobaTechPress, 0f);
+                mobaTechCap.localScale = Vector3.Lerp(mobaTechCap.localScale, Vector3.one * (hovT && canTech ? 1.10f : 1f), Mathf.Min(1f, dt * 16f));
                 var techCol = tier >= 3 ? new Color(0.76f, 0.50f, 0.96f)
                             : upgNow ? new Color(0.95f, 0.68f, 0.22f)
                             : canTech ? new Color(0.24f, 0.86f, 0.78f)
@@ -1739,8 +2032,8 @@ namespace WarTable.Game
                 if (mainLabel && mainLabel.gameObject.activeSelf) mainLabel.gameObject.SetActive(false);
 
                 bool hov0, tap0; int pinch0; Vector3 sp0;
-                ProbeMobaSlot(0, mainCap, MainR, ultReady && !grabbing && dragKind == null, true, dt, out hov0, out tap0, out pinch0, out sp0);
-                if (pinch0 >= 0) StartDrag("ult", pinch0, sp0, new Color(1f, 0.82f, 0.30f));
+                ProbeMobaSlot(0, mainCap, MainR, ultReady && !grabbing && dragKind == null, true, dt, RemoteSlot.Ult, out hov0, out tap0, out pinch0, out sp0, out bool byRay0);
+                if (pinch0 >= 0) StartDrag("ult", pinch0, sp0, new Color(1f, 0.82f, 0.30f), byRay0);
                 else if (tap0) { orderFlash[0] = t; if (game.sound) game.sound.Cue("stamp"); OnMobaUltimate?.Invoke(null, null); }
                 Captures |= hov0;
                 if (hov0)
@@ -1753,7 +2046,8 @@ namespace WarTable.Game
                 bool dragUlt = dragKind == "ult";
                 mainPress = Mathf.MoveTowards(mainPress, (hov0 && ultReady) || dragUlt ? 0.45f : 0f, dt * 10f);
                 float ultHoverLift = ultReady ? 0.005f * (0.5f + 0.5f * Mathf.Sin(t * 4.2f)) : 0f;
-                mainCap.localPosition = new Vector3(0f, 0.016f + ultHoverLift - 0.006f * mainPress, 0f);
+                mainCap.localPosition = new Vector3(0f, 0.016f + ultHoverLift + (hov0 && ultReady ? 0.003f : 0f) - 0.006f * mainPress, 0f);
+                mainCap.localScale = Vector3.Lerp(mainCap.localScale, Vector3.one * ((hov0 && ultReady) || dragUlt ? 1.10f : 1f), Mathf.Min(1f, dt * 16f));
                 var uCol = ultReady ? new Color(0.95f, 0.72f, 0.16f) : new Color(0.18f, 0.32f, 0.54f);
                 float uEmis = ultReady ? (hov0 || dragUlt ? 1.5f : 0.65f + 0.45f * Mathf.Sin(t * 4.5f)) : 0.08f;
                 Tint(mainCapR, uCol * (ultReady ? 1f : 0.65f), uCol * uEmis);
@@ -1765,6 +2059,12 @@ namespace WarTable.Game
                     ultCrystalSpire.localScale = Vector3.one * (ultReady ? 1.15f : 0.88f);
                     var spCol = ultReady ? new Color(1.0f, 0.86f, 0.36f) : new Color(0.45f, 0.78f, 1.0f);
                     var emCol = spCol * (ultReady ? 1.55f + 0.55f * Mathf.Sin(t * 5f) : 0.42f);
+                    if (BoardLook.Grim)
+                    {
+                        // 写实：琥珀 / 幽蓝符文微光，不再是霓虹
+                        spCol = ultReady ? new Color(0.78f, 0.58f, 0.28f) : new Color(0.30f, 0.40f, 0.52f);
+                        emCol = spCol * (ultReady ? 0.9f + 0.35f * Mathf.Sin(t * 5f) : 0.22f);
+                    }
                     for (int ri = 0; ri < ultCrystalRs.Length; ri++)
                     {
                         var ur = ultCrystalRs[ri];
@@ -1808,8 +2108,8 @@ namespace WarTable.Game
                 if (!cap) continue;
 
                 bool hov, tap; int pinch; Vector3 sp;
-                ProbeMobaSlot(i + 1, cap, OrderR, trainReady && !grabbing && dragKind == null, true, dt, out hov, out tap, out pinch, out sp);
-                if (pinch >= 0) StartDrag(kind, pinch, sp, MobaCol[i]);
+                ProbeMobaSlot(i + 1, cap, OrderR, trainReady && !grabbing && dragKind == null, true, dt, RemoteSlot.Summon0 + i, out hov, out tap, out pinch, out sp, out bool byRayR);
+                if (pinch >= 0) StartDrag(kind, pinch, sp, MobaCol[i], byRayR);
                 else if (tap)
                 {
                     if (i < 3) orderFlash[i] = t; else mobaLaneFlash = t;
@@ -1841,7 +2141,8 @@ namespace WarTable.Game
                     mobaLanePress = Mathf.MoveTowards(mobaLanePress, tap ? 1f : draggingThis ? 0.5f : 0f, dt * 12f);
                     pressVal = mobaLanePress;
                 }
-                cap.localPosition = new Vector3(OrderX0 + i * OrderStep, 0.0115f + (trainReady ? 0.0025f : 0f) - 0.005f * pressVal, 0f);
+                cap.localPosition = new Vector3(OrderX0 + i * OrderStep, 0.0115f + (trainReady ? 0.0025f : 0f) + (hov && trainReady ? 0.003f : 0f) - 0.005f * pressVal, 0f);
+                cap.localScale = Vector3.Lerp(cap.localScale, Vector3.one * ((hov && trainReady) || draggingThis ? 1.10f : 1f), Mathf.Min(1f, dt * 16f));
                 float flash = Mathf.Clamp01(1f - (t - (i < 3 ? orderFlash[i] : mobaLaneFlash)) / 0.55f);
                 var mc = MobaCol[i];
                 if (trainReady)
@@ -1891,9 +2192,14 @@ namespace WarTable.Game
             HoverPreviewLane = (wantLanePreview || t < lanePreviewUntil) ? (isWestNow ? -1 : 1) : 0;
         }
 
-        void StartDrag(string kind, int handSide, Vector3 startPos, Color orbCol)
+        void StartDrag(string kind, int handSide, Vector3 startPos, Color orbCol, bool byRay = false)
         {
-            dragKind = kind; dragHand = handSide; dragStartPos = startPos; dragMoved = false; dragDropSim = null;
+            dragKind = kind; dragHand = handSide; dragByRay = byRay; dragStartPos = startPos; dragMoved = false; dragDropSim = null;
+            dragHandOrigin = (handSide >= 0 && handSide <= 1 && mr && mr.Active)
+                ? (handSide == 0 ? mr.Left.pinchPoint : mr.Right.pinchPoint)
+                : startPos;
+            dragStartTime = Time.time;
+            dragDropHist.Clear();
             if (handSide == MouseDragHand && UnityEngine.InputSystem.Mouse.current != null)
                 dragStartMousePos = UnityEngine.InputSystem.Mouse.current.position.ReadValue();
             Captures = true;
@@ -1923,7 +2229,7 @@ namespace WarTable.Game
                     dragOrbFlareR.SetPropertyBlock(mpb);
                 }
             }
-            Debug.Log($"[WT-IN] moba-deck-drag-start {kind} hand={handSide}");
+            Debug.Log($"[WT-IN] moba-deck-drag-start {kind} hand={handSide} ray={byRay}");
         }
 
         void HandleDrag(Transform eye, bool grabbing)
@@ -1982,15 +2288,55 @@ namespace WarTable.Game
                 if (h.pinch)
                 {
                     var tip = h.pinchPoint;
-                    if (!dragMoved && Vector3.Distance(tip, dragStartPos) > 0.055f) dragMoved = true;
+                    P2? curSim = ResolveBoardDrop(tip, eye, out Vector3 curWorld, dragHand);
+                    if (!dragMoved)
+                    {
+                        if (dragByRay)
+                        {
+                            if (mr && mr.ControllerMode)
+                            {
+                                bool rayMoved = (curSim.HasValue && Vector3.Distance(curWorld, dragStartPos) > 0.060f) || Time.time - dragStartTime > 0.18f;
+                                if (rayMoved) dragMoved = true;
+                            }
+                            else
+                            {
+                                // 裸手眼动模式：手部真实移开 >4.8cm 或按住 >0.30s 且手部移动 >2.6cm 才进入拖拽，防止短捏因眼跳误变拖放
+                                float handDist = Vector3.Distance(tip, dragHandOrigin);
+                                if (handDist > 0.048f || (Time.time - dragStartTime > 0.30f && handDist > 0.026f)) dragMoved = true;
+                            }
+                        }
+                        else if (Vector3.Distance(tip, dragStartPos) > 0.055f)
+                        {
+                            dragMoved = true;
+                        }
+                    }
+                    dragDropSim = dragMoved ? curSim : null;
+                    if (dragMoved && curSim.HasValue)
+                    {
+                        dragDropWorld = curWorld;
+                        ActiveRayHitWorld = curWorld;
+                        ActiveRayHand = dragHand;
+                        if (!(MRInput.Sim && !UnityEngine.XR.XRSettings.isDeviceActive))
+                        {
+                            dragDropHist.Enqueue((Time.time, curSim.Value, curWorld));
+                            while (dragDropHist.Count > 1 && Time.time - dragDropHist.Peek().t > 0.085f)
+                                dragDropHist.Dequeue();
+                        }
+                    }
                     if (dragOrb)
                     {
-                        dragOrb.position = tip + Vector3.up * (Mathf.Sin(Time.time * 6f) * 0.0035f);
+                        Vector3 orbPos = (dragByRay && dragMoved && dragDropSim.HasValue) ? dragDropWorld + Vector3.up * 0.032f : tip;
+                        dragOrb.position = orbPos + Vector3.up * (Mathf.Sin(Time.time * 6f) * 0.0035f);
                         dragOrb.localRotation = Quaternion.Euler(0f, Time.time * 160f, 0f);
                     }
-                    dragDropSim = dragMoved ? ResolveBoardDrop(tip, eye, out dragDropWorld) : null;
                     UpdateDragBeam(tip, dragMoved && dragDropSim.HasValue);
                     return;
+                }
+                if (!(MRInput.Sim && !UnityEngine.XR.XRSettings.isDeviceActive) && dragMoved && dragDropHist.Count > 0)
+                {
+                    var stable = dragDropHist.Peek();
+                    dragDropSim = stable.sim;
+                    dragDropWorld = stable.world;
                 }
             }
 
@@ -2151,14 +2497,29 @@ namespace WarTable.Game
             return new P2(sx, sz);
         }
 
-        P2? ResolveBoardDrop(Vector3 tip, Transform eye, out Vector3 worldPos)
+        P2? ResolveBoardDrop(Vector3 tip, Transform eye, out Vector3 worldPos, int handSide = -1)
         {
             worldPos = tip;
             if (!game || !game.board || !game.view || !game.view.terrainCollider) return null;
 
             Vector3? hitWorld = null;
             bool lowTableSweep = !Immersive && tip.y <= frame.origin.y + 0.055f;
-            if (lowTableSweep)
+            if (dragByRay && mr && mr.Active && mr.ControllerMode && handSide >= 0 && mr.StableBestRay(handSide, out var ctrlRay, 0.045f))
+            {
+                if (game.view.terrainCollider.Raycast(ctrlRay, out var cHit, Immersive ? 180f : 30f))
+                    hitWorld = cHit.point;
+            }
+            if (!hitWorld.HasValue && dragByRay && mr && mr.Active && mr.EyeTracked)
+            {
+                if (game.view.terrainCollider.Raycast(mr.StableGaze(0.065f), out var gHit, Immersive ? 180f : 30f))
+                    hitWorld = gHit.point;
+            }
+            if (!hitWorld.HasValue && handSide >= 0 && mr && mr.Active && mr.BestRay(handSide, out var aimRay) && (dragByRay || !lowTableSweep))
+            {
+                if (game.view.terrainCollider.Raycast(aimRay, out var rHit, Immersive ? 180f : 30f))
+                    hitWorld = rHit.point;
+            }
+            if (!hitWorld.HasValue && lowTableSweep)
             {
                 var vt = game.VirtualTip(tip, out _);
                 hitWorld = game.DropOnBoard(vt);
@@ -2192,36 +2553,67 @@ namespace WarTable.Game
             return new P2(sx, sz);
         }
 
-        void ProbeMobaSlot(int slot, Transform cap, float radius, bool live, bool draggable, float dt,
-            out bool hover, out bool tapPressed, out int pinchStartHand, out Vector3 pinchStartPos)
+        void ProbeMobaSlot(int slot, Transform cap, float radius, bool live, bool draggable, float dt, RemoteSlot mySlot,
+            out bool hover, out bool tapPressed, out int pinchStartHand, out Vector3 pinchStartPos, out bool startedByRay)
         {
-            hover = false; tapPressed = false; pinchStartHand = -1; pinchStartPos = default;
+            hover = false; tapPressed = false; pinchStartHand = -1; pinchStartPos = default; startedByRay = false;
             if (!cap || !cap.gameObject.activeInHierarchy) { mobaTouchWas[slot] = false; mobaAway[slot] = 9f; return; }
 
             var c = cap.position;
             var n = cap.up;
             bool touchNow = false;
+            bool nearAny = false;
             if (mr && mr.Active)
             {
-                for (int i = 0; i < 2; i++)
+                if (!mr.ControllerMode)
                 {
-                    var h = i == 0 ? mr.Left : mr.Right;
-                    if (!h.tracked) continue;
-                    bool pinchDown = i == 0 ? mr.PinchDownL : mr.PinchDownR;
-                    if (live && pinchDown && pinchStartHand < 0)
+                    for (int i = 0; i < 2; i++)
                     {
-                        var dp = h.pinchPoint - c;
-                        float alongP = Vector3.Dot(dp, n), latP = (dp - n * alongP).magnitude;
-                        if (latP < radius * 1.85f && alongP > -0.05f && alongP < 0.095f)
+                        var h = i == 0 ? mr.Left : mr.Right;
+                        if (!h.tracked) continue;
+                        var ptr = h.pinch ? h.pinchPoint : h.indexTip;
+                        if (Vector3.Distance(ptr, c) < 0.16f) nearAny = true;
+                        bool pinchDown = i == 0 ? mr.PinchDownL : mr.PinchDownR;
+                        if (live && pinchDown && pinchStartHand < 0)
                         {
-                            pinchStartHand = i; pinchStartPos = h.pinchPoint; hover = true;
+                            var dp = h.pinchPoint - c;
+                            float alongP = Vector3.Dot(dp, n), latP = (dp - n * alongP).magnitude;
+                            if (latP < radius * 1.85f && alongP > -0.05f && alongP < 0.095f)
+                            {
+                                pinchStartHand = i; pinchStartPos = h.pinchPoint; hover = true; startedByRay = false;
+                                PinchConsumedThisFrame = true;
+                            }
+                        }
+                        var d = ptr - c;
+                        float along = Vector3.Dot(d, n), lat = (d - n * along).magnitude;
+                        if (lat < radius * 1.65f && along > -0.045f && along < 0.095f) hover = true;
+                        if (!h.pinch && lat < radius * 1.45f && along > -0.045f && along < 0.016f) touchNow = true;
+                    }
+                }
+                // 两只手均不在近手范围内（或处于手柄激光模式）时，仅听从 ConsoleDeck 同帧单赢家远距焦点仲裁
+                if (!nearAny && pinchStartHand < 0 && !hover && !touchNow && remoteWinner == mySlot)
+                {
+                    hover = true;
+                    ActiveRayHitWorld = c;
+                    ActiveRayHand = mr.ControllerMode ? mr.LastPointerHand : -1;
+                    if (live && mr.PinchDown)
+                    {
+                        int ph = mr.PinchDownR ? 1 : (mr.PinchDownL ? 0 : (mr.LastPointerHand >= 0 ? mr.LastPointerHand : 1));
+                        if (mr.ControllerMode) mr.Haptic(ph, 0.24f, 0.035f);
+                        if (draggable)
+                        {
+                            pinchStartHand = ph;
+                            pinchStartPos = c;
+                            startedByRay = true;
+                            PinchConsumedThisFrame = true;
+                        }
+                        else if (Time.time - mobaCooldown[slot] > 0.35f)
+                        {
+                            tapPressed = true;
+                            mobaCooldown[slot] = Time.time;
+                            PinchConsumedThisFrame = true;
                         }
                     }
-                    var ptr = h.pinch ? h.pinchPoint : h.indexTip;
-                    var d = ptr - c;
-                    float along = Vector3.Dot(d, n), lat = (d - n * along).magnitude;
-                    if (lat < radius * 1.65f && along > -0.045f && along < 0.095f) hover = true;
-                    if (!h.pinch && lat < radius * 1.45f && along > -0.045f && along < 0.016f) touchNow = true;
                 }
             }
             else if (UnityEngine.InputSystem.Mouse.current != null)
@@ -2251,7 +2643,7 @@ namespace WarTable.Game
                 }
             }
 
-            if (pinchStartHand < 0 && touchNow && !mobaTouchWas[slot] && mobaAway[slot] > 0.18f && live && Time.time - mobaCooldown[slot] > 0.55f)
+            if (pinchStartHand < 0 && touchNow && !mobaTouchWas[slot] && mobaAway[slot] > 0.12f && live && Time.time - mobaCooldown[slot] > 0.35f)
             {
                 tapPressed = true;
                 mobaCooldown[slot] = Time.time;

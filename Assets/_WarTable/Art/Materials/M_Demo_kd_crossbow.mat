@@ -24,7 +24,7 @@ Material:
     serializedVersion: 3
     m_TexEnvs:
     - _BaseMap:
-        m_Texture: {fileID: 2800000, guid: d8943ceb1f39b4cc58602005637ac2ca, type: 3}
+        m_Texture: {fileID: 2800000, guid: a98cdd81a25604517a46c761644473fa, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _EmissionMap:
@@ -37,6 +37,7 @@ Material:
     - _Ambient: 0.54
     - _Cull: 2
     - _Cutoff: 0
+    - _Desat: 0.06
     - _DryBrushStrength: 0.18
     - _Flash: 0
     - _Gloss: 0.16
@@ -46,6 +47,7 @@ Material:
     - _HazeAmount: 0
     - _HazeEnd: 16
     - _HazeStart: 4
+    - _MatMask: 1
     - _MetalBoost: 0.45
     - _MicroRelief: 0.35
     - _ModelHeight: 2

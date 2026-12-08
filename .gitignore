@@ -43,6 +43,14 @@
 !/ArtSource/Tokens/
 /ArtSource/Tokens/*
 !/ArtSource/Tokens/emblem_*
+# 12-08：兵种材质分区遮罩标记（GrimDioramaOverhaul.ApplyMatMask 检查它；缺了会把 18 个兵种的 _MatMask 关掉）——只收 matmask.txt，模型 / 参考图不入库
+!/ArtSource/Grim/
+/ArtSource/Grim/*
+!/ArtSource/Grim/chars/
+/ArtSource/Grim/chars/*
+!/ArtSource/Grim/chars/models/
+/ArtSource/Grim/chars/models/*/*
+!/ArtSource/Grim/chars/models/*/matmask.txt
 #   Space/bodyfit.json  深空兵种的手臂修正角度（DemoFigures 搭预制体时读）；Space 下的驱动脚本是做这个风格时的流水线记录
 !/ArtSource/Space/
 /ArtSource/Space/*

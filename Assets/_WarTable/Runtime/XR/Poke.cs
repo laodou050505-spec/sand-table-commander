@@ -9,7 +9,7 @@ namespace WarTable.XR
     /// </summary>
     public static class Poke
     {
-        public const float Depth = 0.02f;
+        public const float Depth = 0.032f;
 
         /// <summary>食指尖是否碰着 t 本地 xy 平面上的矩形 hit。</summary>
         public static bool Touch(Transform t, Rect hit, in HandState h)
@@ -23,7 +23,7 @@ namespace WarTable.XR
         }
 
         /// <summary>食指尖悬在按钮前方 Hover 以内（还没碰上）：界面层提前把按钮点亮，告诉玩家“再往前就按下了”。</summary>
-        public const float Hover = 0.08f;
+        public const float Hover = 0.10f;
         public static bool Near(Transform t, Rect hit, in HandState h)
         {
             if (!t || !h.tracked || h.pinch || !t.gameObject.activeInHierarchy) return false;

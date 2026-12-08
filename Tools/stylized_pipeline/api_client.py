@@ -134,6 +134,52 @@ def generate_image(cfg: EnvConfig, prompt: str, model: str, out_path: pathlib.Pa
     raise RuntimeError(f"多次重试后生图仍失败: {out_path.name}")
 
 
+def edit_image(cfg: EnvConfig, prompt: str, model: str, image_path: pathlib.Path, out_path: pathlib.Path,
+               size: str = "1024x1024", input_fidelity: str = "high") -> pathlib.Path:
+    """调用 Lumina OpenAI 兼容 /images/edits（multipart：image + model/prompt/size/n），格式与映纹工坊 generate() 一致。
+    付费请求：只在 429 限流（未受理、不计费）时退避重发；超时 / 5xx / 其他错误一律直接抛出，由调用方人工决定是否重跑。"""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    url = f"{cfg.lumina_base}/images/edits"
+    fields = {"model": model, "prompt": prompt, "size": size, "n": "1"}
+    if input_fidelity:
+        fields["input_fidelity"] = input_fidelity
+    boundary = f"----WTBoundary{uuid.uuid4().hex}"
+    parts = []
+    for k, v in fields.items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode("utf-8"))
+    parts.append(
+        f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{image_path.name}"\r\n'
+        f"Content-Type: image/png\r\n\r\n".encode("utf-8"))
+    parts.append(image_path.read_bytes())
+    parts.append(f"\r\n--{boundary}--\r\n".encode("utf-8"))
+    payload = b"".join(parts)
+    headers = {"Authorization": f"Bearer {cfg.lumina_key}", "User-Agent": UA,
+               "Content-Type": f"multipart/form-data; boundary={boundary}"}
+    for _ in range(4):
+        req = urllib.request.Request(url, method="POST", data=payload, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=420) as resp:
+                res = json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as e:
+            txt = e.read().decode("utf-8", errors="replace")
+            if e.code == 429 or "rate limit" in txt.lower():
+                print(f"  [Lumina 429 退避] 等待 20s 再提交 {out_path.name}...", flush=True)
+                time.sleep(20)
+                continue
+            raise RuntimeError(f"HTTP {e.code} images/edits: {txt[:400]}")
+        items = res.get("data") or []
+        if not items:
+            raise RuntimeError(f"Lumina 返回空 data 字段: {str(res)[:300]}")
+        first = items[0]
+        if first.get("b64_json"):
+            out_path.write_bytes(base64.b64decode(first["b64_json"]))
+            return out_path
+        if first.get("url") and download_file(first["url"], out_path):
+            return out_path
+        raise RuntimeError(f"未知的 Lumina 图片响应格式: {str(first)[:240]}")
+    raise RuntimeError(f"连续限流，放弃 {out_path.name}（未计费）")
+
+
 # ---------------------------------------------------------------------------
 # Tripo OpenAPI v3 / v2（上传、四视图、P2、Smart UV、自动绑骨、动作重定向）
 # ---------------------------------------------------------------------------

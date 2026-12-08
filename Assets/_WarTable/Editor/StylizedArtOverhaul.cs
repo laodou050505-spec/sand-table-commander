@@ -433,7 +433,7 @@ namespace WarTable.EditorTools
             Debug.Log("[StylizedArtOverhaul] 秋日暖金石板奇幻战场重塑 + 全军去底座换柔和阴影全部完成！");
         }
 
-        static void RebuildP2PrefabFromFBX(string prefabName, string modelDirName, float targetHeight, float yawDeg)
+        internal static void RebuildP2PrefabFromFBX(string prefabName, string modelDirName, float targetHeight, float yawDeg)
         {
             string fbxCheck = $"{WTArt.P2Dst}/{modelDirName}/lod0.fbx";
             if (!System.IO.File.Exists(fbxCheck))
@@ -600,35 +600,7 @@ namespace WarTable.EditorTools
                 "kd_knight", "kd_archer", "kd_swordsman", "kd_footman", "kd_spearman",
                 "cl_warrior", "cl_hunter", "cl_berserker", "cl_wolfrider", "cl_pikeman",
             };
-            foreach (string hid in sculptedHeroes)
-            {
-                var pf = DemoFigures.Build(hid);
-                if (!pf)
-                {
-                    Debug.LogWarning($"[StylizedArtOverhaul] 重建角色预制体失败: {hid}");
-                    continue;
-                }
-                string pfPath = DemoFigures.PrefabPath(hid, null);
-                var editRoot = PrefabUtility.LoadPrefabContents(pfPath);
-                try
-                {
-                    var rig = editRoot.GetComponent<FigureRig>();
-                    if (rig)
-                    {
-                        rig.EnsureSockets();
-                        if (rig.rider)
-                        {
-                            var ik = rig.rider.GetComponent<FigureHandIK>() ?? rig.rider.gameObject.AddComponent<FigureHandIK>();
-                            ik.shoulderAbduct = hid.StartsWith("cl_") ? 11f : 9f;
-                            ik.shoulderForward = 5f;
-                            ik.twoHandGripWeight = 0.68f;
-                            ik.maxHeadLookDeg = 22f;
-                        }
-                    }
-                    PrefabUtility.SaveAsPrefabAsset(editRoot, pfPath);
-                }
-                finally { PrefabUtility.UnloadPrefabContents(editRoot); }
-            }
+            foreach (string hid in sculptedHeroes) RebuildTroopPrefab(hid);
 
             // 4. 确保其余 6 个原版兵种也去底座并挂接柔和投影、以及重置预览站位
             StripBasesAndAttachContactShadowAllFigures();
@@ -648,7 +620,39 @@ namespace WarTable.EditorTools
             Debug.Log("[StylizedArtOverhaul] 全军手办重塑、古堡无叶石墙与 StylizedMini 着色器升级全部完成！");
         }
 
-        static void RefreshDemoMaterial(string kind, string name)
+        /// <summary>按新 FBX 重建兵种预制体（GUID 不变）并补上握持挂点 + 手部 IK。GrimDioramaOverhaul 的写实兵种也走这里。</summary>
+        internal static bool RebuildTroopPrefab(string hid)
+        {
+            var pf = DemoFigures.Build(hid);
+            if (!pf)
+            {
+                Debug.LogWarning($"[StylizedArtOverhaul] 重建角色预制体失败: {hid}");
+                return false;
+            }
+            string pfPath = DemoFigures.PrefabPath(hid, null);
+            var editRoot = PrefabUtility.LoadPrefabContents(pfPath);
+            try
+            {
+                var rig = editRoot.GetComponent<FigureRig>();
+                if (rig)
+                {
+                    rig.EnsureSockets();
+                    if (rig.rider)
+                    {
+                        var ik = rig.rider.GetComponent<FigureHandIK>() ?? rig.rider.gameObject.AddComponent<FigureHandIK>();
+                        ik.shoulderAbduct = hid.StartsWith("cl_") ? 11f : 9f;
+                        ik.shoulderForward = 5f;
+                        ik.twoHandGripWeight = 0.68f;
+                        ik.maxHeadLookDeg = 22f;
+                    }
+                }
+                PrefabUtility.SaveAsPrefabAsset(editRoot, pfPath);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(editRoot); }
+            return true;
+        }
+
+        internal static void RefreshDemoMaterial(string kind, string name)
         {
             string texDir = $"{DemoFigures.Dir}/{kind}/{name}_tex";
             Texture2D tex = null;
