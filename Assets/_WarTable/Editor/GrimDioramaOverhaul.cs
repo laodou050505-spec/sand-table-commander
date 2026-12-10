@@ -133,6 +133,7 @@ namespace WarTable.EditorTools
             ("Tree_Oak_B", "Tree_Oak_A", 0.068f, 45f),
             ("Tree_Pine_A", "Tree_Pine_A", 0.088f, 0f),
             ("Tree_Pine_B", "Tree_Pine_A", 0.092f, 30f),
+            ("Windmill", "Windmill", 0.088f, 264f),   // 12-10 用户：旧卡通风车顶盖开洞、叶片穿屋顶 → 战锤写实版重生成（高度沿用 0.088；朝向按网格实测风轮方位差 +84° 校正，正对沙盘东南）
         };
 
         /// <summary>只重建 Blender 已装配（ArtSource/Grim/models/&lt;模型&gt;/assembled.txt）的写实模型；没有就什么都不动。</summary>
@@ -463,6 +464,8 @@ namespace WarTable.EditorTools
                 if (m.HasProperty("_RimColor")) m.SetColor("_RimColor", new Color(0.66f, 0.68f, 0.72f));
                 if (m.HasProperty("_ShadowColor")) m.SetColor("_ShadowColor", new Color(0.17f, 0.155f, 0.14f));
                 if (m.HasProperty("_Ambient")) m.SetFloat("_Ambient", 0.5f);
+                // 12-10 用户：风车背面叶片只剩框架。Tripo 生成的帆布是单面片，背面剔除后从塔后看不见；MiniLit 背面会翻法线，双面画就行
+                if (name == "M_Windmill" && m.HasProperty("_Cull")) m.SetFloat("_Cull", 0f);
                 EditorUtility.SetDirty(m);
                 AssetDatabase.SaveAssetIfDirty(m);
                 n++;

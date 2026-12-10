@@ -22,6 +22,9 @@ SLICE_MODELS = PROJ / "ArtSource" / "StylizedCartoon" / "models"
 AUTUMN_MODELS = PROJ / "ArtSource" / "StylizedCartoon" / "autumn_scene" / "models"
 GRIM_MODELS = PROJ / "ArtSource" / "Grim" / "models"   # 12-08 战锤写实微缩重生成（generate_grim_assets.py）
 GRIM_CHARS = PROJ / "ArtSource" / "Grim" / "chars" / "models"   # 12-08 战锤写实 18 兵种（generate_grim_roster.py）
+# 12-10 风车重生成：Tripo 烘出的 albedo 明度只有参考图的 0.57 倍（p50 0.138 vs 0.244，城门/主堡约 0.9 倍），
+# 实机里塔身和锥顶整片发黑。这里在装配时按模型做一次线性光提亮，重生成也不会丢。
+GRIM_ALBEDO_LIFT = {"Windmill": 1.55}
 BACKUP_DIR = PROJ / "ArtSource" / "StylizedCartoon" / "backup_orig"
 TROOPS_DIR = PROJ / "Assets" / "_WarTable" / "Art" / "Models" / "Demo" / "troops"
 PROPS_DIR = PROJ / "Assets" / "_WarTable" / "Art" / "Models" / "Demo" / "props"
@@ -638,6 +641,19 @@ def process_prop(name: str):
     print(f"[{name}] 武器导出成功! tex={tex_path}")
 
 
+def apply_albedo_lift(png_path: pathlib.Path, gain: float):
+    """在 Blender 线性缓冲里乘增益后按原 sRGB 编码写回（不碰色彩管理，避免二次 gamma）。"""
+    img = bpy.data.images.load(str(png_path))
+    before = list(img.pixels[0:3])
+    n = len(img.pixels)
+    img.pixels[:] = [min(1.0, x * gain) for x in img.pixels]
+    img.filepath_raw = str(png_path)
+    img.file_format = "PNG"
+    img.save()
+    bpy.data.images.remove(img)
+    print(f"[提亮] {png_path.name}: gain={gain} 像素 {n // 4} 首像素 {before} -> {[min(1.0, x * gain) for x in before]}")
+
+
 def process_building(name: str, src_root: pathlib.Path = None):
     models_base = src_root or SLICE_MODELS
     folder = models_base / name
@@ -702,6 +718,8 @@ def process_building(name: str, src_root: pathlib.Path = None):
 
     # 贴图另存为 albedo.png
     save_first_texture([obj], out_dir / "albedo.png", max_dim=2048)
+    if name in GRIM_ALBEDO_LIFT:
+        apply_albedo_lift(out_dir / "albedo.png", GRIM_ALBEDO_LIFT[name])
 
     # 等比缩放到原边界盒内，底部 Z 对齐原 min_z（全新资产统一落底 z=-0.5、高度 1.0），水平居中
     pts = [v.co for v in obj.data.vertices]

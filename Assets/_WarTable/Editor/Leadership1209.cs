@@ -78,6 +78,7 @@ namespace WarTable.EditorTools
             // 风车
             WTCapture.Shot($"{dir}/a_windmill.png", L(-52f, H(-71f, 45f) + 16f, 30f), L(-71f, H(-71f, 45f) + 4f, 45f), 40f, 1600, 1000, bg);
             WTCapture.Shot($"{dir}/a_windmill_side.png", L(-60f, H(-71f, 45f) + 9f, 62f), L(-71f, H(-71f, 45f) + 4f, 45f), 44f, 1600, 1000, bg);
+            WTCapture.Shot($"{dir}/a_windmill_back.png", L(-86f, H(-71f, 45f) + 12f, 60f), L(-71f, H(-71f, 45f) + 4f, 45f), 44f, 1600, 1000, bg);   // 12-10 背面叶片（单面帆布）
             // 四边布景带（从场内斜俯看出去）
             WTCapture.Shot($"{dir}/b_edge_near.png", L(0f, 34f, 20f), L(0f, 0f, 60f), 62f, 1600, 1000, bg);
             WTCapture.Shot($"{dir}/b_edge_far.png", L(0f, 34f, -20f), L(0f, 0f, -60f), 62f, 1600, 1000, bg);

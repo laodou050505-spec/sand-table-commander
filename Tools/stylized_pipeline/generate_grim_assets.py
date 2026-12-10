@@ -123,6 +123,21 @@ ASSETS = {
             "Flat clean bottom at the roots."
         ),
     },
+    "Windmill": {
+        "faces": 14000,
+        "prompt": (
+            # 12-10 用户：“风车确实模型有问题，去重新生成” —— 旧卡通版顶盖有个大洞、四叶风轮从洞里穿出来还跟屋顶相交。
+            #          新版把顶盖做成实心锥顶，风轮整组装在锥顶正前方的铁轴上，叶片整根贴轴，不许有洞、缺板或穿插。
+            f"{GRIM_STYLE} Three-quarter front view of a weathered dark-fantasy medieval timber-and-stone windmill: "
+            "a stout tapered round tower of soot-stained cold grey and dull ochre rough-dressed masonry, "
+            "eroded chipped block corners, dark moss and grime in the mortar joints, a heavy dark oak gallery band with exposed blackened timber beams, "
+            "a few narrow arched slit windows with a faint dull amber glow, "
+            "a COMPLETELY SOLID pointed conical cap roof laid in dark weathered slate shingles with a small iron finial on top and NO opening, NO hole, NO skylight anywhere, "
+            "and one complete four-blade timber wind wheel with solid dark canvassed sails on a heavy iron axle projecting straight out of the front face of the cap, "
+            "all four sails fully framed, fully canvassed and rigidly attached to the axle hub, none of them passing through the roof or cutting into it. "
+            "Flat clean bottom at the stone foundation."
+        ),
+    },
     "Tree_Oak_A": {
         "faces": 8000,
         "prompt": (
