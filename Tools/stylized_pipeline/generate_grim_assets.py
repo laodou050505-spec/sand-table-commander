@@ -27,7 +27,8 @@ TEX_UNITY_DIR = PROJ / "Assets" / "_WarTable" / "Art" / "Textures" / "Grim"
 
 TEX_COMMON = (
     "Perfectly flat front-on orthographic texture scan, zero perspective, no horizon, no directional cast shadows, "
-    "soft even overcast diffuse light, seamless tileable game texture. "
+    "keep painted light-and-shadow depth inside every block, crack and joint (deeply shaded recesses, lit top bevels; 12-09 领导：光影要保留), "
+    "but no single long directional cast shadow so it still tiles seamlessly; seamless tileable game texture. "
     "Realistic professionally hand-painted 28mm tabletop wargaming terrain finish: muted desaturated cold palette, "
     "dark wash pooled in every joint and crack, subtle pale drybrushed edges. No text, no watermark."
 )
@@ -50,8 +51,9 @@ GRIM_STYLE = (
     "looks like a professionally hand-painted display model photographed in a studio: muted desaturated earthy palette, "
     "dark wash shading pooled in every crevice and joint, subtle pale drybrushed edge highlights, chipped weathered stone, "
     "soot stains, faint dark moss, tarnished metal. Realistic architectural proportions, NOT cartoon, NOT chibi, NOT toy-like, no oversized bevels. "
+    "KEEP strong sculpted light and shadow on the model itself: a clear directional key light from the upper left, deep painted shadows and ambient occlusion in every recess, crisp lit top edges and bevels, so the form reads with real depth (do NOT flatten or de-light it); only the background stays clean. "
     "Centered on a completely empty pure solid white (#FFFFFF) background. "
-    "NO ground plane, NO grass slab, NO round base, NO pedestal, NO cast shadow, NO text, NO watermark."
+    "NO ground plane, NO grass slab, NO round base, NO pedestal, NO cast shadow on the background, NO text, NO watermark."
 )
 
 WEAPON_STYLE = (
@@ -59,7 +61,8 @@ WEAPON_STYLE = (
     "tarnished battle-worn steel with dark wash in the grooves and subtle pale drybrushed edge nicks, scuffed dark leather, muted desaturated palette, "
     "realistic proportions, NOT cartoon, NOT chunky toy, no glowing gems, no runes. "
     "Shown perfectly vertical and centered, hilt / haft end pointing straight down and blade / head pointing straight up, flat side facing the camera, "
-    "on a completely empty pure solid white (#FFFFFF) background, no hand holding it, no shadow, no text, no watermark."
+    "KEEP strong sculpted light and shadow on the model itself: a clear directional key light from the upper left, deep painted shadows and ambient occlusion in every recess, crisp lit top edges and bevels, so the form reads with real depth (do NOT flatten or de-light it); only the background stays clean. "
+    "on a completely empty pure solid white (#FFFFFF) background, no hand holding it, no cast shadow on the background, no text, no watermark."
 )
 
 ASSETS = {

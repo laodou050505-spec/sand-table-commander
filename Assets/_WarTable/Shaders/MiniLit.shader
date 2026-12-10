@@ -1,6 +1,7 @@
 // 《将军沙盘》彩绘微缩模型着色器（URP）
 //  - 12-08 战锤写实微缩涂装（_GrimMini = 1）：墨洗暗部 + GGX 粗糙度分级 + 屏幕空间曲率棱边磨损（WarTableGrim.hlsl，零额外采样）
 //  - 12-08 _STONE_DETAIL（只给两座主堡）：MR 1:1 放大模式近看补细石纹，多读一张 1024 灰度图；不开的材质零额外采样
+//  - 12-09 _Fade（默认 0 = 不透明）：草丛里有己方兵时 BushVeil 用 MaterialPropertyBlock 把那丛灌木网点镂空成半透明（不排序、不加 Pass，深度预通道同步镂空）
 //  - P2 贴图本身带手绘明暗，这里只加柔和的整体受光：半兰伯特 + 柔和过渡，暗部偏冷灰，不死黑
 //  - 哑光清漆的弱高光（_Gloss）、边缘光、顶点色（合并网格用）、自发光
 //  - _TeamColor：底座色圈等需要队伍色的部分用顶点色 a 通道做遮罩
@@ -28,6 +29,7 @@ Shader "WarTable/MiniLit"
         _WorldTint ("世界色调（门后世界整体染色，如黄昏城堡）", Color) = (1,1,1,1)
         _Desat ("写实重涂：压饱和（只在写实画风下生效）", Range(0,1)) = 0
         _Alpha ("透明度(配合 Fade)", Range(0,1)) = 1
+        _Fade ("网点镂空（0 = 不透明；草丛透出己方兵）", Range(0,1)) = 0
         [Toggle(_STONE_DETAIL)] _StoneDetail ("石纹细节（只给主堡：放大模式近看）", Float) = 0
         [NoScaleOffset] _DetailMap ("石纹细节图（线性灰度，均值 0.5）", 2D) = "gray" {}
         _DetailScale ("石纹平铺（每个贴图 UV 单位多少格）", Float) = 8
@@ -61,10 +63,17 @@ Shader "WarTable/MiniLit"
             float4 _BaseMap_ST;
             half4 _BaseColor, _ShadowColor, _SheenColor, _RimColor, _EmissionColor, _HazeColor, _WorldTint;
             float _HazeStart, _HazeEnd, _HazeAmount, _DetailScale;
-            half _StoneDetail, _DetailStrength;
+            half _StoneDetail, _DetailStrength, _Fade;
             half _Cutoff, _UseVertexColor, _ShadeSoft, _Gloss, _GlossSize, _Sheen, _RimPower, _RimStrength, _Ambient, _Flash, _Alpha, _Desat;
             half _Cull, _StencilRef, _StencilComp, _StencilReadMask;
         CBUFFER_END
+        // 4×4 Bayer 网点阈值（屏幕像素）：clip(阈值 - _Fade) → 去掉 _Fade 比例的像素
+        half WTBayer4(float2 px)
+        {
+            const half m[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+            uint2 q = (uint2)px & 3u;
+            return (m[q.y * 4u + q.x] + 0.5h) * (1.0h / 16.0h);
+        }
         ENDHLSL
 
         Pass
@@ -136,6 +145,7 @@ Shader "WarTable/MiniLit"
                 #if defined(_ALPHATEST_ON)
                 if (_Cutoff > 0) clip(tex.a - _Cutoff);
                 #endif
+                if (_Fade > 0.001h) clip(WTBayer4(i.positionCS.xy) - _Fade);
                 float3 n = normalize(i.normalWS) * (facing > 0 ? 1 : -1);
                 float3 v = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
@@ -267,7 +277,7 @@ Shader "WarTable/MiniLit"
             struct A { float4 positionOS : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct V { float4 positionCS : SV_POSITION; UNITY_VERTEX_OUTPUT_STEREO };
             V vert(A v) { V o; UNITY_SETUP_INSTANCE_ID(v); UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o); o.positionCS = TransformObjectToHClip(v.positionOS.xyz); return o; }
-            half4 frag(V i) : SV_Target { return 0; }
+            half4 frag(V i) : SV_Target { if (_Fade > 0.001h) clip(WTBayer4(i.positionCS.xy) - _Fade); return 0; }
             ENDHLSL
         }
     }

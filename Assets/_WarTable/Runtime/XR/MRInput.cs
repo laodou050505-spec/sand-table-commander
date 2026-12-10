@@ -62,6 +62,8 @@ namespace WarTable.XR
         // ── 编辑器里的假手（11-16）：新交互（点按钮、拿信标、戳兵、双手抓战场）在电脑上没法试 → 开关 PlayerPrefs "wartable.simhands" = 1 时，
         //    编辑器里也算“头显模式”：头 = SimEye（座位预览相机），两只手的位置 / 捏合由测试脚本填（SimHand / SimGlide）。真机上这段不起作用。
         public static bool Sim;
+        /// <summary>12-10 测试开关：假手模式下也让控制台走远距注视仲裁（眼睛看按钮 + 身侧捏合）。只有测试脚本会打开，真机上 Sim 为 false，这个开关不起作用。</summary>
+        public static bool SimRemote;
         public static HandState SimL, SimR;
         public static Transform SimEye;
         struct SimMove { public int side; public Vector3 a, b; public float t0, dur; public bool pinch, release; }
@@ -80,7 +82,7 @@ namespace WarTable.XR
             => simMoves.Add(new SimMove { side = side, a = a, b = b, t0 = -1f, dur = Mathf.Max(0.01f, dur), pinch = pinch, release = release });
         public static bool SimBusy => simMoves.Count > 0;
 
-        void Awake() { Sim = Application.isEditor && PlayerPrefs.GetInt("wartable.simhands", 0) == 1; if (Sim) { SimL = SimR = default; simMoves.Clear(); } }
+        void Awake() { Sim = Application.isEditor && PlayerPrefs.GetInt("wartable.simhands", 0) == 1; SimRemote = false; if (Sim) { SimL = SimR = default; simMoves.Clear(); } }
 
         void SimUpdate()
         {

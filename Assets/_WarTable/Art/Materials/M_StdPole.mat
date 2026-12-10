@@ -27,6 +27,10 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _DetailMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _EmissionMap:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
@@ -37,6 +41,10 @@ Material:
     - _Ambient: 0.45
     - _Cull: 2
     - _Cutoff: 0
+    - _Desat: 0
+    - _DetailScale: 8
+    - _DetailStrength: 0.5
+    - _Fade: 0
     - _Flash: 0
     - _Gloss: 0.16
     - _GlossSize: 32
@@ -50,6 +58,7 @@ Material:
     - _StencilComp: 8
     - _StencilReadMask: 255
     - _StencilRef: 0
+    - _StoneDetail: 0
     - _UseVertexColor: 0
     m_Colors:
     - _BaseColor: {r: 0.24, g: 0.17, b: 0.12, a: 1}

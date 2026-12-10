@@ -21,20 +21,21 @@ namespace WarTable.Game
             "KingdomStandard", "ClanStandard"
         };
 
+        // 12-09 领导反馈“光影效果要保留、整体还不够”：原表里有 "Prop"（所有布景的上级节点都叫 Props）和 Bush / Tent / Rock / Fence 等，
+        // 加上“最长边 < 8.5 码不投影”，沙盘上除了树塔房子几乎全没影子、像贴在地上。现在只关真正扁平 / 细碎 / 特效类的投影。
         static readonly string[] NoShadowKeywords =
         {
-            "Cloud", "Floating", "Debris", "Stake", "Spike", "Merlon", "TMerlon",
-            "Bracket", "Brace", "Rail", "Grass", "Flower", "Bush", "Foam",
+            "Cloud", "Floating", "Debris", "Grass", "Flower", "Foam",
             "Water", "Smoke", "Flame", "Badge", "Scatter", "Crop", "Wheat",
-            "Pillar", "Plinth", "Prop", "EndCap",
-            "Rock", "Crate", "Sandbag", "Lamp", "Spire", "Crystal", "Barrier",
-            "Woodpile", "Barrel", "Haystack", "Fence", "Sign", "Tent"
+            "Plinth", "Sign", "Ember", "Ash", "Decal", "Puddle"
         };
 
         static readonly string[] KeepShadowKeywords =
         {
             "Tree_Oak", "Tree_Pine", "Tower", "Keep", "Gate",
-            "Chapel", "Cottage", "Windmill", "Stronghold", "Castle", "Citadel"
+            "Chapel", "Cottage", "Windmill", "Stronghold", "Castle", "Citadel",
+            "Bush", "Tent", "Rock", "Statue", "House", "Hut", "Wagon", "Haystack", "Woodpile",
+            "Barrel", "Crate", "Fence", "Palisade", "Stake", "Spike", "Wall", "Merlon", "Cliff", "Arch", "Well"
         };
 
         static readonly string[] SmallPropLodKeywords =
@@ -501,9 +502,10 @@ namespace WarTable.Game
                 depth++;
             }
 
-            if (hitKeep) return maxDim < 0.045f;
+            // 沙盘本地 1 码 = 1 cm（开局时沙盘是原始尺寸）：保留类短于 0.5 码、其余短于 1.2 码才关（碎石子、小装饰）
+            if (hitKeep) return maxDim < 0.005f;
             if (hitNoShadow) return true;
-            return maxDim < 0.085f;
+            return maxDim < 0.012f;
         }
     }
 }

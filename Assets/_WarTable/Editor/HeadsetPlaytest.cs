@@ -379,6 +379,140 @@ namespace WarTable.EditorTools
                 "左侧奇幻军团棋座 食指拍按【奇兵】成功高亮选中该军团");
             yield return CaptureShot("xr_01_deploy_deck.png", game);
 
+            // 1b. 12-10 恢复的“转换战场”：布阵期食指戳左台前排的铭牌（中古 / 哥特 …，实机玩家点的就是它），
+            //     第一下点亮“再点一次确认”（左台条幅会变成确认提示），6 秒内再点同一个才换；小人本身也一样能点。
+            //     这里把整排铭牌挨个走一遍：单点不换 → 换到别的只改确认对象 → 再点才换 → 每个就绪时代都换一次 → 换回中古。
+            string[] EraZh = { "中古", "哥特", "现代", "未来", "深空" };
+            IEnumerator EraWait(int want)
+            {
+                float lim = Time.realtimeSinceStartup + 4f;
+                while ((Settings.Era != want || game.Now != WarGame.Phase.Deploy) && Time.realtimeSinceStartup < lim) yield return null;
+                yield return new WaitForSecondsRealtime(0.8f);
+                if (game.tutorial) game.tutorial.Stop();
+            }
+            if (Settings.Ready(1) && Settings.Ready(2))
+            {
+                yield return TapButton(1, game.deck.EraTagTop(1));
+                Check(Settings.Era == 0, $"转换战场：戳「哥特」铭牌第一下只点亮确认提示、不换战场 (Era={Settings.Era})");
+                yield return CaptureShot("xr_01a_era_armed.png", game);   // 点亮状态：橙色「再点确认」+ 左台条幅的确认提示
+                yield return TapButton(1, game.deck.EraTagTop(2));
+                Check(Settings.Era == 0, $"转换战场：点亮后改戳「现代」铭牌只改确认对象、不会误换 (Era={Settings.Era})");
+                yield return TapButton(1, game.deck.EraTagTop(2));
+                yield return EraWait(2);
+                Check(Settings.Era == 2 && game.Now == WarGame.Phase.Deploy, $"转换战场：再点「现代」铭牌换成现代战场、仍在布阵期 (Era={Settings.Era}, Now={game.Now})");
+                yield return CaptureShot("xr_01b_era2.png", game);
+            }
+            for (int e = 0; e < Settings.Eras; e++)
+            {
+                if (!Settings.Ready(e)) continue;
+                if (Settings.Era == e) continue;
+                yield return TapButton(1, game.deck.EraTagTop(e));
+                Check(Settings.Era != e, $"转换战场：戳「{EraZh[e]}」铭牌第一下不换 (Era={Settings.Era})");
+                yield return TapButton(1, game.deck.EraTagTop(e));
+                yield return EraWait(e);
+                Check(Settings.Era == e && game.Now == WarGame.Phase.Deploy, $"转换战场：再点「{EraZh[e]}」铭牌换到该时代、仍在布阵期 (Era={Settings.Era}, Now={game.Now})");
+                yield return CaptureShot($"xr_01c_era{e}.png", game);
+            }
+            // 近手捏合：手先悬在铭牌上方（控制台接住这只手，不让沙盘被抓走），再捏一下 → 直接换，不用二次确认
+            IEnumerator PinchAt(int hand, Vector3 top)
+            {
+                Vector3 hi = top + Vector3.up * 0.06f, lo = top + Vector3.up * 0.019f;   // 0.019 > 戳按阈值 0.016：只悬停、不算戳
+                MRInput.SimHand(hand, hi, false);
+                yield return new WaitForSecondsRealtime(0.25f);
+                MRInput.SimGlide(hand, hi, lo, 0.14f, false, false);
+                while (MRInput.SimBusy) yield return null;
+                yield return new WaitForSecondsRealtime(0.2f);
+                MRInput.SimHand(hand, lo, true);
+                yield return new WaitForSecondsRealtime(0.12f);
+                MRInput.SimHand(hand, lo, false);
+                yield return new WaitForSecondsRealtime(0.1f);
+                MRInput.SimHand(hand, top + Vector3.up * 0.08f, false);
+                yield return new WaitForSecondsRealtime(0.12f);
+                MRInput.SimHide(hand);
+                yield return new WaitForSecondsRealtime(0.32f);
+            }
+            if (Settings.Ready(1) && Settings.Era != 1)
+            {
+                yield return PinchAt(1, game.deck.EraTagTop(1));
+                yield return EraWait(1);
+                Check(Settings.Era == 1 && game.Now == WarGame.Phase.Deploy, $"转换战场：在「哥特」铭牌上近手捏合一下直接换 (Era={Settings.Era}, Now={game.Now})");
+            }
+            // 点亮后超过 6 秒再点：只重新点亮、不换（防止隔很久的误触）
+            if (Settings.Ready(2) && Settings.Era != 2)
+            {
+                int before = Settings.Era;
+                yield return TapButton(1, game.deck.EraTagTop(2));
+                yield return new WaitForSecondsRealtime(6.4f);
+                yield return TapButton(1, game.deck.EraTagTop(2));
+                yield return new WaitForSecondsRealtime(0.8f);
+                Check(Settings.Era == before, $"转换战场：点亮「现代」超过 6 秒后再点只重新点亮、不换 (Era={Settings.Era})");
+            }
+            // 小人本身也照样能点：回到中古（后面的步骤都按中古棋盘来）
+            if (Settings.Era != 0 && Settings.Ready(0))
+            {
+                yield return TapButton(1, game.deck.EraTop(0));
+                yield return TapButton(1, game.deck.EraTop(0));
+                yield return EraWait(0);
+                Check(Settings.Era == 0 && game.Now == WarGame.Phase.Deploy, $"转换战场：连点两下「中古」小人换回 (Era={Settings.Era}, Now={game.Now})");
+            }
+            // 1c. 远距按法：眼睛看着铭牌、手垂在身侧捏一下（真机上手不凑近控制台时就是这样按）。
+            //     假手模式默认关掉远距仲裁；这里临时打开 MRInput.SimRemote，让注视射线走和真机同一套 EvaluateRemoteFocus。
+            if (Settings.Ready(0) && Settings.Ready(4))
+            {
+                MRInput.SimRemote = true;
+                Vector3 side = headPos + Vector3.down * 0.55f + Vector3.right * 0.42f;   // 右手垂在身侧
+                notes.Add($"远距测试：身侧手到控制台中心 {Vector3.Distance(side, game.deck.MainTop):F2} m、到中古铭牌 {Vector3.Distance(side, game.deck.EraTagTop(0)):F2} m");
+                // 逐块注视：远距焦点要准确锁在眼睛看的那一块（相邻铭牌中心只隔 3.8 cm）
+                for (int e = 0; e < Settings.Eras; e++)
+                {
+                    if (!Settings.Ready(e)) continue;
+                    LookFromHead(fly, game, headPos, game.deck.EraTagTop(e));
+                    yield return new WaitForSecondsRealtime(0.3f);
+                    Check(game.deck.RemoteEra == e, $"远距：注视「{EraZh[e]}」铭牌，焦点锁在这一块 (RemoteEra={game.deck.RemoteEra})");
+                }
+                // 注视「深空」+ 身侧捏合 → 直接换（捏合是明确手势，不用二次确认）
+                LookFromHead(fly, game, headPos, game.deck.EraTagTop(4));
+                yield return new WaitForSecondsRealtime(0.3f);
+                MRInput.SimHand(1, side, false);
+                yield return new WaitForSecondsRealtime(0.2f);
+                MRInput.SimHand(1, side, true);
+                yield return new WaitForSecondsRealtime(0.12f);
+                MRInput.SimHand(1, side, false);
+                yield return EraWait(4);
+                Check(Settings.Era == 4 && game.Now == WarGame.Phase.Deploy, $"远距：注视「深空」铭牌 + 身侧捏合一下换成深空 (Era={Settings.Era}, Now={game.Now})");
+                yield return CaptureShot("xr_01d_remote_space.png", game);
+                // 注视当前时代（★深空）再捏：不该有任何反应
+                LookFromHead(fly, game, headPos, game.deck.EraTagTop(4));
+                yield return new WaitForSecondsRealtime(0.3f);
+                MRInput.SimHand(1, side, true);
+                yield return new WaitForSecondsRealtime(0.12f);
+                MRInput.SimHand(1, side, false);
+                yield return new WaitForSecondsRealtime(1.2f);
+                Check(Settings.Era == 4, $"远距：注视当前时代「★深空」再捏不会重建战场 (Era={Settings.Era})");
+                // 手伸到左台旁边（近手区）时远距让位：眼睛看着铭牌也不锁焦点，防止近手操作时被视线抢走
+                Vector3 nearPod = game.deck.EraTagTop(0) + Vector3.up * 0.12f;
+                MRInput.SimHand(1, nearPod, false);
+                LookFromHead(fly, game, headPos, game.deck.EraTagTop(0));
+                yield return new WaitForSecondsRealtime(0.3f);
+                Check(game.deck.RemoteEra == -1, $"远距：手伸到台边时远距焦点让位给近手 (RemoteEra={game.deck.RemoteEra})");
+                MRInput.SimHide(1);
+                yield return new WaitForSecondsRealtime(0.3f);
+                // 注视「中古」+ 身侧捏合 → 换回（后面的步骤按中古棋盘来）
+                LookFromHead(fly, game, headPos, game.deck.EraTagTop(0));
+                yield return new WaitForSecondsRealtime(0.3f);
+                MRInput.SimHand(1, side, false);
+                yield return new WaitForSecondsRealtime(0.2f);
+                MRInput.SimHand(1, side, true);
+                yield return new WaitForSecondsRealtime(0.12f);
+                MRInput.SimHand(1, side, false);
+                yield return EraWait(0);
+                Check(Settings.Era == 0 && game.Now == WarGame.Phase.Deploy, $"远距：注视「中古」铭牌 + 身侧捏合换回 (Era={Settings.Era}, Now={game.Now})");
+                MRInput.SimHide(1);
+                MRInput.SimRemote = false;
+            }
+            if (game.board) LookFromHead(fly, game, headPos, game.board.TransformPoint(new Vector3(0f, 0.02f, 0.14f)));
+            yield return new WaitForSecondsRealtime(1.05f);
+
             // 2. 等过大按钮 0.8s 防误触，右手食指直拍“开战”进入 Fight
             yield return new WaitForSecondsRealtime(0.85f);
             yield return TapButton(1, game.deck.MainTop);

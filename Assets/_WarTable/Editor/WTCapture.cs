@@ -368,6 +368,13 @@ namespace WarTable.EditorTools
             Shot(Path.Combine(outDir, "12_immersive_keep.png"), eyeKeep, keepMid, 70f, 1600, 1000, new Color(0.48f, 0.52f, 0.56f));
             var eyeNear = board.TransformPoint(Local(1.2f, 43.4f)) + Vector3.up * 1.65f;
             Shot(Path.Combine(outDir, "12_immersive_keep_near.png"), eyeNear, keepMid + Vector3.down * 0.8f, 70f, 1600, 1000, new Color(0.48f, 0.52f, 0.56f));
+            // 12-09 第三人称跟随：站在首发骑士 (0, 29) 身后 4 码，脚下金色光圈标出被跟的兵
+            var ringGo = UnitFollow.MakeRing(board);
+            ringGo.transform.localPosition = new Vector3(0f, BoardMap.Height(0f, 29f) + 0.08f, 29f) * Y;
+            var unitChest = board.TransformPoint(Local(0f, 29f)) + Vector3.up * 1.1f;
+            var eyeFollow = board.TransformPoint(Local(0.8f, 33f)) + Vector3.up * 1.65f;
+            Shot(Path.Combine(outDir, "13_immersive_follow.png"), eyeFollow, unitChest + board.TransformDirection(Vector3.back) * 6f, 70f, 1600, 1000, new Color(0.48f, 0.52f, 0.56f));
+            Object.DestroyImmediate(ringGo);
             Debug.Log($"[WTCapture] 1:1 放大模式截图完成 scale={s:0.0} → " + outDir);
         }
 

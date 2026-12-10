@@ -1,4 +1,6 @@
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace WarTable.XR
 {
@@ -137,6 +139,17 @@ namespace WarTable.XR
             Debug.Log($"[WT-IN] stand-at {x:0},{z:0}");
         }
 
+        // 12-09 亲临战场 · 第三人称跟随（UnitFollow 每帧给出“玩家该站在哪”，这里把整个战场平滑地挪过去；不转向，防晕）
+        bool followGoal; double followX, followZ;
+        const float FollowRate = 2.6f, FollowMaxSpeed = 7.5f;   // 每秒追 2.6 倍差距；最快 7.5 m/s（真人跑步速度）
+        /// <summary>放大模式：这一帧要求玩家站到模拟层 (x, z)（码）。不调用的那一帧战场不动（玩家可以自己走）。</summary>
+        public void FollowGoal(double x, double z)
+        {
+            if (!Immersive) return;
+            followGoal = true;
+            followX = System.Math.Clamp(x, -BoardMap.HalfX + 2, BoardMap.HalfX - 2); followZ = System.Math.Clamp(z, -BoardMap.HalfZ + 2, BoardMap.HalfZ - 2);
+        }
+
         /// <summary>
         /// 进 / 出放大模式。进：记下桌面上的位置，沙盘放大到真人比例铺在地板上，玩家站在己方阵后（底线往里 12 码），面朝敌军；
         /// 出：回到原来桌面上的位置和大小。返回是否切换成功。
@@ -160,9 +173,32 @@ namespace WarTable.XR
             return true;
         }
 
+        float shadowT;
+        /// <summary>
+        /// 12-09 领导反馈“光影不够”：URP 阴影距离原来固定 3.8 米，桌面上整块沙盘也就一米多，同一张 1024 阴影图大半浪费在空处。
+        /// 桌面模式改成头到沙盘最远角的距离 + 15 cm（影子更清楚）。放大模式不管：ImmersiveStage 进出时自己设 45 米并还原。
+        /// 只在真机上改（编辑器里改渲染管线资源会写回磁盘）。
+        /// </summary>
+        void UpdateShadowRange()
+        {
+            if (Application.isEditor) return;
+            shadowT -= Time.deltaTime;
+            if (shadowT > 0f) return;
+            shadowT = 0.25f;
+            if (Immersive || !Placed || !board || !board.gameObject.activeInHierarchy) return;
+            if (GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset asset) return;
+            float hx = BoardMap.HalfX * BoardMap.Yard + 0.05f, hz = BoardMap.HalfZ * BoardMap.Yard + 0.05f, far = 0f;
+            var head = input.Head;
+            for (int i = 0; i < 4; i++)
+                far = Mathf.Max(far, Vector3.Distance(head, board.TransformPoint(new Vector3((i & 1) == 0 ? hx : -hx, 0f, (i & 2) == 0 ? hz : -hz))));
+            float dist = Mathf.Clamp(far + 0.15f, 1.0f, 8f);
+            if (Mathf.Abs(asset.shadowDistance - dist) > 0.05f * dist) asset.shadowDistance = dist;
+        }
+
         void Update()
         {
             if (!started || !xr) return;
+            UpdateShadowRange();
             var l = input.Left; var r = input.Right;
 
             // 摆出沙盘：等头的位置稳定一下（刚戴上 / 刚从封面过来）就直接出现在正前方，不用玩家做任何手势
@@ -193,6 +229,16 @@ namespace WarTable.XR
                     float u = Mathf.Clamp01(slideT / SlideDur); u = 1f - (1f - u) * (1f - u) * (1f - u);   // 先快后慢
                     p.pos = Vector3.Lerp(slideFrom, slideTo, u);
                     if (slideT >= SlideDur) slideT = -1f;
+                }
+                else if (followGoal)
+                {
+                    followGoal = false;
+                    var want = PosFor(followX, followZ, p.yaw, p.scale);
+                    var step = (want - p.pos) * (1f - Mathf.Exp(-Time.deltaTime * FollowRate));
+                    float max = FollowMaxSpeed * Time.deltaTime;
+                    var flat = new Vector3(step.x, 0f, step.z);
+                    if (flat.magnitude > max) { flat = flat.normalized * max; step.x = flat.x; step.z = flat.z; }
+                    p.pos += step;
                 }
                 else
                 {

@@ -58,6 +58,9 @@ namespace WarTable.Game
         {
             bool gothic = era == 1, future = era == 3, modern = era == 2, space = era == 4;
             bool grim0 = era == 0 && BoardLook.Grim;   // 12-08：中古主战场 = 战锤写实微缩涂装地台
+            // 12-09：烘焙的地面光影只对中古布景成立（其它时代布景不同）
+            var blm = transform.root.GetComponentInChildren<BoardLightMap>(true);
+            if (blm) blm.SetOn(era == 0);
             mpb ??= new MaterialPropertyBlock();
             if (terrain)
             {

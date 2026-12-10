@@ -43,7 +43,9 @@ namespace WarTable.EditorTools
         public struct Place
         {
             public string id; public float x, z, yaw, scale;
-            public Place(string id, float x, float z, float yaw, float scale = 1f) { this.id = id; this.x = x; this.z = z; this.yaw = yaw; this.scale = scale; }
+            /// <summary>摆放表里的原坐标（Compose 贴组挪位后 x/z 会变；各时代的改位表 ModernSpot / FutureSpot / SpaceAt 仍按原坐标查）。</summary>
+            public float ox, oz;
+            public Place(string id, float x, float z, float yaw, float scale = 1f) { this.id = id; this.x = x; this.z = z; this.yaw = yaw; this.scale = scale; ox = x; oz = z; }
         }
 
         /// <summary>
@@ -135,7 +137,7 @@ namespace WarTable.EditorTools
         /// <summary>现代时代另外加的布景（只在现代出现）：岩丘哨位的沙袋、麦田物资点的弹药箱、石桥桥头的检查站（路障 + 沙袋，错开摆在路两边）。</summary>
         static readonly Place[] ModernExtra =
         {
-            new("M_Sandbags", -68.5f, -44.5f, 0f), new("M_Sandbags", -72.0f, -48.5f, 90f),
+            // （岩丘哨位原来还有两段沙袋：坡顶平台只有 7×6 码，现代哨塔占满了，沙袋只能压在坡上、一半悬空 1~2 cm，12-10 巡检查出 → 不放）
             new("M_Crates", -72.5f, 39.5f, 30f),
             new("M_Barricade", 58.2f, 12.2f, 5f), new("M_Sandbags", 58.2f, 3.0f, -8f),
         };
@@ -169,7 +171,8 @@ namespace WarTable.EditorTools
         /// <summary>深空风格里沿用 ModernSpot 位置 / 朝向的原件。</summary>
         static readonly HashSet<string> SpaceSpotFrom = new() { "Chapel", "Cottage_B", "Cottage_C", "Well", "Market_Stall", "Barrels_Crates" };
         /// <summary>深空版孪生件相对原件的缩放（按原件名）；SpaceIdScale 按深空件名（不管顶替的是谁）。</summary>
-        static readonly Dictionary<string, float> SpaceScale = new() { ["Haystack"] = 0.5f, ["Campfire"] = 0.55f, ["Well"] = 0.8f, ["Archery_Target"] = 0.7f, ["Woodpile"] = 0.8f, ["Sheep_Flock"] = 0.9f, ["Bush_A"] = 1.4f };
+        // 废哨塔 → 坠毁舰体：岩丘坡顶平台只有 7×6 码，原尺寸的舰体 9×12 码，两头悬在坡外 7~9 cm（12-09 起巡检一直报）→ 缩到坡顶放得下
+        static readonly Dictionary<string, float> SpaceScale = new() { ["Watchtower_Ruin"] = 0.6f, ["Haystack"] = 0.5f, ["Campfire"] = 0.55f, ["Well"] = 0.8f, ["Archery_Target"] = 0.7f, ["Woodpile"] = 0.8f, ["Sheep_Flock"] = 0.9f, ["Bush_A"] = 1.4f };
 
         /// <summary>未来时代换掉的布景（11-12，样图 A：白色陶瓷 + 天青光）：教堂 → 指挥塔，农舍 → 居住舱，风车 → 通讯站。</summary>
         /// <summary>
@@ -207,7 +210,314 @@ namespace WarTable.EditorTools
         /// 岩石、立石阵、石桥留着。散布的草丛（Scatter）、篝火的烟和火、飞鸟（Ambient）也一起藏，见 Build 末尾。</summary>
         public static readonly string[] FutureHidden = { "Tree_", "Bush_", "Haystack", "Sheep_", "Woodpile", "Wagon_", "Market_", "Well", "Archery_", "Weapon_Rack", "Campfire", "Jetty_", "Wall_Stone", "KnightStatue_", "Ruined_Arch", "Kingdom_Gatehouse", "Clan_Stronghold" };
 
-        public static readonly Place[] Layout =
+        /// <summary>
+        /// 12-09 领导反馈“边缘装饰太乱、到处都是，要有大中小、松紧之分”，12-10 用户在实机截图上圈了一处示范：
+        /// 蓝圈 = 一件大件压在中间；绿圈 = 中件紧贴着围一圈；黄点 = 小件散在更外一圈、间距比中件大；白点 = 最细的碎石朝战场方向拖出去当引导。
+        /// 所以整条外沿只留 Vigs 里写好的 6 处小景（西侧 3 处、东侧 3 处，彼此隔出大片空地），每处按配方摆：
+        ///   ① 主件（大，放大 BigScale）：一眼认得出的地标，正面朝战场并略偏向玩家座位；
+        ///   ② 衬景高件（大）：贴在主件背后（朝岛外那一侧）当背景，不挡主件；
+        ///   ③ 中件：贴着主件围一圈，彼此间隙很小；
+        ///   ④ 小件（缩小 SmallScale）：再外一圈，间距比中件大；
+        ///   ⑤ 引导尾：三四块越来越小的碎石，朝最近一路兵线（±40, 0）一块块拖出去，越远越稀。
+        /// 配方里的件优先用摆放表里同名、离主件最近的那件（各时代改位表按原坐标查，这样键不丢），表里不够就新加一件。
+        /// 配方以外的可动件全部去掉；帅旗、程序圆帐、石桥、栈桥、石墙羊圈、木栅、武器架、箭靶这些功能件不动。
+        /// 各件逐个做占地避让（河、石板路、麦田、对战区、主堡 / 箭楼台基、已摆的件），挤不下就放弃这一件。
+        /// </summary>
+        public static Place[] Layout => ComposeEnabled ? (composed ??= Compose(LayoutRaw)) : LayoutRaw;
+        /// <summary>每处小景：主件 (x, z) + 引导方向 (dx, dz)。Compose 填。</summary>
+        public static readonly List<Vector4> Vignettes = new();
+        static Place[] composed;
+        /// <summary>关掉构图跑巡检 = 改动前的基线（对比有多少穿模是构图造成的）。</summary>
+        public static bool ComposeEnabled = true;
+        public const float BigScale = 1.30f, SmallScale = 0.80f;
+        /// <summary>避让余量 / 主件到中件圈的间隙 / 中件圈到小件圈的间隙（码）。</summary>
+        public const float ClearGap = 0.25f, MedGap = 0.7f, SmlGap = 1.8f;
+
+        /// <summary>一处小景的配方。条目写 "id" 或 "id*缩放"，用 / 分隔；mx / mz 不是 NaN 时主件挪到那里（只挪没有改位表的件）。</summary>
+        sealed class Vig
+        {
+            public readonly string name, anchor; public readonly float ax, az, mx, mz;
+            public readonly (string id, float s)[] back, med, sml, trail;
+            public Vig(string name, string anchor, float ax, float az, float mx, float mz, string back, string med, string sml, string trail)
+            {
+                this.name = name; this.anchor = anchor; this.ax = ax; this.az = az; this.mx = mx; this.mz = mz;
+                this.back = Parse(back); this.med = Parse(med); this.sml = Parse(sml); this.trail = Parse(trail);
+            }
+            static (string, float)[] Parse(string s)
+            {
+                if (string.IsNullOrEmpty(s)) return System.Array.Empty<(string, float)>();
+                var parts = s.Split('/'); var r = new (string, float)[parts.Length];
+                for (int k = 0; k < parts.Length; k++)
+                {
+                    int star = parts[k].IndexOf('*');
+                    r[k] = star < 0 ? (parts[k], 1f) : (parts[k].Substring(0, star), float.Parse(parts[k].Substring(star + 1), System.Globalization.CultureInfo.InvariantCulture));
+                }
+                return r;
+            }
+        }
+        const float Stay = float.NaN;
+        /// <summary>6 处小景配方（12-10）。每处一个主题：大件说明“这是哪儿”，中件说明“这里的人在干什么”，小件和碎石把视线引回战场。</summary>
+        static readonly Vig[] Vigs =
+        {
+            // 西侧（玩家右手）近角：风车磨坊——麦田边的风车，脚下堆着草垛、粮车、水井
+            new("风车磨坊", "Windmill", -71f, 45f, Stay, Stay,
+                back: "Tree_Oak_B", med: "Haystack/Haystack/Wagon_Supply/Well", sml: "Woodpile/Barrels_Crates/Bush_A", trail: "Rock_B*0.62/Rock_B*0.5/Rock_B*0.4"),
+            // 西侧中段：村口教堂——教堂领头，农舍、货摊、马车贴着围成村口
+            new("村口教堂", "Chapel", -75.5f, -5f, Stay, Stay,
+                back: "Tree_Oak_A", med: "Cottage_B/Cottage_C/Market_Stall/Wagon_Supply", sml: "Barrels_Crates/Woodpile/Bush_A", trail: "Rock_B*0.62/Rock_B*0.5/Rock_B*0.4"),
+            // 西侧远角：崖岗废哨——岩丘顶上的废哨塔，脚下乱石
+            new("崖岗废哨", "Watchtower_Ruin", -68.5f, -48.5f, Stay, Stay,
+                back: "Tree_Pine_B", med: "Cliff_Cluster*0.72/Rock_A/Rock_A", sml: "Rock_B/Bush_A/Bush_A", trail: "Rock_B*0.62/Rock_B*0.5/Rock_B*0.4"),
+            // 东侧（玩家左手）近角，就是 12-10 用户圈的那一处：河岸伐木营——一棵老橡树压阵，柴垛、木车、大石贴着围，木桶草垛散在外圈
+            new("河岸伐木营", "Tree_Oak_A", 45.5f, 46f, 51f, 55f,
+                back: "", med: "Woodpile*1.45/Woodpile*1.3/Wagon_Supply/Rock_A", sml: "Barrels_Crates/Haystack*0.85/Bush_A", trail: "Rock_B*0.62/Rock_B*0.5/Rock_B*0.4/Rock_B*0.32"),
+            // 东侧中段：断拱遗迹——断拱领头，立石和大石贴着，骑士像和枯树在背后
+            new("断拱遗迹", "Ruined_Arch", 54.2f, -10.5f, Stay, Stay,
+                back: "KnightStatue_Brazier/Tree_Dead", med: "Standing_Stones/Rock_A/Rock_A", sml: "Rock_B/Bush_A/Bush_A", trail: "Rock_B*0.62/Rock_B*0.5/Rock_B*0.4"),
+            // 东侧远角（河对岸瀑布山脚）：瀑布崖林——崖石领头，松林在背后
+            new("瀑布崖林", "Cliff_Cluster", 74.2f, -51.5f, Stay, Stay,
+                back: "Tree_Pine_A/Tree_Pine_B", med: "Rock_A/Rock_A/Bush_A*1.3", sml: "Bush_A/Rock_B/Rock_B", trail: "Rock_B*0.55/Rock_B*0.42"),
+        };
+        enum Tier { Fixed, Large, Medium, Small }
+        static Tier TierOf(string id)
+        {
+            if (id.StartsWith("std:") || id.StartsWith("proc:") || id.StartsWith("demo:")) return Tier.Fixed;
+            switch (id)
+            {
+                case "Bridge_Stone": case "Jetty_Boat": case "Wall_Stone": case "Sheep_Flock": case "Palisade_Clan":
+                case "Weapon_Rack": case "Archery_Target": return Tier.Fixed;
+                case "Campfire": return Tier.Medium;   // 有火有烟，是营地的视觉中心
+            }
+            float h = Heights.TryGetValue(id, out var hh) ? hh : 0.03f;
+            return h >= 0.05f ? Tier.Large : h >= 0.02f ? Tier.Medium : Tier.Small;
+        }
+
+        /// <summary>替换件这一处能不能落脚：不压麦田 / 河 / 路、不出岛沿（用件宽 r）。</summary>
+        static bool BadTw(float x, float z, float r)
+        {
+            if (Mathf.Abs(x) > BoardMap.HalfX - 0.4f - r || Mathf.Abs(z) > BoardMap.HalfZ - 0.4f - r) return true;
+            for (int k = 0; k < 8; k++)
+            {
+                float ang = k * 45f * Mathf.Deg2Rad;
+                if (ScatterBuilder.InField(x + Mathf.Cos(ang) * r, z + Mathf.Sin(ang) * r)) return true;
+            }
+            if (BoardMap.RiverDistance(x, z) < BoardMap.RiverHalfWidth + r) return true;
+            return BoardMap.RoadDistance(x, z) < BoardMap.RoadHalfWidth * 0.7f + r * 0.8f;
+        }
+
+        /// <summary>脚印一圈的地面落差（码）：替换件是整块平底，坡上落差大了会一半悬空。</summary>
+        static float FlatGap(float x, float z, float r, System.Func<float, float, float> ground = null)
+        {
+            ground ??= BoardMap.Height;
+            float lo = ground(x, z), hi = lo;
+            for (int k = 0; k < 12; k++)
+            {
+                float ang = k * Mathf.PI * 2f / 12f;
+                float h = ground(x + Mathf.Cos(ang) * r, z + Mathf.Sin(ang) * r);
+                lo = Mathf.Min(lo, h); hi = Mathf.Max(hi, h);
+            }
+            return hi - lo;
+        }
+
+        /// <summary>这一点朝场内（战场中心）的方向。沙盘边缘的件据此一致朝内，形成引导。</summary>
+        static Vector2 Inward(float x, float z)
+        {
+            var v = new Vector2(-x, -z);
+            return v.sqrMagnitude < 1e-4f ? new Vector2(0f, -1f) : v.normalized;
+        }
+
+        /// <summary>摆放表里的位置本身就是「势」的来源，所以用坐标做确定性抖动（不用随机数，每次重建结果一样）。</summary>
+        static float Jitter(float x, float z, float amp)
+        {
+            float h = Mathf.Sin(x * 12.9898f + z * 78.233f) * 43758.5453f;
+            return (h - Mathf.Floor(h) - 0.5f) * 2f * amp;
+        }
+
+        static Place[] Compose(Place[] src)
+        {
+            footCache.Clear();
+            int n = src.Length;
+            // 河道、石板大道不能压（巡检会报压河 / 压路）
+            bool ClearOfRiverRoad(string id, float x, float z, float r)
+            {
+                if (BoardMap.RiverDistance(x, z) < BoardMap.RiverHalfWidth * 1.35f + r) return false;
+                foreach (var mt in MayTouchRoad) if (id.Contains(mt)) return true;
+                return BoardMap.RoadDistance(x, z) >= BoardMap.RoadHalfWidth + r + 0.3f;
+            }
+            // ── 1. 功能件就位；其余可动件进“备选池”，按配方取用
+            var o = new List<Place>(src);
+            var tiers = new List<Tier>(n);
+            for (int i = 0; i < n; i++) tiers.Add(TierOf(src[i].id));
+            float RawR(string id)
+            {
+                float r = FootRadius(id);
+                foreach (var tbl in new[] { Gothic, Modern, Future, Space })
+                    if (tbl.TryGetValue(id, out var tid) && !string.IsNullOrEmpty(tid) && tid != "=") r = Mathf.Max(r, FootRadius(tid));
+                return r;
+            }
+            float R(int i) => RawR(o[i].id) * o[i].scale;
+            var placed = new List<int>();
+            var extraSpots = new List<(float x, float z, float r)>();
+            foreach (var e in ModernExtra) extraSpots.Add((e.x, e.z, FootRadius(e.id) * e.scale));
+            var used = new bool[n];
+            for (int i = 0; i < n; i++) if (tiers[i] == Tier.Fixed) { placed.Add(i); used[i] = true; }
+            // 取一件：池里同名、离 (x, z) 最近的那件；没有就新加一件（新件的原坐标 = 主件处，不会撞上各时代改位表的键）
+            int Take(string id, float x, float z, float baseScale)
+            {
+                int best = -1; float bd = float.MaxValue;
+                for (int i = 0; i < n; i++)
+                {
+                    if (used[i] || o[i].id != id) continue;
+                    float d = new Vector2(o[i].x - x, o[i].z - z).sqrMagnitude;
+                    if (d < bd) { bd = d; best = i; }
+                }
+                if (best >= 0) { used[best] = true; var q = o[best]; q.scale = src[best].scale * baseScale; o[best] = q; return best; }
+                o.Add(new Place(id, x, z, 0f, 0.9f * baseScale)); tiers.Add(TierOf(id));
+                return o.Count - 1;
+            }
+            // 能不能放在这一点：不压河 / 路 / 麦田、不出岛沿、不进对战区和台基、不和已摆的件挤在一起
+            bool Free(int i, float px, float pz)
+            {
+                float ri = R(i);
+                if (!ClearOfRiverRoad(o[i].id, px, pz, ri)) return false;
+                if (Mathf.Abs(px) > BoardMap.HalfX - 0.4f - ri || Mathf.Abs(pz) > BoardMap.HalfZ - 0.4f - ri) return false;   // 整个脚印都在岛沿内（巡检按 0.15 码判出框）
+                // 麦田：中心 + 脚印一圈 8 点都不能落进去（只查中心时大树 / 水井的边会压到麦子上）
+                if (ScatterBuilder.InField(px, pz)) return false;
+                for (int k = 0; k < 8; k++)
+                {
+                    float ang = k * 45f * Mathf.Deg2Rad;
+                    if (ScatterBuilder.InField(px + Mathf.Cos(ang) * ri, pz + Mathf.Sin(ang) * ri)) return false;
+                }
+                if (Mathf.Abs(px) < 46f && Mathf.Abs(pz) < 44f) return false;          // 对战区（双路 + 野区）
+                if (BoardMap.MobaFlatBlend(px, pz, out _) > 0.2f) return false;        // 主堡高台 / 箭楼台基
+                foreach (int j in placed)
+                {
+                    float need = R(j) + R(i) + ClearGap;
+                    if (new Vector2(o[j].x - px, o[j].z - pz).sqrMagnitude < need * need) return false;
+                }
+                foreach (var (ex, ez, er) in extraSpots)
+                {
+                    float need = er + R(i) + ClearGap;
+                    if (new Vector2(ex - px, ez - pz).sqrMagnitude < need * need) return false;
+                }
+                return true;
+            }
+            int pulled = 0, dropped = 0;
+            Vignettes.Clear();
+            var report = new List<string>();
+            foreach (var v in Vigs)
+            {
+                // ── 2. 主件：留在手摆的位置（或配方指定处），放大，正面朝战场并略偏向玩家座位
+                int a = -1;
+                for (int i = 0; i < n; i++)
+                    if (!used[i] && o[i].id == v.anchor && new Vector2(o[i].x - v.ax, o[i].z - v.az).magnitude < 4f) { a = i; used[i] = true; break; }
+                if (a < 0) { o.Add(new Place(v.anchor, v.ax, v.az, 0f)); tiers.Add(TierOf(v.anchor)); a = o.Count - 1; }
+                float raw = o[a].scale;
+                // 主件落座：先按放大后的尺寸在手摆位置（或配方指定处）6 码内找一处 Free 的位置（不压河路麦田、不出岛沿）；
+                // 放不下就缩回原尺寸再找；还不行就原样留在手摆位置（原摆放表是巡检过的）
+                float bx = float.IsNaN(v.mx) ? v.ax : v.mx, bz = float.IsNaN(v.mx) ? v.az : v.mz;
+                bool Seat(float sc)
+                {
+                    var q0 = o[a]; q0.scale = sc; o[a] = q0;
+                    float fr = R(a) * 1.25f, gap0 = FlatGap(bx, bz, fr);   // 挪位不许比手摆处更斜（风车、废哨要站在平顶上）
+                    for (int ring = 0; ring <= 12; ring++)
+                        for (int k = 0; k < (ring == 0 ? 1 : 12); k++)
+                        {
+                            float ang = (k * 30f + ring * 15f) * Mathf.Deg2Rad, px = bx + Mathf.Cos(ang) * ring * 0.5f, pz = bz + Mathf.Sin(ang) * ring * 0.5f;
+                            if (!Free(a, px, pz)) continue;
+                            if (ring > 0 && FlatGap(px, pz, fr) > gap0 + 0.25f) continue;
+                            var q = o[a]; q.x = px; q.z = pz; o[a] = q;
+                            return true;
+                        }
+                    return false;
+                }
+                if (!Seat(raw * BigScale) && !Seat(raw)) { var q = o[a]; q.scale = raw; q.x = v.ax; q.z = v.az; o[a] = q; }
+                // 引导方向：朝最近一路兵线（东路 / 西路的中点 ±40, 0）
+                var dir = new Vector2(Mathf.Sign(o[a].x) * 40f - o[a].x, -o[a].z);
+                dir = dir.sqrMagnitude < 1e-4f ? Inward(o[a].x, o[a].z) : dir.normalized;
+                {
+                    var face = (dir + new Vector2(0f, 0.9f)).normalized;
+                    var q = o[a]; q.yaw = Mathf.Atan2(face.x, face.y) * Mathf.Rad2Deg + Jitter(q.x, q.z, 8f); o[a] = q;
+                }
+                placed.Add(a);
+                Vignettes.Add(new Vector4(o[a].x, o[a].z, dir.x, dir.y));
+                float ax = o[a].x, az = o[a].z, ra = R(a);
+                var got = new List<string>();
+                // 绕主件找位置：先按理想角度 / 半径试；挤不下就把角度左右推开、半径一层层放大
+                bool Ring(int i, float radius, float deg, float grow, float yawJitter)
+                {
+                    for (int step = 0; step < 24; step++)
+                    {
+                        float d2 = deg + (step % 2 == 0 ? 1f : -1f) * (step / 2) * 9f;
+                        var d = Rotate(dir, d2);
+                        float want = radius + (step / 6) * grow;
+                        float px = ax + d.x * want, pz = az + d.y * want;
+                        if (!Free(i, px, pz)) continue;
+                        var q = o[i]; q.x = px; q.z = pz; q.yaw = o[a].yaw + Jitter(px, pz, yawJitter); o[i] = q;
+                        placed.Add(i); pulled++; got.Add(o[i].id);
+                        return true;
+                    }
+                    dropped++;
+                    return false;
+                }
+                // ── 3. 衬景高件：贴在主件背后（朝岛外那一侧，偏左偏右各一棵），当背景
+                for (int k = 0; k < v.back.Length; k++)
+                {
+                    int i = Take(v.back[k].id, ax, az, BigScale * v.back[k].s);
+                    float side = v.back.Length == 1 ? 0f : (k % 2 == 0 ? -1f : 1f);
+                    Ring(i, ra + MedGap + R(i), 180f + side * 42f, 0.9f, 12f);
+                }
+                // ── 4. 中件：紧贴主件围一圈，间隙很小
+                float maxMed = 0f;
+                for (int k = 0; k < v.med.Length; k++)
+                {
+                    int i = Take(v.med[k].id, ax, az, v.med[k].s);
+                    float t = (k + 0.5f) / v.med.Length;
+                    if (Ring(i, ra + MedGap + R(i), -110f + t * 220f + Jitter(ax + k, az, 10f), 0.8f, 15f)) maxMed = Mathf.Max(maxMed, R(i));
+                }
+                // ── 5. 小件：再外一圈，间距比中件大
+                float smlR = ra + MedGap + 2f * maxMed + SmlGap;
+                for (int k = 0; k < v.sml.Length; k++)
+                {
+                    int i = Take(v.sml[k].id, ax, az, SmallScale * v.sml[k].s);
+                    float t = (k + 0.5f) / v.sml.Length;
+                    Ring(i, smlR + R(i), -95f + t * 190f + Jitter(ax, az + k, 14f), 1.4f, 25f);
+                }
+                // ── 6. 引导尾：越来越小的碎石朝兵线一块块拖出去，左右轻轻错开
+                for (int k = 0; k < v.trail.Length; k++)
+                {
+                    int i = Take(v.trail[k].id, ax, az, SmallScale * v.trail[k].s);
+                    float dist = smlR + 2.6f + k * 2.7f;
+                    bool ok = false;
+                    for (int step = 0; step < 16 && !ok; step++)
+                    {
+                        float branch = (k % 2 == 0 ? 7f : -7f) + (step % 2 == 0 ? 1f : -1f) * (step / 2) * 11f;
+                        var d = Rotate(dir, branch);
+                        float px = ax + d.x * dist, pz = az + d.y * dist;
+                        if (!Free(i, px, pz)) continue;
+                        var q = o[i]; q.x = px; q.z = pz; q.yaw = Jitter(px, pz, 180f); o[i] = q; ok = true;
+                    }
+                    if (!ok) { dropped++; continue; }
+                    placed.Add(i); pulled++; got.Add(o[i].id);
+                }
+                report.Add($"{v.name}（{o[a].id}@{ax:0},{az:0}）：{string.Join("/", got)}");
+            }
+            int unusedPool = 0;
+            for (int i = 0; i < n; i++) if (!used[i]) unusedPool++;
+            var keep = new List<Place>();
+            foreach (int i in placed) keep.Add(o[i]);
+            foreach (var line in report) Debug.Log("[Props] 小景 " + line);
+            Debug.Log($"[Props] 构图：{n} 件 → {keep.Count} 件（{Vigs.Length} 处小景；配方摆上 {pulled} 件，挤不下放弃 {dropped} 件，配方外去掉 {unusedPool} 件）");
+            return keep.ToArray();
+        }
+
+        static Vector2 Rotate(Vector2 v, float deg)
+        {
+            float r = deg * Mathf.Deg2Rad, c = Mathf.Cos(r), s = Mathf.Sin(r);
+            return new Vector2(v.x * c - v.y * s, v.x * s + v.y * c);
+        }
+
+        public static readonly Place[] LayoutRaw =
         {
             // ── 中场高台火盆装饰（彻底让出 112×112 主战场双路、战旗高台、双补给营与 8 块草丛视野）
             new("Campfire",  14.5f,  48.0f, 0f, 1.15f), new("Rock_B",  16.4f,  48.8f, 25f, 0.75f),
@@ -246,7 +556,8 @@ namespace WarTable.EditorTools
             new("Rock_A", -58.8f, -41.0f, 30f), new("Rock_B", -78.0f, -44.2f, 10f), new("Rock_B", -65.5f, -60.5f, 160f),
             new("Tree_Pine_A", -75.5f, -61.0f, 0f), new("Tree_Pine_B", -59.5f, -62.5f, 70f, 0.85f),
             // 右前梯田：新卡通暖木风车 + 麦田 + 草垛
-            new("Windmill", -76.5f, 43.0f, 20f, 1.08f), new("Haystack", -69.5f, 44.0f, 0f), new("Tree_Oak_B", -59.0f, 62.5f, 30f, 0.85f),
+            // 12-09：风车原在 (-76.5, 43)——山丘外侧约 40° 的陡坡、离边沿 5.5 码（边沿下坠区），底座三成埋进坡里切出的小平台；挪到山顶平处
+            new("Windmill", -71.0f, 45.0f, 20f, 1.08f), new("Haystack", -66.5f, 41.5f, 0f), new("Tree_Oak_B", -59.0f, 62.5f, 30f, 0.85f),
 
             // ── 左侧布景带（+X, 60..80）：深谷河道、双拱石桥、叠瀑高峰悬崖与秋林
             new("Bridge_Stone", BoardMap.RiverX(BoardMap.BridgeZ), BoardMap.BridgeZ, 0f, 1.65f),
@@ -301,6 +612,14 @@ namespace WarTable.EditorTools
             var root = new GameObject(Root).transform;
             if (board) root.SetParent(board.transform, false);
             int n = 0, miss = 0, oaks = 0;
+            // 深空孪生件各自的真实占地（x, z, 半径 码）：后摆的那件不许压到先摆的。
+            // 构图把小景里的件排得更紧以后，深空版（舰体 / 货运车这类比原件胖）在原地会撞在一起（12-10 巡检查出教堂口两件重叠）
+            var tw4 = new List<Vector3>();
+            bool Hits4(float hx, float hz, float hr)
+            {
+                foreach (var t in tw4) if (new Vector2(t.x - hx, t.y - hz).magnitude < (t.z + hr) * 0.85f) return true;
+                return false;
+            }
             foreach (var p in Layout)
             {
                 GameObject go;
@@ -345,7 +664,9 @@ namespace WarTable.EditorTools
                 }
                 // 落地：脚印范围内取地面最低点再压 1 mm，坡上不悬空
                 var b = go.GetComponentInChildren<Renderer>() ? Bounds(go) : new Bounds(Vector3.zero, Vector3.one * 0.02f);
-                float r = p.id.StartsWith("std:") ? 2.2f : p.id == "proc:pavilion" ? 2.3f : Mathf.Max(b.extents.x, b.extents.z) / BoardMap.Yard * 0.8f;
+                // 12-09：树按树干附近取样（原来按树冠外沿取最低点，坡上整棵树被埋下去 2~6 码）
+                float rk = p.id.StartsWith("Tree_") ? 0.3f : 0.8f;
+                float r = p.id.StartsWith("std:") ? 2.2f : p.id == "proc:pavilion" ? 2.3f : Mathf.Max(b.extents.x, b.extents.z) / BoardMap.Yard * rk;
                 float y = float.MaxValue;
                 for (int k = 0; k < 13; k++)
                 {
@@ -365,12 +686,12 @@ namespace WarTable.EditorTools
                 var replaced = new List<int>();
                 string mid = Modern.TryGetValue(p.id, out var m0) ? m0 : null;
                 // 现代时代的改位：id "=" 按对照表换；"" = 这一处不放（原件藏起来）；别的 = 换成指定的件
-                Place? ms = ModernSpot.TryGetValue((p.id, p.x, p.z), out var ms0) ? ms0 : (Place?)null;
+                Place? ms = ModernSpot.TryGetValue((p.id, p.ox, p.oz), out var ms0) ? ms0 : (Place?)null;
                 if (ms != null && ms.Value.id != "=") mid = ms.Value.id;
                 // 深空（4）：对照表 → 远侧换矿帮版 → 个别位置另外指定
                 string sid = Space.TryGetValue(p.id, out var s0) ? s0 : null;
                 if (sid != null && p.z < -52f && SpaceRedSide.TryGetValue(sid, out var srs)) sid = srs;   // 最远一排红方矿帮营地；其余为星枪团基地
-                if (SpaceAt.TryGetValue((p.id, p.x, p.z), out var sat)) sid = sat;
+                if (SpaceAt.TryGetValue((p.id, p.ox, p.oz), out var sat)) sid = sat;
                 foreach (var (era, tid) in new[] { (1, gid), (2, mid), (3, fid), (4, sid) })
                 {
                     if ((era == 2 || era == 4) && tid == "") { replaced.Add(era); continue; }
@@ -378,7 +699,7 @@ namespace WarTable.EditorTools
                     if (!tpf) continue;
                     // 未来时代的孪生件比原件胖的（细长木栅栏 → 蜂巢塔）：换个位置，或者这一处不放（原件照样藏起来）
                     (float x, float z)? spot = null;
-                    if (era == 3 && FutureSpot.TryGetValue((p.id, p.x, p.z), out spot) && spot == null) { replaced.Add(3); continue; }
+                    if (era == 3 && FutureSpot.TryGetValue((p.id, p.ox, p.oz), out spot) && spot == null) { replaced.Add(3); continue; }
                     var tw = (GameObject)PrefabUtility.InstantiatePrefab(tpf, root);
                     tw.name = tid + "_for_" + p.id;
                     tw.transform.SetLocalPositionAndRotation(go.transform.localPosition, go.transform.localRotation);
@@ -401,7 +722,29 @@ namespace WarTable.EditorTools
                         // 居住舱和板房一样是长条，照原件农舍的朝向摆会歪七扭八
                         bool useSpot = ms != null && ms.Value.id == "=" && SpaceSpotFrom.Contains(p.id);
                         float sx = useSpot ? ms.Value.x : p.x, sz = useSpot ? ms.Value.z : p.z, syaw = useSpot ? ms.Value.yaw : p.yaw;
-                        PlaceModern(tw, tid, sx, sz, syaw, p.scale * (SpaceScale.TryGetValue(p.id, out float ssc) ? ssc : 1f), Ground);
+                        float sScale = p.scale * (SpaceScale.TryGetValue(p.id, out float ssc) ? ssc : 1f);
+                        // 替换件按真实包围盒定占地（FootRadius 只量一个网格，舰体 / 货箱这类拼装件量小了）：
+                        // 构图挪动后原地可能压到麦田 / 河 / 路，或坡上放不平 → 5 码内挑一处干净且最平的
+                        tw.transform.localScale = Vector3.one * sScale;
+                        tw.transform.localRotation = Quaternion.Euler(0f, syaw, 0f);
+                        var tb = Bounds(tw);
+                        float rb = Mathf.Max(tb.extents.x, tb.extents.z) / BoardMap.Yard;
+                        float bestCost = BadTw(sx, sz, rb * 0.8f) || Hits4(sx, sz, rb * 0.8f) ? float.MaxValue : FlatGap(sx, sz, rb * 0.7f, Ground);
+                        if (bestCost > 0.3f)
+                        {
+                            float ox0 = sx, oz0 = sz;
+                            for (int ring = 1; ring <= 10; ring++)
+                                for (int k = 0; k < 12; k++)
+                                {
+                                    float ang = (k * 30f + ring * 15f) * Mathf.Deg2Rad;
+                                    float tx2 = ox0 + Mathf.Cos(ang) * ring * 0.5f, tz2 = oz0 + Mathf.Sin(ang) * ring * 0.5f;
+                                    if (BadTw(tx2, tz2, rb * 0.8f) || Hits4(tx2, tz2, rb * 0.8f)) continue;
+                                    float cost = FlatGap(tx2, tz2, rb * 0.7f, Ground) + ring * 0.02f;   // 同样平就选近的
+                                    if (cost < bestCost) { bestCost = cost; sx = tx2; sz = tz2; }
+                                }
+                        }
+                        PlaceModern(tw, tid, sx, sz, syaw, sScale, Ground);
+                        tw4.Add(new Vector3(sx, sz, rb));
                     }
                     tw.AddComponent<WarTable.Game.EraOnly>().era = era;
                     tw.SetActive(false);
@@ -581,6 +924,10 @@ namespace WarTable.EditorTools
         {
             BoardMap.Pads = null;
             var o = new List<Vector4>();
+            // 现代时代另加的沙袋 / 路障 / 货箱：脚下也压一块小平台（构图挪走了旁边的大件以后，它们站在坡上会一半悬空）。
+            // 放在最前：BoardMap.Height 里后面的平台盖过前面的，主件自己的平顶不能被旁边的沙袋改掉
+            foreach (var e in ModernExtra)
+                o.Add(new Vector4(e.x, e.z, Mathf.Max(0.8f, FootRadius(e.id) * e.scale), BoardMap.Height(e.x, e.z)));
             foreach (var f in Footprints())
             {
                 if (f.id == "Bridge_Stone" || f.id == "Jetty_Boat") continue;
@@ -597,7 +944,7 @@ namespace WarTable.EditorTools
             return o;
         }
 
-        static readonly string[] MayTouchRoad = { "Wagon_Supply", "Bridge_Stone", "Market_Stall", "banner" };
+        static readonly string[] MayTouchRoad = { "Wagon_Supply", "Bridge_Stone", "Market_Stall", "banner", "Jetty_Boat" };
 
         /// <summary>
         /// 穿模巡检（菜单 WarTable/5）：把每件布景（用 LOD1）和每个棋子（按当前姿势烘焙）的三角面采样成 0.35 码的体素，

@@ -41,6 +41,11 @@ namespace WarTable.Game
         readonly Dictionary<string, GameObject> byTroop = new();
         readonly List<GameObject> arrowPool = new(), javelinPool = new();
         Transform board;
+        /// <summary>12-09：己方兵进草丛时那丛灌木网点半透明（MOBA 棋盘才有）。</summary>
+        public BushVeil Bushes { get; private set; }
+        /// <summary>12-09 领导反馈“棋子太小”：桌面模式棋子外观放大倍数（模拟层碰撞不变）；放大（真人比例）模式回到 1，兵和真人一样高。</summary>
+        public const float TableFigureMul = 1.75f;
+        float sizeMul = TableFigureMul;
         const int GridW = 165, GridH = 141;
         float[] groundY;
         Vector3[] groundN;
@@ -113,6 +118,7 @@ namespace WarTable.Game
             if (gateView) gateView.ResetGate();
             if (!mobaView && boardRoot) mobaView = boardRoot.GetComponentInChildren<MobaArenaView>(true);
             if (mobaView) mobaView.ResetArena();
+            Bushes = b.Moba != null ? BushVeil.Build(boardRoot) : null;
             byTroop.Clear();
             foreach (var p in prefabs) byTroop[p.troop] = p.prefab;
             var eraSet = Settings.Era == 1 ? prefabsGothic : Settings.Era == 2 ? prefabsModern : Settings.Era == 3 ? prefabsFuture : Settings.Era == 4 ? prefabsSpace : null;
@@ -175,6 +181,8 @@ namespace WarTable.Game
             var v = new FigureView(a, pf, armies, Ground);
             views[a.Id] = v;
             if (a.Troop.ViewScale != 1) v.Root.transform.localScale *= (float)a.Troop.ViewScale;
+            v.RebaseScale();
+            v.SetSizeMul(sizeMul);
 
             if (collector && v.Root)
             {
@@ -357,10 +365,15 @@ namespace WarTable.Game
                     if (!views.ContainsKey(a.Id)) Spawn(a);
             if (battle.Winner.HasValue) FigureView.Victor = battle.Winner;
             if (mobaView && battle.Moba != null) mobaView.SyncFromSim(battle.Moba, events, dt);
+            Bushes?.Tick(battle, dt);
             if (fogView) fogView.Sync(dt);
             bool hasFog = battle.Moba != null && !battle.Winner.HasValue;
+            float wantMul = board && board.lossyScale.x > 3f ? 1f : TableFigureMul;
+            bool resize = !Mathf.Approximately(wantMul, sizeMul);
+            sizeMul = wantMul;
             foreach (var v in views.Values)
             {
+                if (resize) v.SetSizeMul(sizeMul);
                 if (hasFog)
                 {
                     bool vis = v.Agent.Alive

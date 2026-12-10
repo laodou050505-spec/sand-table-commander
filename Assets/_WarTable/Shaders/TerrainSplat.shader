@@ -40,6 +40,9 @@ Shader "WarTable/TerrainSplat"
         TEXTURE2D(_GrassTex); SAMPLER(sampler_GrassTex);
         TEXTURE2D(_DryTex); TEXTURE2D(_DirtTex); TEXTURE2D(_RockTex); TEXTURE2D(_SandTex);
         half _StylizedCartoon; // 全局欧美卡通风格化手绘地形开关
+        // 12-09 烘焙光影（BoardLightMap，全局）：R = 太阳可见度，G = 环境遮蔽；rect 把地面本地 xz（米）换成 uv
+        TEXTURE2D(_WTBoardLight); SAMPLER(sampler_WTBoardLight);
+        float4 _WTBoardLightRect; half _WTBoardLightOn;
         #include "WarTableGrim.hlsl"
         CBUFFER_START(UnityPerMaterial)
             half4 _GrassColor, _GrassColor2, _DryColor, _DirtColor, _RockColor, _SandColor, _ShadowColor;
@@ -176,6 +179,11 @@ Shader "WarTable/TerrainSplat"
 
                 float3 nrm = normalize(i.normalWS);
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
+                // 烘焙光影：太阳项取实时 / 烘焙阴影里更暗的那个（实时范围内两者重合不会叠黑，范围外靠烘焙）；AO 压环境光与一点直射
+                half2 baked = half2(1.0h, 1.0h);
+                if (_WTBoardLightOn > 0.5h)
+                    baked = SAMPLE_TEXTURE2D(_WTBoardLight, sampler_WTBoardLight, (i.positionOS.xz - _WTBoardLightRect.xy) * _WTBoardLightRect.zw).rg;
+                main.shadowAttenuation = min(main.shadowAttenuation, baked.r);
                 half ndlRaw = dot(nrm, main.direction);
                 half wrap = saturate(ndlRaw * 0.5 + 0.5);
                 half cartoonLit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap);
@@ -192,7 +200,8 @@ Shader "WarTable/TerrainSplat"
                     float3 vdir = normalize(GetWorldSpaceViewDir(i.positionWS));
                     col += main.color * GrimSpec(nrm, main.direction, vdir, 0.3h) * 0.03h * wet * saturate(ndlRaw) * main.shadowAttenuation;
                 }
-                col += alb * SampleSH(nrm) * lerp(_Ambient, _Ambient * 0.85, sc);
+                col *= lerp(1.0h, baked.g, 0.45h);
+                col += alb * SampleSH(nrm) * lerp(_Ambient, _Ambient * 0.85, sc) * baked.g;
                 col = ApplyWarTableFogOfWar(col, i.positionWS, 1.0h);
                 col = MixFog(col, i.fog);
                 return half4(col, 1);

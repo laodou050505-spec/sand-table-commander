@@ -84,6 +84,10 @@ namespace WarTable.Game
         }
         /// <summary>MOBA 左侧 4 支主力军团快捷棋座帽顶位置（0=攻城, 1=远程, 2=奇兵, 3=枪阵），供教学 3D 手导引。</summary>
         public Vector3 SquadCardTop(int idx) => (idx >= 0 && idx < 4 && squadCapT[idx]) ? squadCapT[idx].position : frame.origin;
+        /// <summary>第 i 个时代小人头顶的按压点（MOBA 布阵期左台前排“转换战场”），供头显试玩的虚拟手指去点。</summary>
+        public Vector3 EraTop(int i) => (i >= 0 && i < Settings.Eras && eraBtn[i] != null && eraBtn[i].t) ? eraBtn[i].t.position : frame.origin;
+        /// <summary>第 i 个时代铭牌（小人前面那块“中古 / 哥特 …”）的按压点。</summary>
+        public Vector3 EraTagTop(int i) => (i >= 0 && i < Settings.Eras && eraTagHit[i]) ? eraTagHit[i].position : frame.origin;
         /// <summary>第 i 个军令按钮帽顶的位置。</summary>
         public Vector3 OrderTop(int i) => orderCapT[i] ? orderCapT[i].position : transform.position;
         // 旧的令牌架兼容性空壳
@@ -108,6 +112,8 @@ namespace WarTable.Game
         public int ActiveRayHand { get; private set; } = -1;
         /// <summary>当前帧远距视线/指针是否全局唯一锁定了指挥台某个按钮。</summary>
         public bool HasRemoteFocus => remoteWinner != RemoteSlot.None;
+        /// <summary>测试用：远距焦点当前锁在哪个时代（0..4），没锁时代 = -1。</summary>
+        public int RemoteEra => remoteWinner >= RemoteSlot.Era0 && remoteWinner <= RemoteSlot.Era4 ? remoteWinner - RemoteSlot.Era0 : -1;
         /// <summary>当视线/手柄射线扫过指挥台面板但未锁中按钮时，给出面板交点供常驻柔光光标显示。</summary>
         public Vector3? DeckPlaneAimWorld => lastDeckPlaneWorld;
         /// <summary>当前帧控制台是否已消费本帧 PinchDown，防止战局重复触发。</summary>
@@ -142,6 +148,8 @@ namespace WarTable.Game
         const float LeftX = 0.175f, RightX = 0.145f;
         const float LeftShellCenterX = -0.084f, RightShellCenterX = 0.114f;
         const float MobaAuxOffsetX = 0.066f;
+        // MOBA 布阵期：左台前缘一条 5 时代小人横排（居中于 LeftShellCenterX，退到军团棋座前 3.4cm 免得压模）
+        const float EraMobaX0 = LeftShellCenterX - 2f * 0.038f, EraMobaStep = 0.038f, EraMobaZ = -0.034f;
         // 桌面隐藏 1:1 键时 4 座军团钮与右翼 4 枚征兵钮呈世界坐标严格镜像对称；XR 启用 ModeCap 时 5 钮等距居中于左翼石台内
         static readonly float[] SquadXsDesktop = { -0.162f, -0.110f, -0.058f, -0.006f };
         static readonly float[] SquadXsXr = { -0.132f, -0.084f, -0.036f, 0.012f };
@@ -200,6 +208,17 @@ namespace WarTable.Game
         Vector3 followPos; Vector3 followFwd = Vector3.forward; bool followSet;
         int hoverWas = -99;
         float pickT = -9f; int pickEra = -1;
+        // 左台前缘「转换战场」时代小人（MOBA 布阵期可用）：换时代 = 换一整套兵种与布景，所以只在布阵期亮，开战后收起
+        readonly float[] eraMobaPress = new float[Settings.Eras];
+        // 前排小人在军团棋座和玩家之间，手伸去点棋座时容易擦到 → 手指直接戳要连点两下（3 秒内）才换；手柄 / 射线 / 捏合一下就换
+        int eraArm = -1; float eraArmT = -9f;
+        const float EraArmWindow = 6f;   // 第一下点亮“再点确认”后，6 秒内再点同一个时代才换（抬手再按通常要 1~2 秒）
+        // 12-10 实机：玩家直接去点小人下面的铭牌（中古 / 哥特 …），原来只有小人头顶能点 → 铭牌也是按钮（同一个时代）
+        readonly PokeButton[] eraTagBtn = new PokeButton[Settings.Eras];
+        readonly Transform[] eraTagHit = new Transform[Settings.Eras];
+        const float EraTagR = 0.016f;   // 铭牌半宽（72 px × 0.00046 ≈ 3.3 cm）；相邻铭牌中心距 3.8 cm，按压圈不重叠
+        static readonly string[] EraShortZh = { "中古", "哥特", "现代", "未来", "深空" };
+        static readonly string[] EraShortEn = { "MED", "GOTH", "MOD", "FUT", "SPACE" };
 
         class BadgeCard
         {
@@ -209,12 +228,13 @@ namespace WarTable.Game
             public string lastText = "";
             public Color lastBg = Color.clear;
         }
-        // 0=天剑/开战(main), 1..3=步锤/枪阵/奇兵, 4=弓弩, 5..8=左4主力军团棋座, 9=1:1亲临开关, 10=三态姿态钮, 11=科技升本钮
-        readonly BadgeCard[] mobaBadges = new BadgeCard[12];
+        // 0=天剑/开战(main), 1..3=步锤/枪阵/奇兵, 4=弓弩, 5..8=左4主力军团棋座, 9=1:1亲临开关, 10=三态姿态钮, 11=科技升本钮,
+        // 12..16=左台前缘 5 个时代小人名牌（转换战场，仅布阵期）, 17=预留
+        readonly BadgeCard[] mobaBadges = new BadgeCard[18];
         BadgeCard leftSectionBadge, rightSectionBadge;
-        readonly float[] mobaAway = { 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f };
-        readonly float[] mobaCooldown = { -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f };
-        readonly bool[] mobaTouchWas = new bool[12];
+        readonly float[] mobaAway = { 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f };
+        readonly float[] mobaCooldown = { -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f };
+        readonly bool[] mobaTouchWas = new bool[18];
         float mobaLanePress, mobaLaneFlash = -9f, mobaStancePress, mobaStanceFlash = -9f, mobaTechPress, mobaTechFlash = -9f;
         bool ultReadyWas;
         const int MouseDragHand = 2;
@@ -980,6 +1000,12 @@ namespace WarTable.Game
             mobaBadges[9] = MakeBadge("ModeBadge", leftPod, 86f, 40f, 19, uiFont, uiMat);
             mobaBadges[10] = MakeBadge("StanceBadge", mainPod, 92f, 44f, 18, uiFont, uiMat);
             mobaBadges[11] = MakeBadge("TechBadge", mainPod, 92f, 44f, 18, uiFont, uiMat);
+            for (int i = 0; i < Settings.Eras; i++)
+            {
+                mobaBadges[12 + i] = MakeBadge("EraBadge_" + i, leftPod, 72f, 32f, 16, uiFont, uiMat);
+                eraTagHit[i] = Node("EraTagHit_" + i, leftPod);
+                eraTagBtn[i] = new PokeButton { t = eraTagHit[i], radius = EraTagR };
+            }
             leftSectionBadge = MakeBadge("LeftSectionBadge", leftPod, 190f, 30f, 16, uiFont, uiMat);
             rightSectionBadge = MakeBadge("RightSectionBadge", rightPod, 190f, 30f, 16, uiFont, uiMat);
 
@@ -1112,7 +1138,7 @@ namespace WarTable.Game
             remoteEvalFrame = Time.frameCount;
 
             if (!show || !built || !root || !root.gameObject.activeInHierarchy || !(mr && mr.Active)
-                || (MRInput.Sim && !UnityEngine.XR.XRSettings.isDeviceActive)
+                || (MRInput.Sim && !MRInput.SimRemote && !UnityEngine.XR.XRSettings.isDeviceActive)
                 || dragKind != null || (game && game.tray && game.tray.Grabbing))
             {
                 remoteWinner = RemoteSlot.None;
@@ -1223,6 +1249,12 @@ namespace WarTable.Game
                         for (int i = 0; i < 4; i++) EvalSlot(ray, RemoteSlot.Squad0 + i, squadCapT[i], 0.022f * 1.75f);
                         for (int i = 0; i < 3; i++) EvalSlot(ray, RemoteSlot.Summon0 + i, orderCapT[i], OrderR * 1.75f);
                         EvalSlot(ray, RemoteSlot.Summon3, mobaLaneCap, OrderR * 1.75f);
+                        for (int i = 0; i < Settings.Eras; i++)
+                        {
+                            EvalSlot(ray, RemoteSlot.Era0 + i, eraPed[i], 0.022f * 1.75f);
+                            // 铭牌（小人前面那块“中古 / 哥特 …”）也算同一个 Era 槽位：远距射线抬眼就看得到它
+                            if (eraPed[i] && eraPed[i].gameObject.activeInHierarchy) EvalSlot(ray, RemoteSlot.Era0 + i, eraTagHit[i], EraTagR * 1.6f);
+                        }
                     }
                     else
                     {
@@ -1385,13 +1417,8 @@ namespace WarTable.Game
 
             if (mobaOn)
             {
-                // 隐藏旧时代换肤小人与旧斜铭牌
-                for (int i = 0; i < Settings.Eras; i++)
-                {
-                    if (eraPed[i] && eraPed[i].gameObject.activeSelf) eraPed[i].gameObject.SetActive(false);
-                    if (eraLabel[i] && eraLabel[i].gameObject.activeSelf) eraLabel[i].gameObject.SetActive(false);
-                }
                 MobaLeftTick(eye, rot, badgeRot, moba, mobaFight, dt, t, zh, grabbing, imm);
+                MobaEraTick(badgeRot, dt, t, zh, grabbing);
             }
             else if (showLeft)
             {
@@ -1413,6 +1440,7 @@ namespace WarTable.Game
                     eraPop[i] = Mathf.MoveTowards(eraPop[i], cur ? 1f : b.Hover && eraLive ? 0.6f : 0f, dt * 7f);
                     ped.localPosition = new Vector3(-((Settings.Eras - 1 - i) * EraStep), 0.009f + 0.004f * eraPop[i], 0f);
                     ped.localRotation = Quaternion.identity;
+                    if (ped.localScale != Vector3.one) ped.localScale = Vector3.one;
                     float dim = cur ? 1f : eraLive ? 0.72f : 0.4f;
                     Tint(pedRends[i], new Color(dim, dim, dim), cur ? new Color(0.5f, 0.36f, 0.12f) : b.Hover && eraLive ? new Color(0.25f, 0.2f, 0.1f) : Color.black);
                     if (eraRends[i] != null)
@@ -1875,11 +1903,105 @@ namespace WarTable.Game
                     : new Color(0.07f, 0.10f, 0.17f, 0.92f);
                 Color badgeBorder = selected || canRevive ? new Color(1.0f, 0.86f, 0.36f, 1f)
                     : (alive ? Color.Lerp(sc, new Color(0.89f, 0.74f, 0.44f), 0.5f) : new Color(0.45f, 0.46f, 0.50f, 0.8f));
-                SetBadge(mobaBadges[5 + i], leftPod, new Vector3(squadXs[i], 0.056f, 0.026f), badgeRot, txt, badgeBg, badgeBorder);
+                SetBadge(mobaBadges[5 + i], leftPod, new Vector3(squadXs[i], 0.074f, 0.006f), badgeRot, txt, badgeBg, badgeBorder);
             }
-            SetBadge(leftSectionBadge, leftPod, new Vector3(LeftShellCenterX, 0.004f, -0.052f), badgeRot,
-                zh ? "◈ 现役军团 · 点选/拖拽" : "◈ SQUADS · SELECT/DRAG",
-                new Color(0.055f, 0.085f, 0.155f, 0.94f), new Color(0.56f, 0.74f, 0.96f, 0.92f));
+            bool eraRow = !mobaFight && !hideEras;   // 布阵期左台前缘多一排「转换战场」小人
+            if (eraRow)
+                SetBadge(leftSectionBadge, leftPod, new Vector3(LeftShellCenterX, 0.002f, -0.076f), badgeRot,
+                    zh ? "⚔ 转换战场 · 点小人或铭牌（开战前）" : "⚔ SWITCH ERA · TAP FIGURE OR TAG",
+                    new Color(0.16f, 0.11f, 0.04f, 0.94f), new Color(0.92f, 0.76f, 0.36f, 0.95f));
+            else
+                SetBadge(leftSectionBadge, leftPod, new Vector3(LeftShellCenterX, 0.004f, -0.052f), badgeRot,
+                    zh ? "◈ 现役军团 · 点选/拖拽" : "◈ SQUADS · SELECT/DRAG",
+                    new Color(0.055f, 0.085f, 0.155f, 0.94f), new Color(0.56f, 0.74f, 0.96f, 0.92f));
+        }
+
+        /// <summary>MOBA 布阵期：左台前缘的「转换战场」时代小人横排（5 时代换整套兵种与布景）。开战后收起，不打断对局。</summary>
+        void MobaEraTick(Quaternion badgeRot, float dt, float t, bool zh, bool grabbing)
+        {
+            bool show = !orderLive && !hideEras;   // orderLive = 已开战
+            if (!show)
+            {
+                for (int i = 0; i < Settings.Eras; i++)
+                {
+                    if (eraPed[i] && eraPed[i].gameObject.activeSelf) eraPed[i].gameObject.SetActive(false);
+                    if (eraLabel[i] && eraLabel[i].gameObject.activeSelf) eraLabel[i].gameObject.SetActive(false);
+                    if (mobaBadges[12 + i] != null && mobaBadges[12 + i].root && mobaBadges[12 + i].root.activeSelf)
+                        mobaBadges[12 + i].root.SetActive(false);
+                    if (eraTagHit[i] && eraTagHit[i].gameObject.activeSelf) eraTagHit[i].gameObject.SetActive(false);
+                    if (eraTagBtn[i] != null) eraTagBtn[i].Reset();
+                }
+                return;
+            }
+
+            bool live = eraLive && !grabbing && dragKind == null;
+            int armNow = eraArm >= 0 && t - eraArmT < EraArmWindow ? eraArm : -1;   // 已点亮、等第二下
+            if (armNow >= 0)
+                SetBadge(leftSectionBadge, leftPod, new Vector3(LeftShellCenterX, 0.002f, -0.076f), badgeRot,
+                    zh ? $"⚔ 再点一次「{EraShortZh[armNow]}」确认转换" : $"⚔ TAP 「{EraShortEn[armNow]}」AGAIN TO CONFIRM",
+                    new Color(0.34f, 0.14f, 0.03f, 0.96f), new Color(1f, 0.70f, 0.26f, 1f));
+            int hoverNow = -1;
+            for (int i = 0; i < Settings.Eras; i++)
+            {
+                var ped = eraPed[i]; if (!ped) continue;
+                bool ready = Settings.Ready(i);
+                if (ped.gameObject.activeSelf != ready) ped.gameObject.SetActive(ready);
+                var tagHit = eraTagHit[i];
+                if (tagHit && tagHit.gameObject.activeSelf != ready) tagHit.gameObject.SetActive(ready);
+                if (!ready) continue;
+                if (eraLabel[i] && eraLabel[i].gameObject.activeSelf) eraLabel[i].gameObject.SetActive(false);   // 斜铭牌让位给悬浮时代条
+                bool cur = i == Settings.Era;
+                float x = EraMobaX0 + i * EraMobaStep;
+                var b = eraBtn[i]; var tb = eraTagBtn[i];
+                // 铭牌按压点 = 铭牌中心，法线朝上（手指从上往下按、从正面往里戳都算，见 PokeButton 的按压范围）
+                if (tagHit) tagHit.SetLocalPositionAndRotation(new Vector3(x, 0.005f, EraMobaZ - 0.020f), Quaternion.identity);
+                b.Tick(mr, live && !cur, editorCam, remoteWinner == RemoteSlot.Era0 + i, false);
+                if (tb != null) tb.Tick(mr, live && !cur, editorCam, false, false);   // 远距射线已由同一个 Era 槽位交给小人那颗按钮，铭牌只管近手
+                bool hov = b.Hover || (tb != null && tb.Hover), down = b.Down || (tb != null && tb.Down), pressed = b.Pressed || (tb != null && tb.Pressed);
+                if (b.LastRayPoint.HasValue) { ActiveRayHitWorld = b.LastRayPoint; ActiveRayHand = b.Hand; }
+                if (hov && !cur && live) hoverNow = i;
+                eraMobaPress[i] = Mathf.MoveTowards(eraMobaPress[i], down || pressed ? 1f : 0f, dt * 12f);
+                eraPop[i] = Mathf.MoveTowards(eraPop[i], cur ? 1f : hov && live ? 0.5f : 0f, dt * 7f);
+                ped.localPosition = new Vector3(x, 0.008f + 0.004f * eraPop[i] - 0.004f * eraMobaPress[i], EraMobaZ);
+                ped.localRotation = Quaternion.identity;
+                float dim = cur ? 1f : live ? 0.74f : 0.46f;
+                Tint(pedRends[i], new Color(dim, dim, dim),
+                    cur ? new Color(0.50f, 0.36f, 0.12f) : hov && live ? new Color(0.26f, 0.21f, 0.10f) : Color.black);
+                if (eraRends[i] != null)
+                    foreach (var r in eraRends[i]) { if (!r) continue; r.GetPropertyBlock(mpb); mpb.SetColor(ColorId, new Color(dim, dim, dim, 1f)); r.SetPropertyBlock(mpb); }
+                Idle(i, dt);
+                string nm = (zh ? EraShortZh : EraShortEn)[i];
+                bool armed = eraArm == i && t - eraArmT < EraArmWindow;
+                SetBadge(mobaBadges[12 + i], leftPod, new Vector3(x, 0.005f, EraMobaZ - 0.020f), badgeRot,
+                    cur ? "★" + nm : armed ? (zh ? "再点确认" : "AGAIN") : nm,
+                    cur ? new Color(0.30f, 0.21f, 0.06f, 0.96f) : armed ? new Color(0.42f, 0.20f, 0.04f, 0.96f) : hov && live ? new Color(0.12f, 0.15f, 0.24f, 0.94f) : new Color(0.06f, 0.09f, 0.16f, 0.90f),
+                    cur ? new Color(1f, 0.86f, 0.38f, 1f) : armed ? new Color(1f, 0.62f, 0.22f, 1f) : hov && live ? new Color(0.95f, 0.85f, 0.55f, 1f) : live ? new Color(0.60f, 0.65f, 0.74f, 0.90f) : new Color(0.36f, 0.40f, 0.48f, 0.80f));
+                if (hov && live)
+                    HoverTipText = zh
+                        ? $"【转换战场 · {EraShortZh[i]}】整座沙盘、全军兵种与布景换成「{EraShortZh[i]}」风格；布阵期可换，开战后锁定"
+                        : $"[Switch Era · {EraShortEn[i]}] Rebuild the table, troops and scenery in this style; before battle only";
+                if (pressed)
+                {
+                    PinchConsumedThisFrame = true;
+                    string via = tb != null && tb.Pressed ? " tag" : b.LastRayPoint.HasValue ? " ray" : " fig";   // ray = 远距注视/激光 + 捏合
+                    if (down && !armed)   // 手指戳：先点亮“再点确认”
+                    {
+                        eraArm = i; eraArmT = t;
+                        if (game.sound) game.sound.Cue("select");
+                        Debug.Log("[WT-IN] deck-era-arm " + i + via);
+                    }
+                    else
+                    {
+                        eraArm = -1;
+                        pickT = t; pickEra = i;
+                        if (game.sound) game.sound.Cue("stamp");
+                        Debug.Log("[WT-IN] deck-era " + i + via);
+                        OnEra?.Invoke(i);
+                    }
+                }
+                Captures |= hov && live;
+            }
+            if (hoverNow != hoverWas) { if (hoverNow >= 0 && game.sound) game.sound.Cue("hover"); hoverWas = hoverNow; }
         }
 
         /// <summary>MOBA 右侧与正中天剑/双辅翼：中台左翼三态姿态、右翼科技升本、正中天剑，右台全时段 4 兵种军费造兵（支持拖放分路）。</summary>

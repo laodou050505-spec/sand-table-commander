@@ -109,6 +109,8 @@ namespace WarTable.Game
         public Battle Battle { get; private set; }
         public AI Brain { get; private set; }
         public BattleCommand Command { get; private set; }
+        /// <summary>放大模式的第三人称跟随（12-09）。</summary>
+        public readonly UnitFollow Follow = new();
         public bool Paused, Slow;
         /// <summary>桌面分路定向空降援军的默认路线（-1=西路, +1=东路）。</summary>
         public int PreferredSummonLane = -1;
@@ -205,7 +207,13 @@ namespace WarTable.Game
                 deck.OnMode += ToggleImmersive;
                 // 11-17：令牌换成按钮——按哪个就是对全军下哪道令；放大模式里点小战场图 = 站到那里去
                 deck.OnOrder += i => OnOrderToken((OrderRack.Order)i);
-                deck.OnMapPick += (x, z) => { if (tray && tray.Immersive && !tray.Sliding) tray.StandAt(x, z); };
+                // 12-09：点在自己的兵身上 = 第三人称跟随这个兵（UnitFollow）；点空地 = 站过去并停止跟随
+                deck.OnMapPick += (x, z) =>
+                {
+                    if (!tray || !tray.Immersive || tray.Sliding) return;
+                    if (Follow.TryPick(Battle, x, z, out double fx, out double fz)) tray.StandAt(fx, fz);
+                    else { Follow.Stop(); tray.StandAt(x, z); }
+                };
                 deck.OnMobaToggleLane += () => { PreferredSummonLane = -PreferredSummonLane; };
                 deck.OnMobaSummon += (kind, lane) => { if (Command != null && Now == Phase.Fight) { PreferredSummonLane = lane; Command.TrainUnit(kind, lane); } };
                 deck.OnMobaUltimate += (tx, tz) => { if (Command != null && Now == Phase.Fight) Command.CastUltimate(tx, tz); };
@@ -606,6 +614,7 @@ namespace WarTable.Game
             long tView = System.Diagnostics.Stopwatch.GetTimestamp();
             if (view && view.mobaView) view.mobaView.HideLandmarksOverlay = Paused || Now == Phase.Over || Now == Phase.Cover;
             view.Sync(Paused ? 0 : dt * TimeScale, events);
+            Follow.Tick(Battle, tray, view.Bushes, board);
             AccProf(ref ProfViewMs, tView);
             if (sound) sound.Battle(events, Battle, SimToWorld);
             if (hitFx) hitFx.Play(events, Battle, SimToWorld, board.lossyScale.x / BoardMap.BoardScale);
@@ -1371,6 +1380,7 @@ namespace WarTable.Game
             {
                 // 11-17：放大 = 真人比例，真实房间一直看得见（透视不关）
                 if (tray.SetImmersive(on)) { if (sound) sound.Cue(on ? "boom" : "place"); }
+                if (!tray.Immersive) { Follow.Stop(); view?.Bushes?.ExtraPoints.Clear(); }
                 return tray.Immersive;
             }
             // 11-16 晚：一帧硬切很突兀 → 黑场淡出、切换、淡入（ImmersiveStage.Switch）

@@ -12,6 +12,19 @@ namespace WarTable.Game
     {
         public readonly Agent Agent;
         public readonly GameObject Root;
+        Vector3 baseRootScale = Vector3.one; float sizeMul = 1f;
+        /// <summary>
+        /// 12-09 领导反馈“棋子太小”：显示层整体放大（只放大外观，模拟层碰撞半径不变）。BattleView 在桌面模式给 &gt; 1、放大（真人比例）模式给 1。
+        /// BaseScale 是兵种自己的 ViewScale 之后的大小（Spawn 里乘完再记）。
+        /// </summary>
+        public void SetSizeMul(float k)
+        {
+            if (Mathf.Approximately(k, sizeMul) || !Root) return;
+            sizeMul = k;
+            Root.transform.localScale = baseRootScale * k;
+            if (mountRoot) mountRoot.localScale = Vector3.one * k;
+        }
+        public void RebaseScale() { if (Root) baseRootScale = Root.transform.localScale / sizeMul; }
         public FigureRig Rig => rig;
         readonly FigureRig rig;
         readonly Transform figure, rider, mountRoot, mountT;
@@ -327,6 +340,7 @@ namespace WarTable.Game
             OptimizeRenderersAndShadows();
             ConfigureLod();
             AttachContactShadow();
+            baseRootScale = Root.transform.localScale;
             Update(0);
         }
 

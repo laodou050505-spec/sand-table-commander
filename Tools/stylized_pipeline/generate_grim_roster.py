@@ -27,13 +27,14 @@ STYLE = (
     "Character design reference of ONE single figure: a realistic heroic-scale dark-fantasy late-medieval 28mm tabletop wargaming miniature, "
     "looks like a professionally hand-painted display miniature photographed in a studio: muted desaturated earthy palette, dark wash pooled in recesses, "
     "subtle drybrushed edge highlights, battle-worn chipped tarnished steel, scuffed leather, weathered faded cloth. "
+    "KEEP strong sculpted light and shadow on the model itself: a clear directional key light from the upper left, deep painted shadows and ambient occlusion in every recess, crisp lit top edges and bevels, so the form reads with real depth (do NOT flatten or de-light it); only the background stays clean. "
     "Classic fantasy wargame miniature proportions about 6 heads tall with slightly enlarged hands and head, "
     "NOT chibi, NOT cartoon, NOT anime, NOT toy-like."
 )
 POSE = (
     "Pose: strict symmetrical T-pose for 3D rigging, standing straight upright facing the camera, both arms held straight out horizontally "
     "to the sides at shoulder height (not angled down), palms down, empty open hands, legs straight and slightly apart, full body from head to feet, front view. "
-    "Pure plain white (#FFFFFF) background, no base, no pedestal, no ground, no shadow, no weapon, no shield, no bow, nothing in the hands, no text, no watermark. "
+    "Pure plain white (#FFFFFF) background, no base, no pedestal, no ground, no cast shadow on the background, no weapon, no shield, no bow, nothing in the hands, no text, no watermark. "
     "Everything attached to the body must be solid and compact: no cape, no loose chains, no floating parts, no long thin dangling strips, no tall thin spikes."
 )
 BLUE = ("Faction: a grim late-medieval human empire's state troops; team colours deep navy blue and bone white "

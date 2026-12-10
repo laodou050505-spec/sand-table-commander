@@ -88,7 +88,8 @@ namespace WarTable.EditorTools
                     float lx = u, lz = side * (f.z * 0.4f + 1.1f), c = Mathf.Cos(f.w), s2 = Mathf.Sin(f.w);
                     TryTuft(f.x + lx * c - lz * s2, f.y + lx * s2 + lz * c, 1.15f);
                 }
-            for (int i = 0; i < 520; i++)
+            // 12-09 领导嫌边缘“乱、到处都是”：沿边草带 520 → 240，全局散布上限 4200 → 3000、场外概率 0.24 → 0.16
+            for (int i = 0; i < 240; i++)
             {
                 float t = R() * 4f; int e = (int)t; float u = (t - e) * 2 - 1;
                 float x = e < 2 ? u * BoardMap.HalfX : (e == 2 ? 1 : -1) * (BoardMap.HalfX - 0.9f - R() * 2.2f);
@@ -96,11 +97,11 @@ namespace WarTable.EditorTools
                 TryTuft(x, z, 1.0f);
             }
             // 3) 广泛散布：填满两翼山丘斜坡、阶梯岩台边缘与广场外围，仅中央主路极疏
-            for (int i = 0; i < 24000 && tufts < 4200; i++)
+            for (int i = 0; i < 24000 && tufts < 3000; i++)
             {
                 float x = (R() * 2 - 1) * BoardMap.HalfX, z = (R() * 2 - 1) * BoardMap.HalfZ;
                 bool inField = Mathf.Abs(x) < BoardMap.Half && Mathf.Abs(z) < BoardMap.Half;
-                if (R() > (inField ? 0.08f : 0.24f) * BoardMap.Fbm(x * 0.11f + 5, z * 0.11f + 9) * 2f) continue;
+                if (R() > (inField ? 0.08f : 0.16f) * BoardMap.Fbm(x * 0.11f + 5, z * 0.11f + 9) * 2f) continue;
                 TryTuft(x, z, inField ? 0.85f : 1.08f);
             }
 
@@ -117,6 +118,25 @@ namespace WarTable.EditorTools
                 }
 
             int stones = 0;   // 路边小石子：近看成了黑色小方块，先去掉（路面贴图里已经有石子）
+
+            // 12-10 用户圈图的“白点”：每处小景的引导尾由 PropBuilder 配方里的几块小 Rock_B 组成；这里只沿着同一方向再拖一串越来越稀的草丛。
+            // （试过在这里再撒一列程序碎石：近看又是黑色小方片，和上面路边石子一样 → 不撒）
+            foreach (var vg in PropBuilder.Vignettes)
+            {
+                var d = new Vector2(vg.z, vg.w);
+                if (d.sqrMagnitude < 1e-4f) continue;
+                d = d.normalized;
+                for (int k = 0; k < 11; k++)
+                {
+                    float dist = 12f + k * 1.7f + (R() - 0.5f) * 0.8f;
+                    float side = (R() - 0.5f) * (0.9f + k * 0.30f);
+                    float x = vg.x + d.x * dist - d.y * side, z = vg.y + d.y * dist + d.x * side;
+                    if (Mathf.Abs(x) > BoardMap.HalfX - 1.2f || Mathf.Abs(z) > BoardMap.HalfZ - 1.2f) continue;
+                    if (InField(x, z) || UnderProp(x, z, 0.3f)) continue;
+                    if (BoardMap.RiverDistance(x, z) < BoardMap.RiverHalfWidth + 0.5f) continue;
+                    if (R() < 0.75f - k * 0.05f) TryTuft(x + (R() - 0.5f) * 0.9f, z + (R() - 0.5f) * 0.9f, 0.9f);
+                }
+            }
 
             // 麦田：成行的麦秆，顶上是麦穗
             foreach (var f in Fields)
