@@ -21,10 +21,19 @@ PROJ = pathlib.Path(__file__).resolve().parents[2]
 SLICE_MODELS = PROJ / "ArtSource" / "StylizedCartoon" / "models"
 AUTUMN_MODELS = PROJ / "ArtSource" / "StylizedCartoon" / "autumn_scene" / "models"
 GRIM_MODELS = PROJ / "ArtSource" / "Grim" / "models"   # 12-08 战锤写实微缩重生成（generate_grim_assets.py）
+GRIM_MJ_MODELS = PROJ / "ArtSource" / "GrimMJ" / "models"   # 12-11 Midjourney 版战锤写实地图与边缘建筑（generate_grim_mj_assets.py）
 GRIM_CHARS = PROJ / "ArtSource" / "Grim" / "chars" / "models"   # 12-08 战锤写实 18 兵种（generate_grim_roster.py）
-# 12-10 风车重生成：Tripo 烘出的 albedo 明度只有参考图的 0.57 倍（p50 0.138 vs 0.244，城门/主堡约 0.9 倍），
-# 实机里塔身和锥顶整片发黑。这里在装配时按模型做一次线性光提亮，重生成也不会丢。
+GRIM_MJ_CHARS = PROJ / "ArtSource" / "GrimMJ" / "chars" / "models"   # 12-11 Midjourney 版主力兵种（generate_grim_mj_assets.py）
+# 实机里部分 Tripo Smart UV 烘焙输出整体偏暗（p50 仅为参考图 0.44~0.59x），在装配时做一次线性光提亮以保留战锤明暗细节。
 GRIM_ALBEDO_LIFT = {"Windmill": 1.55}
+GRIM_MJ_ALBEDO_LIFT = {
+    "Windmill": 1.55,
+    "Bush_A": 1.85,
+    "Clan_Stronghold": 1.45,
+    "Kingdom_Gatehouse": 1.35,
+    "Tree_Pine_A": 1.25,
+    "Tree_Oak_A": 1.25,
+}
 BACKUP_DIR = PROJ / "ArtSource" / "StylizedCartoon" / "backup_orig"
 TROOPS_DIR = PROJ / "Assets" / "_WarTable" / "Art" / "Models" / "Demo" / "troops"
 PROPS_DIR = PROJ / "Assets" / "_WarTable" / "Art" / "Models" / "Demo" / "props"
@@ -718,8 +727,9 @@ def process_building(name: str, src_root: pathlib.Path = None):
 
     # 贴图另存为 albedo.png
     save_first_texture([obj], out_dir / "albedo.png", max_dim=2048)
-    if name in GRIM_ALBEDO_LIFT:
-        apply_albedo_lift(out_dir / "albedo.png", GRIM_ALBEDO_LIFT[name])
+    lift_map = GRIM_MJ_ALBEDO_LIFT if models_base == GRIM_MJ_MODELS else GRIM_ALBEDO_LIFT
+    if name in lift_map:
+        apply_albedo_lift(out_dir / "albedo.png", lift_map[name])
 
     # 等比缩放到原边界盒内，底部 Z 对齐原 min_z（全新资产统一落底 z=-0.5、高度 1.0），水平居中
     pts = [v.co for v in obj.data.vertices]
@@ -779,9 +789,84 @@ def process_building(name: str, src_root: pathlib.Path = None):
     print(f"[{name}] P2 LOD0..3 导出成功! faces={len(base_data.polygons)} tgt_min_z={target_min.z:.3f}")
 
 
+def _auto_lift_albedo(name: str, alb_path: pathlib.Path, ref_path: pathlib.Path, min_ratio=0.68, target_ratio=0.78, max_gain=1.75, allow_lift=True):
+    """对比导出贴图与参考原画的有效非背景均值亮度；若偏暗则自动线性提亮并打印前后比值。"""
+    if not (ref_path.exists() and alb_path.exists()):
+        return
+    try:
+        alb_img = bpy.data.images.load(str(alb_path))
+        ref_img = bpy.data.images.load(str(ref_path))
+
+        def mean_luma(img, skip_black_pad=False):
+            px = img.pixels[:]
+            vals = []
+            step = max(4, (len(px) // 4 // 4000) * 4)
+            for i in range(0, len(px) - 3, step):
+                r, g, b = px[i], px[i + 1], px[i + 2]
+                if r > 0.96 and g > 0.96 and b > 0.96:
+                    continue
+                if skip_black_pad and (r + g + b) < 0.02:
+                    continue
+                vals.append(0.299 * r + 0.587 * g + 0.114 * b)
+            return sum(vals) / max(1, len(vals))
+
+        la = mean_luma(alb_img, skip_black_pad=True)
+        lr = mean_luma(ref_img, skip_black_pad=False)
+        ratio = la / max(1e-4, lr)
+        bpy.data.images.remove(alb_img)
+        bpy.data.images.remove(ref_img)
+
+        if allow_lift and ratio < min_ratio:
+            gain = min(max_gain, target_ratio / max(1e-4, ratio))
+            apply_albedo_lift(alb_path, gain)
+            alb2 = bpy.data.images.load(str(alb_path))
+            la2 = mean_luma(alb2, skip_black_pad=True)
+            bpy.data.images.remove(alb2)
+            print(f"[{name}] 自动提亮校准: {la:.3f}/{lr:.3f} ({ratio:.2f}x) -> gain={gain:.2f} -> {la2:.3f} ({la2 / max(1e-4, lr):.2f}x)")
+        else:
+            print(f"[{name}] albedo 亮度比值: albedo={la:.3f} vs ref={lr:.3f} ({ratio:.2f}x)")
+    except Exception as e:
+        print(f"[{name}] 亮度比值统计跳过: {e}")
+
+
 def main():
-    global SLICE_MODELS   # grimchar / grimprop 模式把模型源目录切到 ArtSource/Grim
+    global SLICE_MODELS   # grimchar / grimprop / grimchar_mj 模式把模型源目录切到对应目录
     args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    if "grim_mj" in args:
+        sub = [a for a in args if a != "grim_mj"]
+        targets = sub or sorted(d.name for d in GRIM_MJ_MODELS.iterdir() if d.is_dir() and d.name not in PROP_TARGETS)
+        for b in targets:
+            folder = GRIM_MJ_MODELS / b
+            if not (folder / "model.glb").exists() and not (folder / "smart_uv.glb").exists():
+                print(f"[{b}] GrimMJ 模型未就绪，跳过")
+                continue
+            # 同名 P2 目录原地替换（Unity 预制体 GUID 不变）；GPT 原版已备份在 ArtSource/Grim_GPT_Snapshot
+            process_building(b, src_root=GRIM_MJ_MODELS)
+            _auto_lift_albedo(
+                b,
+                P2_DIR / b / "albedo.png",
+                PROJ / "ArtSource" / "GrimMJ" / "refs" / f"{b}.png",
+                allow_lift=(b not in GRIM_MJ_ALBEDO_LIFT),
+            )
+            (folder / "assembled.txt").write_text("ok\n", encoding="utf-8")
+        return
+    if "grimchar_mj" in args:
+        # Midjourney 版主力兵种：从 ArtSource/GrimMJ/chars/models/<id>/rig.glb 装配并从 backup_orig 重定向 50 段动作
+        SLICE_MODELS = GRIM_MJ_CHARS
+        targets = [a for a in args if a != "grimchar_mj"] or sorted(d.name for d in GRIM_MJ_CHARS.iterdir() if d.is_dir())
+        for b in targets:
+            if not (GRIM_MJ_CHARS / b / "rig.glb").exists():
+                print(f"[{b}] GrimMJ 兵种缺 rig.glb，跳过")
+                continue
+            process_character(b)
+            _auto_lift_albedo(
+                b,
+                TROOPS_DIR / f"{b}_tex" / "Color_stylized.png",
+                PROJ / "ArtSource" / "GrimMJ" / "chars" / "refs" / f"{b}.png",
+                allow_lift=True,
+            )
+            (GRIM_MJ_CHARS / b / "assembled.txt").write_text("ok\n", encoding="utf-8")
+        return
     if "grimchar" in args:
         # 写实兵种：process_character 按模块全局 SLICE_MODELS 找 rig.glb，换成 Grim 目录；
         # 动作仍从 backup_orig/troops/<兵种>.fbx（最早的写实原版骨架动作）重定向，Demo/troops/<兵种>.fbx 原地覆盖、GUID 不变
