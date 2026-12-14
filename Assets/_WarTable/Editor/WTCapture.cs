@@ -1,5 +1,4 @@
 using System.IO;
-using System.Reflection;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -52,6 +51,19 @@ namespace WarTable.EditorTools
         [MenuItem("WarTable/工具/实拍当前风格总览图")]
         public static void CaptureStyleAudit()
         {
+            int previousOverride = Settings.EraOverride;
+            Settings.EraOverride = -1;
+            int previousEra = Settings.Era;
+            try { CaptureStyles(); }
+            finally
+            {
+                Settings.Era = previousEra;
+                Settings.EraOverride = previousOverride;
+            }
+        }
+
+        static void CaptureStyles()
+        {
             string outDir = System.Environment.GetEnvironmentVariable("WT_SHOT_DIR");
             if (string.IsNullOrEmpty(outDir)) outDir = Path.GetFullPath("Logs/StyleAudit");
             Directory.CreateDirectory(outDir);
@@ -100,12 +112,11 @@ namespace WarTable.EditorTools
                 if (blook) blook.Apply();
                 if (preview) preview.SetActive(true);
                 var eraLook = board.GetComponentInChildren<EraLook>(true);
-                var applyEra = typeof(EraLook).GetMethod("Apply", BindingFlags.Instance | BindingFlags.NonPublic);
 
                 // 2. 中古（剑盾）欧美卡通主战场全景 & 近景特写
                 Settings.EraOverride = -1;
                 Settings.Era = 0;
-                if (eraLook && applyEra != null) applyEra.Invoke(eraLook, new object[] { 0 });
+                if (eraLook) eraLook.PreviewEra(0);
                 var armPrev = board.transform.Find(ArmyPreview.Root);
                 if (armPrev) Object.DestroyImmediate(armPrev.gameObject);
                 ArmyPreview.Build();
@@ -148,11 +159,22 @@ namespace WarTable.EditorTools
                 skyTmp.HideAndReset();
                 Object.DestroyImmediate(skyTmp.gameObject);
 
+                // 五时代同机位检查，使用对应时代的队伍，避免中古预览遮挡。
+                if (armPrev) armPrev.gameObject.SetActive(false);
+                string[] folders = { null, "gothic", "modern", "future" };
+                for (int era = 1; era < folders.Length; era++)
+                {
+                    Settings.Era = era;
+                    if (eraLook) eraLook.PreviewEra(era);
+                    var units = BuildEraPreview(board.transform, folders[era]);
+                    Seat(Path.Combine(outDir, $"02_era_{folders[era]}.png"), 54f);
+                    if (units) Object.DestroyImmediate(units);
+                }
+
                 // 3. 深空（战役主打）沙盘全景 + 4. 深空兵种近景特写
                 Settings.Era = 4;
-                if (eraLook && applyEra != null) applyEra.Invoke(eraLook, new object[] { 4 });
+                if (eraLook) eraLook.PreviewEra(4);
                 var spacePreview = BuildEraPreview(board.transform, "space");
-                if (armPrev) armPrev.gameObject.SetActive(false);
                 Seat(Path.Combine(outDir, "03_board_space.png"), 54f);
 
                 // 兵种近景：贴近我军前排与骑兵/机甲
@@ -252,8 +274,7 @@ namespace WarTable.EditorTools
             Settings.EraOverride = -1;
             Settings.Era = 0;
             var eraLook = boardGo.GetComponentInChildren<EraLook>(true);
-            var applyEra = typeof(EraLook).GetMethod("Apply", BindingFlags.Instance | BindingFlags.NonPublic);
-            if (eraLook && applyEra != null) applyEra.Invoke(eraLook, new object[] { 0 });
+            if (eraLook) eraLook.PreviewEra(0);
             var armPrev = board.Find(ArmyPreview.Root);
             if (armPrev) armPrev.gameObject.SetActive(false);
 
@@ -344,8 +365,7 @@ namespace WarTable.EditorTools
             Settings.EraOverride = -1;
             Settings.Era = 0;
             var eraLook = boardGo.GetComponentInChildren<EraLook>(true);
-            var applyEra = typeof(EraLook).GetMethod("Apply", BindingFlags.Instance | BindingFlags.NonPublic);
-            if (eraLook && applyEra != null) applyEra.Invoke(eraLook, new object[] { 0 });
+            if (eraLook) eraLook.PreviewEra(0);
             var armPrev = board.Find(ArmyPreview.Root);
             if (armPrev) Object.DestroyImmediate(armPrev.gameObject);
             ArmyPreview.Build();

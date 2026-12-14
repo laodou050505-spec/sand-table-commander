@@ -412,7 +412,16 @@ namespace WarTable.Sim
             return c;
         }
 
-        /// <summary>统计指定阵营当前尚存的外塔/高地防御箭楼数（0~4，不含主堡）。</summary>
+        /// <summary>统计指定阵营开局配置的外塔/高地防御箭楼总数（不含主堡）。</summary>
+        public int TotalTowers(int team)
+        {
+            int c = 0;
+            foreach (var s in Structures)
+                if (!s.IsCrystal && s.Team == team) c++;
+            return c;
+        }
+
+        /// <summary>统计指定阵营当前尚存的外塔/高地防御箭楼数（不含主堡）。</summary>
         public int AliveTowers(int team)
         {
             int c = 0;
@@ -421,8 +430,8 @@ namespace WarTable.Sim
             return c;
         }
 
-        /// <summary>统计指定阵营已被摧毁的外塔/高地防御箭楼数（0~4，不含主堡）。</summary>
-        public int DestroyedTowers(int team) => 4 - AliveTowers(team);
+        /// <summary>统计指定阵营已被摧毁的外塔/高地防御箭楼数（不含主堡）。</summary>
+        public int DestroyedTowers(int team) => Math.Max(0, TotalTowers(team) - AliveTowers(team));
 
         /// <summary>查找指定阵营的核心主堡。</summary>
         public MobaStructure? KeepOf(int team)

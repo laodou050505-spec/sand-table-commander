@@ -38,10 +38,10 @@ namespace WarTable.XR
         /// <summary>托盘近边离头的最小水平距离：别让托盘戳进肚子。</summary>
         public const float NearGap = 0.22f;
         /// <summary>
-        /// 适配 164 × 140 码 1.4× 扩容沙盘：默认初始缩放 0.62×（约 1.02 × 0.87 m），
-        /// 坐姿下既能一眼尽览双路四塔与野区、又不至于贴脸压迫；近边离头水平 PlaceGap，正对玩家视线方向。
+        /// 首次摆放时，164 × 140 码的战场按 0.8× 显示（约 1.31 × 1.12 m）。
+        /// 近边离头水平 PlaceGap，正对玩家视线方向。之后可双手缩放。
         /// </summary>
-        public const float FirstScale = 0.62f, PlaceGap = 0.36f;
+        public const float FirstScale = 0.8f, PlaceGap = 0.36f;
         /// <summary>
         /// 11-16 用户：有人坐着玩、有人站着玩，沙盘要能上下调 → 不再要求先用手掌按桌面：沙盘直接出现在玩家正前方、
         /// 眼睛下方 EyeDrop（微抬头可见前缘与就位钮，兼顾自然伸手高度），之后捏住把手可以连高度一起挪。

@@ -26,12 +26,13 @@ namespace WarTable
 
         // ---------------------------------------------------------------- 布局（码）
 
-        /// <summary>两翼对称高地 + 后排台地 + 四角奇观山峰（主战场仍绕中心 180° 对称保证攻防公平）。x, z, 半径, 高。</summary>
+        /// <summary>两翼对称柔和丘陵 + 中央古战场隆起圆丘 + 后排主堡台地 + 四角奇观山峰（180°对称，去棋盘感）。x, z, 半径, 高。</summary>
         public static Vector4[] Hills =
         {
-            // 对称 MOBA 野区高台 + 南北主堡高地台地（保持 180° 对称公平）
-            new Vector4(-18.0f, 24.5f, 12.5f, 3.4f), new Vector4(18.0f, -24.5f, 12.5f, 3.4f),
-            new Vector4(0f, 49.0f, 17.5f, 2.4f), new Vector4(0f, -49.0f, 17.5f, 2.4f),
+            // 中央古战场自然缓丘 + 东西翼柔和坡脊 + 南北主堡台地（180° 对称公平）
+            new Vector4(  0.0f,  0.0f, 19.5f, 1.75f),
+            new Vector4(-32.0f, 16.0f, 15.0f, 1.60f), new Vector4(32.0f, -16.0f, 15.0f, 1.60f),
+            new Vector4(  0.0f, 49.0f, 17.5f, 2.40f), new Vector4( 0.0f, -49.0f, 17.5f, 2.40f),
             // 浮岛环抱奇观高地（落在 |x|>64 或 |z|>58 布景带内，打造叠瀑山峰、崖壁城堡与外营地高台）
             new Vector4(74f, 50f, 14.5f, 7.2f),
             new Vector4(-73f, 45f, 15.0f, 6.6f),
@@ -99,45 +100,33 @@ namespace WarTable
             }
         }
 
-        /// <summary>10 段实体石墙（1.4× 扩容版：彻底阻断中路对撞、隔离西/野/东三区并保护高地，Unity 码坐标）。</summary>
+        /// <summary>2 处东西翼短小古战场断壁残垣（精简 80% 中央杂物，保持东西两翼与中场的开阔视野和战术迂回，Unity 码坐标）。</summary>
         public static readonly MobaWallDef[] MobaWalls =
         {
-            new("PitWall_S",   0.0f,  12.2f, 9.5f, 1.7f, 3.6f),
-            new("PitWall_N",   0.0f, -12.2f, 9.5f, 1.7f, 3.6f),
-            new("LaneWall_SW",-27.5f, 19.0f, 2.1f, 8.2f, 3.8f),
-            new("LaneWall_NW",-27.5f,-19.0f, 2.1f, 8.2f, 3.8f),
-            new("LaneWall_SE", 27.5f, 19.0f, 2.1f, 8.2f, 3.8f),
-            new("LaneWall_NE", 27.5f,-19.0f, 2.1f, 8.2f, 3.8f),
-            new("BaseWall_SL",-18.5f, 39.5f, 6.5f, 1.6f, 3.6f),
-            new("BaseWall_SR", 18.5f, 39.5f, 6.5f, 1.6f, 3.6f),
-            new("BaseWall_NL",-18.5f,-39.5f, 6.5f, 1.6f, 3.6f),
-            new("BaseWall_NR", 18.5f,-39.5f, 6.5f, 1.6f, 3.6f),
+            new("FlankRuin_W", -27.0f, 0.0f, 1.8f, 4.8f, 2.3f),
+            new("FlankRuin_E",  27.0f, 0.0f, 1.8f, 4.8f, 2.3f),
         };
 
-        /// <summary>10 座策略建筑：蓝红双核心主堡 + 双路 4 外箭楼 + 4 高地箭楼（轻 RTS 8~10 分钟排位节奏血量，Unity 码坐标）。</summary>
+        /// <summary>6 座核心策略建筑：蓝红双主堡 + 东西双翼 4 座战略箭楼（精简冗余高地塔，释放开阔中场，Unity 码坐标）。</summary>
         public static readonly MobaTowerDef[] MobaTowers =
         {
-            new("crystal_0",  "蓝方王国主堡",     0,  0, 3, true,   0.0f,  49.0f, 3.6f, 3650.0, 17.5f, 1.25f, 64.0),
-            new("tower_0_w2", "蓝方西路高地箭楼", 0, -1, 2, false,-35.0f,  35.5f, 2.3f, 2150.0, 16.5f, 1.30f, 54.0),
-            new("tower_0_e2", "蓝方东路高地箭楼", 0,  1, 2, false, 35.0f,  35.5f, 2.3f, 2150.0, 16.5f, 1.30f, 54.0),
-            new("tower_0_w1", "蓝方西路外箭楼",   0, -1, 1, false,-42.0f,  17.5f, 2.2f, 1500.0, 16.0f, 1.35f, 48.0),
-            new("tower_0_e1", "蓝方东路外箭楼",   0,  1, 1, false, 42.0f,  17.5f, 2.2f, 1500.0, 16.0f, 1.35f, 48.0),
-            new("crystal_1",  "红方氏族主堡",     1,  0, 3, true,   0.0f, -49.0f, 3.6f, 3650.0, 17.5f, 1.25f, 64.0),
-            new("tower_1_w2", "红方西路高地箭楼", 1, -1, 2, false,-35.0f, -35.5f, 2.3f, 2150.0, 16.5f, 1.30f, 54.0),
-            new("tower_1_e2", "红方东路高地箭楼", 1,  1, 2, false, 35.0f, -35.5f, 2.3f, 2150.0, 16.5f, 1.30f, 54.0),
-            new("tower_1_w1", "红方西路外箭楼",   1, -1, 1, false,-42.0f, -17.5f, 2.2f, 1500.0, 16.0f, 1.35f, 48.0),
-            new("tower_1_e1", "红方东路外箭楼",   1,  1, 1, false, 42.0f, -17.5f, 2.2f, 1500.0, 16.0f, 1.35f, 48.0),
+            new("crystal_0",  "蓝方王国主堡",   0,  0, 3, true,   0.0f,  49.0f, 3.6f, 3650.0, 17.5f, 1.25f, 64.0),
+            new("tower_0_w1", "蓝方西翼箭楼",   0, -1, 1, false,-38.0f,  24.0f, 2.2f, 2400.0, 17.0f, 1.30f, 52.0),
+            new("tower_0_e1", "蓝方东翼箭楼",   0,  1, 1, false, 38.0f,  24.0f, 2.2f, 2400.0, 17.0f, 1.30f, 52.0),
+            new("crystal_1",  "红方氏族主堡",   1,  0, 3, true,   0.0f, -49.0f, 3.6f, 3650.0, 17.5f, 1.25f, 64.0),
+            new("tower_1_w1", "红方西翼箭楼",   1, -1, 1, false,-38.0f, -24.0f, 2.2f, 2400.0, 17.0f, 1.30f, 52.0),
+            new("tower_1_e1", "红方东翼箭楼",   1,  1, 1, false, 38.0f, -24.0f, 2.2f, 2400.0, 17.0f, 1.30f, 52.0),
         };
 
-        /// <summary>8 处对称伏击草丛（1.4× 扩容版，半径 MobaBushRadius = 4.5 码）。</summary>
+        /// <summary>4 处战略翼缘伏击灌丛（精简中场杂草，半径 MobaBushRadius = 4.2 码）。</summary>
         public static readonly Vector2[] MobaBushes =
         {
-            new(-48.5f,  0.0f), new( 48.5f,  0.0f),
-            new(-32.5f,  7.8f), new(-32.5f, -7.8f),
-            new( 32.5f,  7.8f), new( 32.5f, -7.8f),
-            new(-15.0f, 10.2f), new( 15.0f, -10.2f),
+            new(-46.5f,   0.0f),
+            new( 46.5f,   0.0f),
+            new(-22.5f,  15.0f),
+            new( 22.5f, -15.0f),
         };
-        public const float MobaBushRadius = 4.5f;
+        public const float MobaBushRadius = 4.2f;
 
         /// <summary>中央古战场战旗高台与东西河道双战备补给营位置。</summary>
         public static readonly Vector2 MobaAltarPos = Vector2.zero;
@@ -157,16 +146,16 @@ namespace WarTable
         };
 
         /// <summary>旧城墙台基混合（MobaEnabled 时返回 0）。</summary>
-        public static float WallBaseBlend(float x, float z)
+        public static float WallBaseBlend(float x, float z, bool siege = false)
         {
-            if (!SiegeEnabled) return 0f;
+            if (!SiegeEnabled && !siege) return 0f;
             float kx = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(WallHalfLength + 1.5f, WallHalfLength + 6.0f, Mathf.Abs(x)));
             float kz = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(-3.2f, 1.5f, z))
                      * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-24.0f, -20.5f, z));
             return kx * kz;
         }
 
-        /// <summary>MOBA 策略建筑、隔墙基脚、草丛带与双路底座的平滑基准压平权重。</summary>
+        /// <summary>MOBA 策略建筑与局部地形贴脚平滑（紧缩压平范围，释放开阔中场自然丘陵起伏）。</summary>
         public static float MobaFlatBlend(float x, float z, out float targetY)
         {
             targetY = 1.35f;
@@ -180,42 +169,49 @@ namespace WarTable
             }
 
             // 1) 南北主堡高台 [|z|∈[41,58], |x|<22] 压稳至 2.2 码
-            float baseKx = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(16.0f, 23.0f, Mathf.Abs(x)));
-            float baseKz = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(37.5f, 42.5f, Mathf.Abs(z)))
+            float baseKx = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(15.0f, 21.5f, Mathf.Abs(x)));
+            float baseKz = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(38.0f, 42.5f, Mathf.Abs(z)))
                          * Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(54.5f, 59.5f, Mathf.Abs(z)));
             Accum(baseKx * baseKz, 2.2f);
 
-            // 2) 8 座防御箭楼高台与外塔基地 -> 1.45 码（高地塔 Tier=2 使用 1.90 码）
+            // 2) 4 座外翼战略箭楼紧脚基地 -> 1.55 码（收紧半径以保留周围山坡起伏）
             foreach (var tw in MobaTowers)
             {
                 if (tw.IsCrystal) continue;
                 float td = Mathf.Sqrt((x - tw.Cx) * (x - tw.Cx) + (z - tw.Cz) * (z - tw.Cz));
-                float tk = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(4.2f, 7.8f, td));
-                Accum(tk, tw.Tier == 2 ? 1.90f : 1.45f);
+                float tk = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(3.0f, 5.8f, td));
+                Accum(tk, 1.55f);
             }
 
-            // 3) 10 段实体隔墙基座 -> 1.4 码（高地 BaseWall 用 1.95 码衔接主堡高地）
+            // 3) 2 处东西翼断壁残垣紧脚基座 -> 1.25 码
             foreach (var w in MobaWalls)
             {
                 float dx = Mathf.Max(0f, Mathf.Abs(x - w.Cx) - w.HalfW);
                 float dz = Mathf.Max(0f, Mathf.Abs(z - w.Cz) - w.HalfD);
                 float dist = Mathf.Sqrt(dx * dx + dz * dz);
-                float wk = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(0.9f, 3.6f, dist));
-                float ty = w.Name.StartsWith("BaseWall") ? 1.95f : 1.4f;
-                Accum(wk, ty);
+                float wk = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(0.6f, 2.6f, dist));
+                Accum(wk, 1.25f);
             }
 
-            // 4) 中央战旗高台 + 东西双战备补给营带 -> 1.35 码（保证中央野区河道战平阔整洁）
-            float midKx = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(21.0f, 27.0f, Mathf.Abs(x)));
-            float midKz = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(7.5f, 13.0f, Mathf.Abs(z)));
-            Accum(midKx * midKz, 1.35f);
+            // 4) 中央古战场圆丘祭坛仅压平核心圆盘（半径 7.5 码内顺滑至 2.55 码），四周彻底还给自然山丘
+            float altarDist = Mathf.Sqrt(x * x + z * z);
+            float altarK = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(4.8f, 7.8f, altarDist));
+            Accum(altarK, 2.55f);
 
-            // 5) 8 块草丛地面压平，防灌木浮空
+            // 东西双战备补给营仅压平小圆座，不整块打平中场
+            foreach (var camp in new[] { MobaHasteRunePos, MobaShieldRunePos })
+            {
+                float cd = Mathf.Sqrt((x - camp.x) * (x - camp.x) + (z - camp.y) * (z - camp.y));
+                float ck = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(2.4f, 4.6f, cd));
+                Accum(ck, 1.45f);
+            }
+
+            // 5) 4 处低矮灌丛柔和平滑地面，仅轻微贴脚防浮空
             foreach (var b in MobaBushes)
             {
                 float bd = Mathf.Sqrt((x - b.x) * (x - b.x) + (z - b.y) * (z - b.y));
-                float bk = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(MobaBushRadius * 0.7f, MobaBushRadius + 2.5f, bd));
-                Accum(bk * 0.92f, 1.35f);
+                float bk = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(MobaBushRadius * 0.5f, MobaBushRadius + 1.5f, bd));
+                Accum(bk * 0.65f, 1.35f);
             }
 
             targetY = bestY;
@@ -230,29 +226,24 @@ namespace WarTable
             return Height(ux, uz);
         }
 
-        /// <summary>MOBA 对称双路石板大道 + 中央河道通道 + 外环村桥连线（1.4× 扩容版，码）。</summary>
+        /// <summary>自然蜿蜒古战道路网（去掉四条直角机械赛道支路，仅留两翼 S 形行军古道 + 横贯东西驿道 + 村桥外环）。</summary>
         public static readonly Vector2[][] Roads =
         {
-            // 西路主大道：蓝主堡 → 西高地箭楼 → 蓝西外箭楼 → 西河口 → 红西外箭楼 → 红高地箭楼 → 红主堡
-            new[] { new Vector2(0, 49), new Vector2(-24, 46), new Vector2(-35, 35.5f), new Vector2(-42, 17.5f), new Vector2(-42, 0), new Vector2(-42, -17.5f), new Vector2(-35, -35.5f), new Vector2(-24, -46), new Vector2(0, -49) },
-            // 东路主大道：蓝主堡 → 东高地箭楼 → 蓝东外箭楼 → 东河口 → 红东外箭楼 → 红高地箭楼 → 红主堡
-            new[] { new Vector2(0, 49), new Vector2(24, 46), new Vector2(35, 35.5f), new Vector2(42, 17.5f), new Vector2(42, 0), new Vector2(42, -17.5f), new Vector2(35, -35.5f), new Vector2(24, -46), new Vector2(0, -49) },
-            // 中央横穿河道：贯穿西路 ↔ 战鼓补给营 ↔ 战旗高台 ↔ 锻炉盾架营 ↔ 东路
-            new[] { new Vector2(-47.5f, 0), new Vector2(-34, 0), new Vector2(-18.5f, 0), new Vector2(0, 0), new Vector2(18.5f, 0), new Vector2(34, 0), new Vector2(47.5f, 0) },
-            // 野区四象限交叉小径（绕过 PitWall 经双高地出入主堡前广场）
-            new[] { new Vector2(-18.5f, 0), new Vector2(-18.5f, 24.5f), new Vector2(0, 35), new Vector2(0, 49) },
-            new[] { new Vector2( 18.5f, 0), new Vector2( 18.5f, 24.5f), new Vector2(0, 35) },
-            new[] { new Vector2(-18.5f, 0), new Vector2(-18.5f,-24.5f), new Vector2(0,-35), new Vector2(0,-49) },
-            new[] { new Vector2( 18.5f, 0), new Vector2( 18.5f,-24.5f), new Vector2(0,-35) },
-            // 东西外环接通石桥、村庄与主战区
-            new[] { new Vector2(82, 9.5f), new Vector2(74, 8.8f), new Vector2(63, 8.0f), new Vector2(48.5f, 4.0f) },
-            new[] { new Vector2(-48.5f, 4.0f), new Vector2(-64, 7.0f), new Vector2(-73, 5.5f), new Vector2(-82, 2.5f) },
+            // 西翼蜿蜒古战道：蓝主堡 → 西翼箭楼 → 中央西侧口 → 红西翼箭楼 → 红主堡
+            new[] { new Vector2(0, 49), new Vector2(-19, 43), new Vector2(-34, 32), new Vector2(-38, 24), new Vector2(-39, 10), new Vector2(-37, 0), new Vector2(-39, -10), new Vector2(-38, -24), new Vector2(-34, -32), new Vector2(-19, -43), new Vector2(0, -49) },
+            // 东翼蜿蜒古战道：蓝主堡 → 东翼箭楼 → 中央东侧口 → 红东翼箭楼 → 红主堡
+            new[] { new Vector2(0, 49), new Vector2(19, 43), new Vector2(34, 32), new Vector2(38, 24), new Vector2(39, 10), new Vector2(37, 0), new Vector2(39, -10), new Vector2(38, -24), new Vector2(34, -32), new Vector2(19, -43), new Vector2(0, -49) },
+            // 横贯东西风化古驿道：东桥口 → 锻炉补给营 → 中央战旗古丘 → 战鼓营 → 西路口
+            new[] { new Vector2(-47.5f, 2.5f), new Vector2(-36, 0.5f), new Vector2(-18.5f, -0.5f), new Vector2(0, 0), new Vector2(18.5f, 0.5f), new Vector2(36, 0f), new Vector2(47.5f, 2.0f) },
+            // 东西外环接通石桥、村庄与外营地
+            new[] { new Vector2(82, 9.5f), new Vector2(74, 8.8f), new Vector2(63, 8.0f), new Vector2(47.5f, 2.0f) },
+            new[] { new Vector2(-47.5f, 2.5f), new Vector2(-64, 7.0f), new Vector2(-73, 5.5f), new Vector2(-82, 2.5f) },
             new[] { new Vector2(-67, 6), new Vector2(-69.5f, -11), new Vector2(-67, -28), new Vector2(-67, -39) },
             new[] { new Vector2(-69.5f, 10), new Vector2(-72, 25), new Vector2(-74, 35.5f) },
             new[] { new Vector2(0, 49), new Vector2(-2.0f, 61.5f) },
             new[] { new Vector2(0, -49), new Vector2(5.0f, -61.5f) },
         };
-        public const float RoadHalfWidth = 2.15f;
+        public const float RoadHalfWidth = 1.75f;
 
         // ---------------------------------------------------------------- 高度
 
@@ -306,7 +297,9 @@ namespace WarTable
         public static float RiverDistance(float x, float z) => Mathf.Abs(x - RiverX(z));
 
         /// <summary>地面高度（码，地台基面 = 0）：立体阶梯台地 + 环抱悬崖峰 + 峡谷河道。</summary>
-        public static float Height(float x, float z)
+        public static float Height(float x, float z) => SurfaceHeight(x, z, true);
+
+        public static float SurfaceHeight(float x, float z, bool arena)
         {
             float h = 0f;
             foreach (var b in Hills) h += Bump(x, z, b);
@@ -314,12 +307,6 @@ namespace WarTable
             h += 0.50f * Mathf.Sin(h * 1.12f);
             // 起伏噪声绕中心 180° 对称：保持两军公平
             h += (Undulation(x, z) + Undulation(-x, -z)) * 0.5f;
-            // 右后古堡岩丘：突兀峭壁台阶山头
-            float k = Bump(x, z, Knoll);
-            if (k > 0f) h += k * (0.95f + 0.35f * Fbm(x * 0.25f, z * 0.25f)) + Mathf.SmoothStep(0f, 1.8f, k / 5f);
-            // 左后叠瀑高峰：雄伟险峻峰峦（靠河谷一侧留出进水瀑布斜崖）
-            float wf = Bump(x, z, WaterfallPeak);
-            if (wf > 0f) h += wf * (1.0f + 0.32f * Fbm(x * 0.22f + 9f, z * 0.22f));
             // 村庄台地：顶部压平
             float vd = Mathf.Sqrt((x - Village.x) * (x - Village.x) + (z - Village.y) * (z - Village.y));
             float vk = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(Village.z * 0.6f, Village.z, vd));
@@ -349,7 +336,7 @@ namespace WarTable
             if (wb > 0f) h = Mathf.Lerp(h, WallBaseY, wb);
             // MOBA 建筑/隔墙/草丛/中央野区带平滑台基（确保防御塔、水晶、隔墙、草丛圆盘 100% 坐实地面）
             float mb = MobaFlatBlend(x, z, out float mobaY);
-            if (mb > 0f) h = Mathf.Lerp(h, mobaY, mb);
+            if (arena && mb > 0f) h = Mathf.Lerp(h, mobaY, mb);
             // 布景件脚下的平台：压平到平台高度
             if (Pads != null)
                 foreach (var p in Pads)
@@ -358,8 +345,57 @@ namespace WarTable
                     float pk = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(p.z * 0.95f, p.z * 1.6f + 0.6f, pd));
                     if (pk > 0f) h = Mathf.Lerp(h, p.w, pk);
                 }
-            return h;
+            // 在通用布景平台之后塑形，避免相邻物件的平底互相覆盖成整块高台。
+            float mask = HeadlandMask(x,z);
+            return mask > 0 ? Mathf.Lerp(h, Headland(x,z), mask) : h;
         }
+
+        static float Ease(float from, float to, float v) =>
+            Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(from, to, v));
+
+        public static float HeadlandMask(float x, float z)
+        {
+            float ax = Mathf.Abs(x);
+            if (ax <= Half || z >= -34f) return 0;
+            return Ease(Half, 60, ax) * Ease(82, 78, ax) * Ease(-34, -40, z) * Ease(-70, -62, z);
+        }
+
+        // 峰顶水口、半坡岩坎与落水潭，单位为码。
+        public static readonly Vector3 Spring = new(64.4f, 7.4f, -49.5f);
+        public static readonly Vector3 Ledge = new(62.6f, 3.35f, -46.2f);
+        public static readonly Vector3 Pool = new(RiverX(-42.2f), WaterLevel - 0.2f, -42.2f);
+
+        static float Headland(float x, float z)
+        {
+            float n = Fbm(x*0.22f, z*0.22f) - 0.5f;
+            float grain = Noise(x*0.62f + 4, z*0.62f) - 0.5f;
+            if (x < 0)
+            {
+                // 塔楼只保留小块基脚。斜向延长的背脊分叉为两个缓坡，向村道逐渐放平。
+                float dx = x + 68.5f, dz = z + 48.5f;
+                float d = Mathf.Sqrt(dx*dx + dz*dz);
+                float u = (dx + 0.47f*dz) / 13f, w = dz / 14f;
+                float ridge = Ease(1.15f, 0, Mathf.Sqrt(u*u+w*w) + n*0.18f);
+                float spur = Bump(x,z,new Vector4(-60,-54,10,2.45f))
+                           + Bump(x,z,new Vector4(-75,-43,8,1.8f));
+                float h = 0.35f + ridge * (5.2f + n*2.2f + grain*0.52f) + spur;
+                return Mathf.Lerp(5.25f, h, Ease(3.6f, 6.6f, d));
+            }
+
+            // 泉眼两边的岩肩收拢到水道，河床从第二级跌水下方才开始。
+            float channel = Mathf.Abs(x - (Ledge.x - (z-Ledge.z)*0.41f));
+            float lip = z + (n*1.5f + grain*0.45f) * Ease(1,4,channel);
+            float shelves = 4.15f * Ease(-47.0f,-49.5f,lip) + 5.55f * Ease(-43.15f,-46.1f,lip) - 2.28f;
+            float slope = Ease(-65,-53,z) * Ease(76,66,x);
+            float river = Mathf.Lerp(RiverBed,0.4f, Ease(1.65f,6.5f,RiverDistance(x,z)+n*1.2f));
+            float bed = Mathf.Lerp(river, Mathf.Lerp(0.45f,shelves,slope), Ease(-42,-45,z));
+            float shoulder = Bump(x,z,new Vector4(71,-50,11,4.2f))
+                           + Bump(x,z,new Vector4(58,-52,8,2.3f))
+                           + Bump(x,z,new Vector4(69,-42,7,2.85f));
+            float bank = Ease(1.5f,5.5f,channel);
+            return bed + bank * (shoulder * (0.92f + n*0.35f) + n*1.4f + grain*0.45f);
+        }
+
 
         /// <summary>
         /// 布景件平台（x, z, 半径, 高度；码）。编辑器里搭沙盘前由 PropBuilder.ComputePads 按摆放表算出来；
@@ -367,8 +403,8 @@ namespace WarTable
         /// </summary>
         public static Vector4[] Pads;
 
-        /// <summary>大范围细碎起伏的幅度（只影响画面，不进模拟；0.3 让棋子显示和模拟高度只差几毫米）。</summary>
-        public static float UndulationScale = 0.3f;
+        /// <summary>大范围自然地形起伏幅度（仅影响视觉地形凹凸，0.56 让战场丘谷斜阳立体分明同时不穿兵脚）。</summary>
+        public static float UndulationScale = 0.56f;
         static float Undulation(float x, float z) => ((Fbm(x * 0.06f, z * 0.06f) - 0.5f) * 2.0f + (Fbm(x * 0.13f + 7f, z * 0.13f) - 0.5f) * 0.6f) * UndulationScale;
 
         /// <summary>地表混合权重：r 干草  g 土路  b 岩石  a 河床（都为 0 时是青草）。</summary>
@@ -376,34 +412,48 @@ namespace WarTable
         {
             float h = Height(x, z);
             float slope = 1f - normal.y;
-            // 南绿北暖金对比：向阳高坡点缀金黄干草，敌军北疆（z < -30）逐渐转入粗犷暖金秋土部落高地
-            float dry = Mathf.Clamp01((Fbm(x * 0.045f + 3f, z * 0.045f) - 0.44f) * 2.1f) * 0.50f + Mathf.Clamp01((h - 1.8f) * 0.32f) * 0.38f;
+            // 荒原生态植被分区：丘脊枯草风化带 + 北疆古土过渡，告别大片单调平涂草坪
+            float dry = Mathf.Clamp01((Fbm(x * 0.055f + 3f, z * 0.055f) - 0.38f) * 2.2f) * 0.58f + Mathf.Clamp01((h - 1.45f) * 0.36f) * 0.44f;
             float clanZone = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-30f, -52f, z));
             dry = Mathf.Max(dry, clanZone * (0.45f + 0.32f * Fbm(x * 0.08f, z * 0.08f)));
 
-            // 暖米大方石板大道 + 双主堡高台石砖广场 + 中央战旗高台广场
+            // 自然风化车辙古道：路缘加宽多尺度泥草侵蚀，融入自然草坡不显生硬条带
             float rd = RoadDistance(x, z);
-            float dirt = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(RoadHalfWidth * 0.85f, RoadHalfWidth * 1.75f + 0.35f * Noise(x * 0.6f, z * 0.6f), rd));
+            float edgeErode = Noise(x * 0.35f, z * 0.35f) * 0.65f + Noise(x * 0.95f + 5.2f, z * 0.95f - 3.1f) * 0.35f;
+            float dirt = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(RoadHalfWidth * 0.68f, RoadHalfWidth * 1.85f + 0.85f * edgeErode, rd));
             float altarD = Mathf.Sqrt(x * x + z * z);
-            dirt = Mathf.Max(dirt, Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(5.8f, 9.0f + 0.7f * Noise(x * 0.45f, z * 0.45f), altarD)) * 0.98f);
+            dirt = Mathf.Max(dirt, Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(5.5f, 8.8f + 0.9f * Noise(x * 0.45f, z * 0.45f), altarD)) * 0.92f);
             float base0D = Mathf.Sqrt(x * x + (z - 49f) * (z - 49f));
             float base1D = Mathf.Sqrt(x * x + (z + 49f) * (z + 49f));
-            dirt = Mathf.Max(dirt, Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(5.8f, 10.5f, Mathf.Min(base0D, base1D))) * 0.96f);
-            // 村庄空地石板与土径
+            dirt = Mathf.Max(dirt, Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(5.6f, 10.2f + 0.8f * edgeErode, Mathf.Min(base0D, base1D))) * 0.94f);
+            // 村庄空地泥径
             float vd = Mathf.Sqrt((x - Village.x) * (x - Village.x) + (z - Village.y) * (z - Village.y));
-            dirt = Mathf.Max(dirt, Mathf.SmoothStep(0.6f, 0f, vd / Village.z) * (0.45f + 0.45f * Noise(x * 0.5f, z * 0.5f)));
+            dirt = Mathf.Max(dirt, Mathf.SmoothStep(0.6f, 0f, vd / Village.z) * (0.42f + 0.45f * Noise(x * 0.5f, z * 0.5f)));
 
-            // 岩石峭壁：陡坡敏感阈值，使台地半山崖壁、峡谷河岸堤坡、叠瀑峰及古堡崖显露大块卡通岩石
-            float rock = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.11f, 0.28f, slope));
+            // 岩石峭壁与坡肩碎岩肌理：丘坡肩露出冷灰碎岩，与草坡咬合自然
+            float rock = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.09f, 0.24f, slope));
             float kd = Mathf.Sqrt((x - Knoll.x) * (x - Knoll.x) + (z - Knoll.y) * (z - Knoll.y)) / Knoll.z;
             rock = Mathf.Max(rock, Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(0.22f, 0.82f, kd)) * (0.45f + 0.55f * Fbm(x * 0.28f, z * 0.28f)));
             float wd = Mathf.Sqrt((x - WaterfallPeak.x) * (x - WaterfallPeak.x) + (z - WaterfallPeak.y) * (z - WaterfallPeak.y)) / WaterfallPeak.z;
             rock = Mathf.Max(rock, Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(0.18f, 0.78f, wd)) * (0.55f + 0.45f * Fbm(x * 0.25f + 4f, z * 0.25f)));
-            rock = Mathf.Max(rock, clanZone * Mathf.SmoothStep(0.12f, 0.24f, slope) * 0.45f);
+            rock = Mathf.Max(rock, clanZone * Mathf.SmoothStep(0.10f, 0.22f, slope) * 0.45f);
 
             // 河床与峡谷卵石浅滩
             float d = RiverDistance(x, z);
             float sand = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(RiverHalfWidth * 1.05f, RiverHalfWidth * 1.85f + Noise(x * 0.6f, z * 0.6f), d));
+            float headland = HeadlandMask(x,z);
+            if (headland > 0)
+            {
+                // 只在陡坡露出岩层，低坡回到草土，让通向哨塔的小径延伸到塔脚。
+                float ledge = Ease(0.028f,0.19f,slope) * (0.64f + 0.36f*edgeErode);
+                rock = Mathf.Lerp(rock, ledge, headland);
+                if (x > 0) sand *= 1f - headland * Ease(-43,-46,z);
+                else
+                {
+                    float path = Mathf.Abs(x+67.0f - Mathf.Sin((z+39)*0.46f)*1.5f);
+                    dirt = Mathf.Max(dirt, headland * Ease(-47,-44,z) * Ease(2.1f,0.35f,path) * 0.72f);
+                }
+            }
             dry *= 1f - Mathf.Max(dirt, rock, sand);
             dirt *= 1f - sand;
             return new Color(Mathf.Clamp01(dry), Mathf.Clamp01(dirt), Mathf.Clamp01(rock * (1f - sand * 0.65f)), Mathf.Clamp01(sand));

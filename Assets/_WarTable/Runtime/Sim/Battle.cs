@@ -122,6 +122,58 @@ namespace WarTable.Sim
         public int[] Waves = { 0, 0 };
         /// <summary>胜利方（0 或 1）；null 表示未分胜负。</summary>
         public int? Winner;
+        public int ExpeditionChapter = -1, Elite;
+        public bool IsExpedition => ExpeditionChapter >= 0;
+        public Agent? Boss;
+        public readonly Dictionary<string, int> RallyCharges = new();
+        public const float PulseRadius = 6f, WindupSeconds = 3f;
+        public double RushUntil, BossPulse = 14;
+        public bool Exposed => Boss != null && ExpeditionChapter != 1 && Time >= BossPulse - WindupSeconds;
+        public void ResolveTimeout()
+        {
+            if (IsExpedition && !Winner.HasValue)
+                Winner = CountAlive(0, true) > CountAlive(1, true) ? 0 : 1;
+        }
+
+        public static double Facing(Agent defender, double x, double z)
+        {
+            double d = Math.Sqrt(x*x + z*z);
+            return d < 1e-6 ? 1 : (AgentOps.ForwardX(defender.Yaw)*x + AgentOps.ForwardZ(defender.Yaw)*z) / d;
+        }
+        public static double FormationFactor(Agent a, double facing)
+        {
+            if (facing < -0.5) return 1.5;
+            if (facing < 0.5) return 1.25;
+            if (!a.Guarding || a.Routed || a.ShieldHp <= 0 || a.Troop.Special == "bulwark") return 1;
+            return a.Specialty == "Guardian" ? 0.2 : 0.3;
+        }
+        bool Steady(Agent a)
+        {
+            if (a == Boss || (a.Team == 1 && ExpeditionChapter == 1)) return true;
+            if (a.Team != 0) return false;
+            foreach (var e in Agents)
+                if (e.Alive && !e.Gone && e.Specialty == "Standard" && (e.X-a.X)*(e.X-a.X)+(e.Z-a.Z)*(e.Z-a.Z) <= 36) return true;
+            var group = Groups.GroupOf(a.Troop.Role);
+            if (!RallyCharges.TryGetValue(group, out int n) || n == 0) return false;
+            RallyCharges[group]--;
+            foreach (var e in Agents)
+                if (e.Team == 0 && e.Alive && Groups.GroupOf(e.Troop.Role) == group) e.Morale = Math.Max(48, e.Morale);
+            return true;
+        }
+        void StepBoss()
+        {
+            if (Boss == null || Winner.HasValue) return;
+            if (!Boss.Alive) { Winner = 0; return; }
+            if (ExpeditionChapter == 1 || Time < BossPulse) return;
+            BossPulse = Time + 14;
+            foreach (var e in Agents)
+            {
+                if (!e.Alive || e.Team != 0 || e.Gone) continue;
+                double x = e.X - Boss.X, z = e.Z - Boss.Z;
+                if (x*x + z*z <= PulseRadius * PulseRadius)
+                    Damage(e, 26, DamageType.Blunt, Boss, HitPart.Body, HitKind.Bump, 0.4);
+            }
+        }
 
         /// <summary>开局士气，每队（0-100）。</summary>
         public double[] StartMorale = { 60, 60 };
@@ -364,9 +416,11 @@ namespace WarTable.Sim
                     if (a.Alive && !a.Gone) ResolveActions(a, dt);
                 StepProjectiles(dt);
                 StepMoba(dt);
+                if (Boss != null) StepBoss();
                 UpdateBanners();
                 Specials();
                 UpdateMorale(dt);
+                if (IsExpedition && Time >= 180 - 1e-7) ResolveTimeout();
                 Reinforce();
                 Grid.Build(Agents);
             }
@@ -419,6 +473,48 @@ namespace WarTable.Sim
                 if (s.IsCrystal && Winner == null) Winner = atkTeam;
             }
             return actual;
+        }
+
+        /// <summary>战争机器主炮爆炸结算：对爆炸半径内敌军造成范围钝伤与击倒/惊马，对射程内敌方防御塔/核心主堡造成破甲重创。</summary>
+        public (int unitHits, int unitKills, bool hitStruct) ApplyWarMachineShell(
+            int team, double tx, double tz, double radius, double unitDmg, double structDmg)
+        {
+            if (Winner.HasValue || team < 0 || team > 1) return (0, 0, false);
+            int hits = 0, kills = 0;
+            double r2 = radius * radius;
+            foreach (var e in Agents.ToArray())
+            {
+                if (!e.Alive || e.Gone || e.Team == team) continue;
+                double d2 = (e.X - tx) * (e.X - tx) + (e.Z - tz) * (e.Z - tz);
+                if (d2 > r2) continue;
+                hits++;
+                bool wasAlive = e.Alive;
+                double falloff = 0.50 + 0.50 * (1.0 - Math.Sqrt(d2) / Math.Max(0.1, radius));
+                Damage(e, unitDmg * falloff, DamageType.Blunt, null, HitPart.Body, HitKind.Bump, 0.45, tx, e.Y + 0.9, tz, crush: true);
+                if (wasAlive && !e.Alive) kills++;
+                else if (e.Alive)
+                {
+                    if (AgentOps.Mounted(e)) Rear(e);
+                    else KnockDown(e, 1.1);
+                }
+            }
+
+            bool hitStruct = false;
+            if (Moba != null)
+            {
+                foreach (var st in Moba.Structures)
+                {
+                    if (st.Destroyed || st.Team == team) continue;
+                    double d = Math.Sqrt((st.Cx - tx) * (st.Cx - tx) + (st.Cz - tz) * (st.Cz - tz));
+                    if (d <= radius + st.Radius)
+                    {
+                        double sMul = st.Shielded(Moba) ? (st.IsCrystal ? 0.40 : 0.55) : 1.0;
+                        DamageStructure(st, structDmg * sMul, 0);
+                        hitStruct = true;
+                    }
+                }
+            }
+            return (hits, kills, hitStruct);
         }
 
         /// <summary>尝试触发重锤手震地破甲冲击波（破甲 45% 并额外重创防御塔）。</summary>
@@ -1422,6 +1518,7 @@ namespace WarTable.Sim
             {
                 double slope = Terrain?.SlopeDir(a.X, a.Z, inp.MoveX, inp.MoveZ) ?? 0;
                 double max = (inp.Walk ? 2.2 : AgentOps.RunSpeed(a)) * SpeedBonus(a);
+                if (a.Guarding && !a.Routed && a.ShieldHp > 0) max *= 0.5;
                 max *= (Terrain?.SpeedFactorFromSlope(slope) ?? 1) * (Terrain?.WadeFactor(a.X, a.Z) ?? 1);
                 if (Time <= a.RootedUntil) max = 0;
                 if (actKind == "attack" || actKind == "draw") max *= 0.55;
@@ -1682,6 +1779,8 @@ namespace WarTable.Sim
             Damage(foot, raw2, DamageType.Blunt, rider, HitPart.Body, HitKind.Bump, sb2);
             if (foot.Alive)
             {
+                if (IsExpedition && foot.Team != rider.Team)
+                    foot.Morale -= rider.Specialty == "Knight" ? 25 : 15;
                 KnockDown(foot, archerKnock ? 1.85 : 1.6);
                 double pushSpd = archerKnock ? 6.5 : 5.0;
                 foot.Vx = AgentOps.ForwardX(rider.Yaw) * pushSpd;
@@ -1873,7 +1972,7 @@ namespace WarTable.Sim
                         bool isBreaker = w.SwingType == DamageType.Blunt
                             || (w.ShieldBonus ?? 1.0) > 1.0
                             || a.Troop.Id is "kd_hammer" or "cl_crusher";
-                        double gateDmg = w.Swing * (isBreaker ? 2.8 : 0.75);
+                        double gateDmg = w.Swing * (a.Specialty == "Siege" ? 5.6 : isBreaker ? 2.8 : 0.75);
                         sw.GateHp = Math.Max(0.0, sw.GateHp - gateDmg);
                         bool broken = sw.GateHp <= 0.0;
                         if (broken) sw.GateClosed = false;
@@ -2206,6 +2305,7 @@ namespace WarTable.Sim
                          : part == HitPart.Leg       ? A.Leg
                          : A.Body;
             armor *= b.ArmorMul;
+            if (by?.Specialty == "Crossbow") armor *= 0.55;
             if (Time <= b.ArmorShredUntil) armor *= 0.55;
             if (highGround) armor *= 0.65;
 
@@ -2215,6 +2315,25 @@ namespace WarTable.Sim
             double dmg = raw * (Moba?.DamageScale ?? DamageScale) * dmgTakenK * locMult;
             dmg = Math.Max(0, dmg - armor * Soak[ti] * Uniform(0.5, 1));
             dmg *= Math.Max(0, 1 - (armor / 100.0) * Reduce[ti] * Uniform(0.5, 1));
+            if (IsExpedition && by != null && by.Team != b.Team && dmg > 0)
+            {
+                double facing = Facing(b, by.X - b.X, by.Z - b.Z);
+                dmg *= FormationFactor(b, facing);
+                if (facing < 0.5)
+                {
+                    b.Morale -= facing < -0.5 ? 6 : 3;
+                    if (by.Specialty == "Duelist") dmg *= 1.25;
+                }
+                if (by.Specialty == "Halberd" && AgentOps.Mounted(b)) dmg *= 1.6;
+                if (by.Specialty == "Breaker" && b.Guarding) dmg *= 2;
+                if (by.Team == 0 && RushUntil > Time) dmg *= 1.3;
+                if (by == Boss) dmg *= 1.35;
+                if (b == Boss && Exposed)
+                {
+                    dmg *= 2;
+                    if (dmg >= 18) BossPulse = Time + 14;
+                }
+            }
             dmg = Math.Round(dmg);
             if (b.ShieldBonusHp > 0.0 && Time <= b.ShieldBonusUntil)
             {
@@ -2284,6 +2403,13 @@ namespace WarTable.Sim
         private void Kill(Agent b, Agent? by)
         {
             b.Alive = false; b.Hp = 0;
+            if (b.SquadLeader)
+            {
+                string g = Groups.GroupOf(b.Troop.Role);
+                RallyCharges.Remove(g);
+                foreach (var ally in Agents)
+                    if (ally.Team == b.Team && ally.Alive && Groups.GroupOf(ally.Troop.Role) == g) ally.Morale -= 25;
+            }
             b.Action = new DeadAction { T = 0 };
             if (b.Mount?.Alive == true)
             {
@@ -2614,6 +2740,7 @@ namespace WarTable.Sim
             foreach (var b in Grid.Near((p.X + x0) / 2, (p.Z + z0) / 2, half2 + 3))
             {
                 if (!b.Alive || b.Gone || b.Id == p.Owner) continue;
+                if (IsExpedition && byId.TryGetValue(p.Owner, out var owner) && owner.Team == b.Team) continue;
                 near2.Add((b, Capsules(b)));
             }
             if (near2.Count == 0) return null;
@@ -2626,6 +2753,12 @@ namespace WarTable.Sim
                     foreach (var c in caps2)
                     {
                         if (DistToSegment(px, py, pz, c) > c.R) continue;
+                        if (IsExpedition && !b.Routed && (b.Guarding && b.ShieldHp > 0 || b.Troop.Special == "bulwark")
+                            && Facing(b, -p.Vx, -p.Vz) >= 0.5 && rng() < 0.5)
+                        {
+                            p.X = px; p.Y = py; p.Z = pz; p.Stuck = true;
+                            return null;
+                        }
                         var swArrow = Terrain?.Wall;
                         if (swArrow != null && b.Y >= swArrow.TopY - 1.5
                             && (y0 < swArrow.TopY || (p.Vz * swArrow.Inside) > 0)
@@ -2762,7 +2895,7 @@ namespace WarTable.Sim
                         }
                     }
                 }
-                if (!a.Routed && a.Morale < panic && !Inspired(a) && !steadfast)
+                if (!a.Routed && a.Morale < panic && !Inspired(a) && !steadfast && !(IsExpedition && Steady(a)))
                 {
                     a.Routed = true;
                     a.Action = new IdleAction();

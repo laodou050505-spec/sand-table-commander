@@ -39,7 +39,7 @@ namespace WarTable.Campaign
         /// </summary>
         public static Vector3 NodePos(MapNode n) => P(FX0 + (0.13f + 0.82f * Mathf.Clamp01((n.y - 0.07f) / 0.86f)) * (FX1 - FX0), FY0 + (0.1f + 0.8f * n.x) * (FY1 - FY0));
         static Vector3 StartPos => P(FX0 + 0.03f * (FX1 - FX0), FY0 + 0.5f * (FY1 - FY0));
-        static float SymH(MapNode n) => n.kind == NodeKind.Boss ? 0.08f : 0.058f;
+        static float SymH(MapNode n) => n.kind == NodeKind.Boss ? 0.08f : 0.064f;
         const float PX = PW / IW;   // 一个像素多少米
 
         public RunState run;
@@ -49,6 +49,7 @@ namespace WarTable.Campaign
         public Game.GameAudio sound;
         /// <summary>选了某个节点（动画走完后才发）。</summary>
         public event System.Action<MapNode> OnPick;
+        public Game.WarGame owner;
         public bool Live = true;
 
         MeshRenderer paper;
@@ -67,6 +68,9 @@ namespace WarTable.Campaign
         public void Build(RunState r, List<TroopCount> m)
         {
             run = r; muster = m;
+            foreach (var edge in edges)
+                if (edge.f && edge.f.sharedMesh) Destroy(edge.f.sharedMesh);
+            if (moveLineF && moveLineF.sharedMesh) Destroy(moveLineF.sharedMesh);
             foreach (Transform c in transform) Destroy(c.gameObject);
             nodes.Clear(); edges.Clear(); cells.Clear(); capKey = crysKey = relicKey = null; hover = -1; moveT = -1f;
             if (!CampaignArt.Ready) return;
@@ -82,14 +86,22 @@ namespace WarTable.Campaign
             nodesRoot = new GameObject("Nodes").transform; nodesRoot.SetParent(transform, false);
             oobRoot = new GameObject("OrderOfBattle").transform; oobRoot.SetParent(transform, false);
 
+            var scenery = owner ? owner.GetComponent<CampaignScenery>() : null;
+            if (scenery) scenery.MapTable(transform);
+            var destinations = run.Reachable().Select(n => n.id).ToHashSet();
             foreach (var n in run.nodes)
             {
                 var v = new NodeView { n = n, root = new GameObject("Node" + n.id).transform };
                 v.root.SetParent(nodesRoot, false); v.root.localPosition = NodePos(n);
-                string key = "node_" + n.kind.ToString().ToLowerInvariant();
+                string key = n.kind switch
+                {
+                    NodeKind.Siege => "node_elite", NodeKind.Outpost => "node_armory",
+                    _ => "node_" + n.kind.ToString().ToLowerInvariant()
+                };
                 float h = SymH(n);
                 v.sym = CampaignArt.Flat(v.root, key, h, Color.white, Vector3.zero);   // 纹章自带颜色
                 v.ring = CampaignArt.Flat(v.root, "ring_" + (n.id % 3), h * 1.35f, Gold, new Vector3(0, 0.0005f, 0), n.id * 47 % 360, CampaignArt.QTop);
+                if (scenery && !n.done) scenery.PlaceToken(v.root, run, n, destinations.Contains(n.id));
                 nodes.Add(v);
                 foreach (var to in n.next)
                 {
@@ -245,7 +257,7 @@ namespace WarTable.Campaign
 
         void Update()
         {
-            if (run == null || paper == null) return;
+            if (run == null || paper == null || owner && owner.Paused) return;
             float dt = Time.deltaTime;
             // ── 走向选中的节点：蓝实线从当前位置长出去，我军标跟着滑过去
             if (moveT >= 0f)
@@ -325,7 +337,7 @@ namespace WarTable.Campaign
             }
             if ((tap && h >= 0) || (touch >= 0 && touchWas < 0))
             {
-                if (muster.Sum(t => t.n) == 0 && run.Node(h).kind is NodeKind.Battle or NodeKind.Elite or NodeKind.Boss)
+                if (muster.Sum(t => t.n) == 0 && run.Node(h).kind is NodeKind.Battle or NodeKind.Elite or NodeKind.Boss or NodeKind.Siege or NodeKind.Outpost)
                 {
                     if (sound && Time.time - denyT > 0.4f) sound.Cue("deny");
                     denyT = Time.time;

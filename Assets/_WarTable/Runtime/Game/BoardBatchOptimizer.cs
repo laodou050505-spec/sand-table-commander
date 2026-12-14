@@ -127,6 +127,18 @@ namespace WarTable.Game
                     if (go) domainRoots.Add(go.transform);
             }
 
+            // 隔离 BoardLook 显隐切换件（如写实模式下隐藏的悬崖飞瀑 MainCliffWaterfall），防止合批进激活父域复活穿模
+            var boardLook = board.GetComponent<BoardLook>();
+            if (boardLook)
+            {
+                if (boardLook.cartoonOnly != null)
+                    foreach (var go in boardLook.cartoonOnly)
+                        if (go) blockedSubtrees.Add(go.transform);
+                if (boardLook.grimOnly != null)
+                    foreach (var go in boardLook.grimOnly)
+                        if (go) blockedSubtrees.Add(go.transform);
+            }
+
             // 带动态/自定义/物理组件的子树或节点跳过合批；静态 LODGroup 仅跳过网格合并，照常参与阴影裁剪与 LOD 优化
             var lodNoCombineSubtrees = new HashSet<Transform>();
             var mobaCoreSubtrees = new HashSet<Transform>();
@@ -139,8 +151,15 @@ namespace WarTable.Game
                     if (sv.rubbleGroup) mobaCoreSubtrees.Add(sv.rubbleGroup.transform);
                 }
             }
+            var fortress = board.Find("SiegeFortress");
+            if (fortress) blockedSubtrees.Add(fortress);
             var mobaArenaRoot = board.Find("MobaArena");
-            if (mobaArenaRoot) mobaCoreSubtrees.Add(mobaArenaRoot);
+            if (mobaArenaRoot)
+            {
+                // Keep the altar and walls under the arena when batching. They go away on expedition maps.
+                mobaCoreSubtrees.Add(mobaArenaRoot);
+                domainRoots.Add(mobaArenaRoot);
+            }
 
             MarkSubtreeBlocked<SkinnedMeshRenderer>(board, blockedSubtrees);
             MarkSubtreeBlocked<Animator>(board, blockedSubtrees);
@@ -240,6 +259,7 @@ namespace WarTable.Game
                 if (!allSubValid) continue;
 
                 Transform domain = FindNearestDomain(tr, domainRoots, board);
+                if (HasInactiveBeforeDomain(tr, domain)) continue;
                 bool cast = mr.shadowCastingMode != ShadowCastingMode.Off;
                 bool recv = mr.receiveShadows;
                 Matrix4x4 mtx = domain.worldToLocalMatrix * tr.localToWorldMatrix;
@@ -473,6 +493,18 @@ namespace WarTable.Game
                 cur = cur.parent;
             }
             return fallback;
+        }
+
+        /// <summary>检查物体到所属显隐域之间是否存在未激活节点，防止把写实模式下已关闭的布景或飞瀑强行合并进激活父域网格。</summary>
+        static bool HasInactiveBeforeDomain(Transform tr, Transform domain)
+        {
+            var cur = tr;
+            while (cur && cur != domain)
+            {
+                if (!cur.gameObject.activeSelf) return true;
+                cur = cur.parent;
+            }
+            return false;
         }
 
         static bool HasAnyKeyword(string text, string[] keywords)

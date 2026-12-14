@@ -75,6 +75,8 @@ namespace WarTable.Game
         int mrUltCycle;
         /// <summary>纯正欧美奇幻 MR 三大巨物奇观演出（黑曜熔岩巨神 / 战旗巨龙 / 35功星门流星）。</summary>
         public MrMythicSpectacle mythicSpectacle;
+        /// <summary>帝国重型蒸汽坦克（战争机器实战推进与炮击控制器）。</summary>
+        public SteamTankController steamTank;
         /// <summary>向测试探针与子系统广播每帧已派发的战斗事件。</summary>
         public event System.Action<BattleEvent> OnBattleEvent;
         public bool CampaignMode { get; private set; }
@@ -204,14 +206,25 @@ namespace WarTable.Game
                 deck.OnReady += () => { if (SetupPending && !tray.Grabbing) { setupDone = true; Debug.Log("[WT-IN] setup-ready"); } };
                 deck.OnFight += StartFight;
                 deck.OnEra += k => { if (!switching && k != Settings.Era && (Now == Phase.Place || Now == Phase.Deploy || Now == Phase.Over)) StartCoroutine(SwitchEra(k)); };
-                deck.OnMode += ToggleImmersive;
+                deck.OnMode += CycleScaleMode;
+                deck.OnViewHeight += () =>
+                {
+                    if (!tray || !tray.Immersive || tray.Sliding) return;
+                    bool nextHigh = !tray.Overlook;
+                    if (nextHigh) Follow.Stop();
+                    tray.SetOverlook(nextHigh);
+                };
                 // 11-17：令牌换成按钮——按哪个就是对全军下哪道令；放大模式里点小战场图 = 站到那里去
                 deck.OnOrder += i => OnOrderToken((OrderRack.Order)i);
-                // 12-09：点在自己的兵身上 = 第三人称跟随这个兵（UnitFollow）；点空地 = 站过去并停止跟随
+                // 12-09/12-11：点在自己的兵身上 = 自动降落 1.7m 第三人称跟随这个兵（UnitFollow）；点空地 = 站过去并停止跟随
                 deck.OnMapPick += (x, z) =>
                 {
                     if (!tray || !tray.Immersive || tray.Sliding) return;
-                    if (Follow.TryPick(Battle, x, z, out double fx, out double fz)) tray.StandAt(fx, fz);
+                    if (Follow.TryPick(Battle, x, z, out double fx, out double fz))
+                    {
+                        tray.SetOverlook(false);
+                        tray.StandAt(fx, fz);
+                    }
                     else { Follow.Stop(); tray.StandAt(x, z); }
                 };
                 deck.OnMobaToggleLane += () => { PreferredSummonLane = -PreferredSummonLane; };
@@ -241,17 +254,9 @@ namespace WarTable.Game
                 if (Now != Phase.Cover) return;
                 // 设置里点了“重新定位”：忘掉沙盘的位置，这一局开头重新走“手掌按桌面 → 调整 → 放好了”
                 if (menu.TakeReplace()) { if (tray) tray.Unplace(); setupDone = false; placedCue = false; Debug.Log("[WT-IN] replace-table"); }
-                // 统一奇幻 MOBA 主入口：MOBA 开启时直接进入奇幻 MOBA 沙盘，保留玩家自选时代；封面播短促举旗战鼓过渡
-                if (BoardMap.MobaEnabled)
-                {
-                    CampaignMode = false;
-                }
-                else
-                {
-                    CampaignMode = menu.StartedBy == MenuCover.Action.Begin && campaign;
-                }
+                CampaignMode = menu.StartedBy == MenuCover.Action.Begin && campaign;
                 coverLeaveUntil = !(mr && mr.Active) && menu.hero ? Time.time + 0.55f : -1f;
-                Now = Phase.Place; if (tutorial) tutorial.Begin(mr && mr.Active);   // 无论哪种开局均在摆沙盘/开局阶段给出软引导
+                Now = Phase.Place; if (!CampaignMode && tutorial) tutorial.Begin(mr && mr.Active);   // 无论哪种开局均在摆沙盘/开局阶段给出软引导
             };
             if (menu) menu.sound = sound;
             if (result) result.sound = sound;
@@ -272,7 +277,7 @@ namespace WarTable.Game
                 if (CampaignMode && campaign && campaign.Pending)
                 {
                     // 战役：“再战”= 这一仗重打（兵力原样）；“回营”= 认下结果，回作战地图（赢了先发奖励）
-                    if (a == ResultBoard.Action.Again) { campaign.Retry(); view.Clear(); Begin(); }
+                    if (a == ResultBoard.Action.Again && Battle.Winner != 0) { campaign.Retry(); view.Clear(); Begin(); }
                     else { LeaveBattle(); Now = Phase.Camp; campaign.Continue(); }
                     return;
                 }
@@ -332,6 +337,12 @@ namespace WarTable.Game
                 mythicSpectacle.transform.SetParent(transform, false);
             }
             mythicSpectacle.game = this;
+            if (!steamTank) steamTank = GetComponentInChildren<SteamTankController>(true);
+            if (!steamTank)
+            {
+                steamTank = new GameObject("SteamTankController").AddComponent<SteamTankController>();
+                steamTank.transform.SetParent(transform, false);
+            }
             // 11-20 小队令：三枚小令的画面（图标用指挥台军令按钮的同一套）
             if (!squad)
             {
@@ -362,6 +373,7 @@ namespace WarTable.Game
             if (skyMeteor) skyMeteor.HideAndReset();
             if (megalithSpectacles) megalithSpectacles.HideAndReset();
             if (mythicSpectacle) mythicSpectacle.HideAll();
+            if (steamTank) steamTank.HideAndReset();
             if (result) result.Hide();
             if (tutorial) tutorial.Stop();
             if (pause) { pause.Close(); pause.Available = false; }
@@ -370,7 +382,7 @@ namespace WarTable.Game
             Battle = null; Command = null;
             if (cover) cover.SetActive(true);
             SyncSceneLights(true);
-            SetImmersive(false, true);   // 回封面：回到桌面大小、打开透视（不做淡入淡出，封面自己有入场）
+            SetScaleMode(TrayRig.ScaleMode.Table, true);   // 回封面：回到桌面大小、打开透视（不做淡入淡出，封面自己有入场）
             foreach (var s in fieldStandards) if (s) s.SetActive(false);
             // 封面不出现游戏场景（10-31 用户）：沙盘藏起来，开局才出现
             if (board) board.gameObject.SetActive(false);
@@ -396,21 +408,75 @@ namespace WarTable.Game
         }
 
         /// <summary>开局：沙盘真实地形 + 原型默认布阵方案，进入布阵阶段。</summary>
+        Animator campaignTitan;
+        bool windup, bossSkin;
+        double pulseTime;
+
+        void SyncCampaignBoss()
+        {
+            var boss = Battle.Boss;
+            if (Battle.ExpeditionChapter == 1 || !view.Views.TryGetValue(boss.Id, out var v) || !v.Root) return;
+            if (!boss.Alive || boss.Gone)
+            {
+                if (bossSkin && Battle.ExpeditionChapter == 0 && mythicSpectacle) mythicSpectacle.HideAll();
+                if (campaignTitan) campaignTitan.gameObject.SetActive(false);
+                bossSkin = false;
+                return;
+            }
+            var model = v.Root.transform;
+            if (Battle.ExpeditionChapter == 0)
+            {
+                if (!mythicSpectacle || !mythicSpectacle.FollowCampaignBoss(board, model, boss)) return;
+                if (Battle.Exposed && !windup) mythicSpectacle.TriggerColossusTelegraph(board, boss.X, boss.Z);
+                if (windup && !Battle.Exposed)
+                {
+                    if (Battle.Time < pulseTime) mythicSpectacle.TriggerColossusInterrupt(board);
+                    else mythicSpectacle.TriggerColossusStrike(board);
+                }
+            }
+            else
+            {
+                if (!campaignTitan)
+                {
+                    var backdrop = cover ? cover.GetComponentInChildren<TitanBackdrop>(true) : null;
+                    if (!backdrop || !backdrop.animator) return;
+                    campaignTitan = Instantiate(backdrop.animator, model.parent, false);
+                    foreach (var light in campaignTitan.GetComponentsInChildren<Light>(true)) light.enabled = false;
+                    foreach (var r in campaignTitan.GetComponentsInChildren<Renderer>(true)) r.renderingLayerMask = 1;
+                    campaignTitan.transform.localScale = Vector3.one * 0.154f;
+                    campaignTitan.gameObject.SetActive(true);
+                }
+                campaignTitan.transform.localPosition = model.localPosition + Vector3.up * 0.077f;
+                campaignTitan.transform.localRotation = model.localRotation * Quaternion.Euler(0, 90, 0);
+                if (Battle.Exposed && !windup) campaignTitan.SetTrigger("Power");
+                if (windup && !Battle.Exposed && hitFx)
+                {
+                    if (Battle.Time >= pulseTime) hitFx.BurstLavaImpact(model.position, board.lossyScale.x * 0.68f);
+                    else hitFx.BurstBoltHit(model.position + board.up * (0.09f * board.lossyScale.x), true, board.lossyScale.x);
+                }
+            }
+            if (!bossSkin)
+                foreach (var renderer in v.Root.GetComponentsInChildren<Renderer>(true)) renderer.forceRenderingOff = true;
+            bossSkin = true; windup = Battle.Exposed; pulseTime = Battle.BossPulse;
+        }
+
         public void Begin()
         {
+            campaignTitan = null; windup = bossSkin = false;
             SyncDesktopRenderScale();
             ViewClear.Board = board;
             int seed = Random.Range(1, 1 << 20);
-            var terrain = new BoardTerrain(BoardMap.Half);
-            var armies = terrain.Moba != null ? Scenario.RtsStarterArmies : Scenario.DefaultArmies;
             bool camp = CampaignMode && campaign && campaign.Pending;
+            var terrain = new BoardTerrain(BoardMap.Half, camp, camp && campaign.IsSiege);
+            var armies = terrain.Moba != null ? Scenario.RtsStarterArmies : Scenario.DefaultArmies;
             if (camp) { var (me, foe, sd) = campaign.BattleSetup(); armies = (me, foe); seed = sd; }
             Debug.Log($"[WarGame] 开局 种子 {seed}{(camp ? "（战役）" : "")}");
             double deployDist = terrain.Moba != null ? 48.0 : 34.0;
             var plan = Deploy.DefaultPlan((armies.Team0, armies.Team1), terrain, deployDist);
+            if (camp) Campaign.Expedition.Restore(campaign.Run, plan.Blocks, terrain);
             var (b, _) = Scenario.SetupBattle(armies, null, seed, deployDist, double.PositiveInfinity, "open", "xs", plan, terrain);
             if (camp) campaign.AfterSetup(b);
-            if ((camp || b.Moba != null) && tutorial && !Tutorial.Done && !tutorial.Active) tutorial.Begin(mr && mr.Active);   // 战役或 MOBA 首局默认开启 5 步实战引导
+            if (b.Moba != null && tutorial && !Tutorial.Done && !tutorial.Active) tutorial.Begin(mr && mr.Active);   // 战役或 MOBA 首局默认开启 5 步实战引导
             b.Deploying = true;
             if (b.Moba != null)
             {
@@ -419,7 +485,7 @@ namespace WarTable.Game
             }
             Battle = b;
             Brain = new AI(b);
-            Command = new BattleCommand(b, Brain, plan.Blocks, () => { Battle.Deploying = false; Now = Phase.Fight; fightTime = 0; if (sound) sound.Cue("boom"); });
+            Command = new BattleCommand(b, Brain, plan.Blocks, () => { if (camp) campaign.StartClock(plan.Blocks); Battle.Deploying = false; Now = Phase.Fight; fightTime = 0; if (sound) sound.Cue("boom"); });
             if (signs) signs.SyncLegend();
             if (field) { field.Clear(); Command.Ordered += field.OnOrder; }
             if (sound) { sound.StopBattle(); Command.Ordered += (c, _) => sound.Order(c); }
@@ -438,7 +504,10 @@ namespace WarTable.Game
             if (skyMeteor) skyMeteor.HideAndReset();
             if (megalithSpectacles) megalithSpectacles.HideAndReset();
             if (mythicSpectacle) { mythicSpectacle.EnsureBuilt(board); mythicSpectacle.HideAll(); }
+            if (!camp && steamTank && board) steamTank.Setup(this, board);
             view.Build(b, board);
+            if (camp && TryGetComponent<Campaign.CampaignScenery>(out var scenery))
+                scenery.SetStage(this, campaign.Run, campaign.Current);
             meStart = b.Agents.Count(a => a.Team == 0);
             foeStart = b.Agents.Count(a => a.Team == 1);
             if (cover) cover.SetActive(false);
@@ -468,7 +537,12 @@ namespace WarTable.Game
                 // 11-10 用户：开局要强制先把沙盘挪好再继续 → 沙盘摆出来以后进入“调整”：单手捏把手就能拖（自动正对玩家），
                 // 双手可转 / 缩放；摆好了手指点一下木框正中的“放好了”，两军才落到沙盘上。头显外（编辑器）直接开局
                 bool headsetSetup = tray && mr && mr.Active && !setupDone;
-                if (tray && tray.Placed && !placedCue) { placedCue = true; if (sound && mr && mr.Active) sound.Cue("place"); }
+                if (tray && tray.Placed && !placedCue)
+                {
+                    placedCue = true;
+                    if (headsetSetup && CampaignMode && campaign) campaign.PrepareTable(this);
+                    if (sound && mr && mr.Active) sound.Cue("place");
+                }
                 if (!tray || tray.Placed)
                 {
                     if (field) field.Palm(null, 0f);
@@ -491,7 +565,7 @@ namespace WarTable.Game
             if (sound) sound.Music(Now switch { Phase.Deploy or Phase.Camp => GameAudio.Track.Deploy, Phase.Fight => GameAudio.Track.Battle, Phase.Over => GameAudio.Track.End, _ => GameAudio.Track.Title });
             if (tutorial && field && Now != Phase.Camp) field.focus = tutorial.Tick(this);   // 交战放战斗曲，其余阶段放安静曲（换曲时交叉淡入淡出）
             if (pause) pause.Available = Now == Phase.Deploy || Now == Phase.Fight || Now == Phase.Camp;
-            if (Pressed(Key.Tab) && !Paused && !(mr && mr.Active) && (Now == Phase.Cover || Now == Phase.Deploy))
+            if (!CampaignMode && Pressed(Key.Tab) && !Paused && !(mr && mr.Active) && (Now == Phase.Cover || Now == Phase.Deploy))
             {
                 EnsureArmory();
                 armory.Toggle();
@@ -507,8 +581,8 @@ namespace WarTable.Game
                 bool inGame = Now == Phase.Deploy || Now == Phase.Fight || (Now == Phase.Over && !isMoba);
                 deck.show = !Paused && !armoryOpen && (inGame || SetupPending);
                 deck.mobaMode = isMoba && (Now == Phase.Deploy || Now == Phase.Fight);
-                deck.main = SetupPending ? ConsoleDeck.Main.Ready : Now == Phase.Deploy && !switching && (!tutorial || tutorial.AllowFight) ? ConsoleDeck.Main.Fight : ConsoleDeck.Main.None;
-                deck.eraLive = !switching && !CampaignMode && (SetupPending || Now == Phase.Deploy || Now == Phase.Over);   // 战役固定深空
+                deck.main = SetupPending ? ConsoleDeck.Main.Ready : Now == Phase.Deploy && !switching && (CampaignMode || !tutorial || tutorial.AllowFight) ? ConsoleDeck.Main.Fight : ConsoleDeck.Main.None;
+                deck.eraLive = !switching && !CampaignMode && (SetupPending || Now == Phase.Deploy || Now == Phase.Over);   // 战役固定中古；保留 5 时代风格切换
                 deck.hideEras = CampaignMode;
                 deck.modeLive = inGame && !(stage && stage.Switching);
                 deck.orderLive = Now == Phase.Fight;
@@ -566,6 +640,7 @@ namespace WarTable.Game
             if (orders && !ordersHooked) { orders.OnOrder += OnOrderToken; ordersHooked = true; }
             if (orders) orders.Tick((Now == Phase.Deploy || Now == Phase.Fight) && !Paused, Now == Phase.Fight && !blocked && !(tray && tray.Grabbing));
             if (Battle == null) return;
+            if (CampaignMode && !Paused && campaign.Pending) campaign.TickClock(Time.unscaledDeltaTime);
             frameEvents.Clear();
             var events = frameEvents;
             if (!Paused)
@@ -600,6 +675,8 @@ namespace WarTable.Game
                     }
                 }
             }
+            if (!CampaignMode && steamTank && board && !Paused && (Now == Phase.Deploy || Now == Phase.Fight || Now == Phase.Over))
+                steamTank.Tick(dt * TimeScale);
             Battle.DrainPendingEvents(events);
             // 小队令生效：眼前闪“某队 · 冲锋”（和令牌对全军下令同一块牌子）
             if (Command.LastSquadOrder is { } so && so.t != lastSquadT)
@@ -614,6 +691,7 @@ namespace WarTable.Game
             long tView = System.Diagnostics.Stopwatch.GetTimestamp();
             if (view && view.mobaView) view.mobaView.HideLandmarksOverlay = Paused || Now == Phase.Over || Now == Phase.Cover;
             view.Sync(Paused ? 0 : dt * TimeScale, events);
+            if (Battle.Boss != null && !Paused) SyncCampaignBoss();
             Follow.Tick(Battle, tray, view.Bushes, board);
             AccProf(ref ProfViewMs, tView);
             if (sound) sound.Battle(events, Battle, SimToWorld);
@@ -774,7 +852,9 @@ namespace WarTable.Game
                     field.deckAim = default;
                 }
                 long tField = System.Diagnostics.Stopwatch.GetTimestamp();
-                field.Tick(Now == Phase.Over ? null : Command, Now == Phase.Deploy, standard);
+                field.immersive = tray && tray.Immersive;
+                field.roomTable = tray && tray.RoomTable;
+                field.Tick(Now == Phase.Over ? null : Command, Now == Phase.Deploy, standard, Battle);
                 AccProf(ref ProfFieldMs, tField);
             }
             if (Battle.Winner.HasValue && Now == Phase.Fight)   // 11-10：没有练习局了，第一局就分胜负
@@ -786,7 +866,7 @@ namespace WarTable.Game
                     view.mobaView.ClearLandmarks();
                 }
                 var res = Result();
-                if (tutorial && (res.won || Tutorial.Seen)) tutorial.Finish();   // 只有赢下首战或四项操作全部学会才永久结束引导，首战失利仍保留软提示
+                if (!CampaignMode && tutorial && (res.won || Tutorial.Seen)) tutorial.Finish();   // 只有赢下首战或四项操作全部学会才永久结束引导，首战失利仍保留软提示
                 if (result)
                 {
                     var r = res;
@@ -805,7 +885,7 @@ namespace WarTable.Game
                         int brokenTowers = moba.DestroyedTowers(1);
                         int coinsEarned = RtsProfileStore.Current.GrantMatchReward(r.won, brokenTowers, moba.TeamStats[0].ColossusInterrupts);
                         RtsProfileStore.Save();
-                        result.Show(r.won, r.stars, keptTowers, 4, brokenTowers, 4, false);
+                        result.Show(r.won, r.stars, keptTowers, Mathf.Max(1, moba.TotalTowers(0)), brokenTowers, Mathf.Max(1, moba.TotalTowers(1)), false);
                         result.SetMobaReport(moba, r.won, fightTime, coinsEarned);
                     }
                     else
@@ -853,7 +933,7 @@ namespace WarTable.Game
         public Vector3 VirtualTip(Vector3 p, out float extended)
         {
             extended = 0f;
-            if (!mr || tray && tray.Immersive) return p;   // 沉浸模式不延伸：手边只有令牌架，远处的部队用“指”的
+            if (!mr || (tray && (tray.Immersive || tray.RoomTable))) return p;   // 4m 巨台与沉浸模式不延伸：手边只有指挥台，远处的部队用“指”的
             var flat = p - mr.Head; flat.y = 0; float rr = flat.magnitude;
             if (rr <= ReachComfort || rr < 1e-3f) return p;
             extended = (rr - ReachComfort) * (ReachGain - 1f);
@@ -1079,7 +1159,7 @@ namespace WarTable.Game
             {
                 if (deck && deck.DeckPlaneAimWorld.HasValue)
                     groundAim = deck.DeckPlaneAimWorld;
-                else if (view.terrainCollider && view.terrainCollider.Raycast(activeRay, out var gh, (tray && tray.Immersive) ? 180f : 30f))
+                else if (view.terrainCollider && view.terrainCollider.Raycast(activeRay, out var gh, (tray && (tray.Immersive || tray.RoomTable)) ? 180f : 30f))
                     groundAim = gh.point;
             }
             bool cueLocked = (deck && deck.ActiveRayHitWorld.HasValue) || (pointed && !pinching && pointAimPos.HasValue) || (reach.HasValue && !pointed);
@@ -1152,9 +1232,9 @@ namespace WarTable.Game
                 Ray startRay = mr.ControllerMode
                     ? (mr.StableBestRay(pinchHand, out var sCtrl, 0.045f) ? sCtrl : activeRay)
                     : mr.StableGaze(0.05f);
-                dragStart = view.terrainCollider && view.terrainCollider.Raycast(startRay, out var hit, (tray && tray.Immersive) ? 180f : 60f) ? hit.point : null;
+                dragStart = view.terrainCollider && view.terrainCollider.Raycast(startRay, out var hit, (tray && (tray.Immersive || tray.RoomTable)) ? 180f : 60f) ? hit.point : null;
                 if (!dragStart.HasValue && !mr.EyeTracked && mr.BestRay(pinchHand, out var bStart))
-                    dragStart = view.terrainCollider && view.terrainCollider.Raycast(bStart, out var hitB, (tray && tray.Immersive) ? 180f : 60f) ? hitB.point : null;
+                    dragStart = view.terrainCollider && view.terrainCollider.Raycast(bStart, out var hitB, (tray && (tray.Immersive || tray.RoomTable)) ? 180f : 60f) ? hitB.point : null;
                 handStart = hand.pinchPoint;
                 if (directGrab) dragStart = DirectDrop(hand.pinchPoint) ?? dragStart;
                 // 若射线略过边缘没打中地形，用目标部队自身脚下作为拖动起点，保证不会因起点为空拖不动
@@ -1183,7 +1263,7 @@ namespace WarTable.Game
                 {
                     var baseRay = mr.StableBestRay(pinchHand, out var sbRay, 0.045f) ? sbRay : activeRay;
                     var hr = new Ray(baseRay.origin - Vector3.up * lift, baseRay.direction);
-                    w = view.terrainCollider && view.terrainCollider.Raycast(hr, out var hh, (tray && tray.Immersive) ? 180f : 60f)
+                    w = view.terrainCollider && view.terrainCollider.Raycast(hr, out var hh, (tray && (tray.Immersive || tray.RoomTable)) ? 180f : 60f)
                         ? hh.point
                         : dragStart.Value + (handSmooth - handStart) * dragGain;
                 }
@@ -1204,7 +1284,9 @@ namespace WarTable.Game
                             float effH = Mathf.Max(0f, hMag - 0.022f);
                             horizDelta = horizDelta / hMag * effH;
                         }
-                        float deltaGain = (tray && tray.Immersive) ? Mathf.Clamp(dragGain * 1.4f, 4f, 18f) : Mathf.Clamp(dragGain * 1.6f, 2.4f, 4.2f);
+                        float deltaGain = (tray && tray.Immersive) ? Mathf.Clamp(dragGain * 1.4f, 4f, 18f)
+                                        : (tray && tray.RoomTable) ? Mathf.Clamp(dragGain * 1.35f, 3.0f, 7.5f)
+                                        : Mathf.Clamp(dragGain * 1.6f, 2.4f, 4.2f);
                         Vector3 wantW = dragStart.Value + horizDelta * deltaGain;
                         var lpClamp = board.InverseTransformPoint(wantW) / BoardMap.Yard;
                         double cx = System.Math.Clamp(-lpClamp.x, -BoardMap.HalfX + 1.5, BoardMap.HalfX - 1.5);
@@ -1240,6 +1322,7 @@ namespace WarTable.Game
         /// <summary>离开这一仗（回作战地图）：清掉棋子、战场提示、两面帅旗。</summary>
         void LeaveBattle()
         {
+            if (mythicSpectacle) mythicSpectacle.HideAll();
             view.Clear();
             if (sound) sound.StopBattle();
             if (field) field.Clear();
@@ -1252,7 +1335,7 @@ namespace WarTable.Game
         public void StartFight()
         {
             if (Now != Phase.Deploy || Command == null || switching) return;
-            if (tutorial && !tutorial.AllowFight) return;
+            if (!CampaignMode && tutorial && !tutorial.AllowFight) return;
             if (armory) armory.Hide();
             Command.Exec("fight");
             if (sound) sound.Cue("horn");   // 11-17：开战一声号角
@@ -1365,28 +1448,50 @@ namespace WarTable.Game
                 yield return null;
             }
             view.ArmiesScale(1f);
+            if (steamTank) steamTank.Tick(0f);
             switching = false;
             Debug.Log("[WT-IN] era " + k);
         }
 
-        /// <summary>进 / 出沉浸模式：沙盘放大铺到地上、关透视、出天空和远景；再按一次回到桌面。</summary>
-        public void ToggleImmersive() => SetImmersive(!(tray && tray.Immersive));
-
-        void SetImmersive(bool on, bool instant = false)
+        /// <summary>三档空间尺度循环：桌面微缩 → 房间级 4m MR 巨台 → 1:1 全沉浸 → 返回桌面。</summary>
+        public void CycleScaleMode()
         {
-            if (!tray || tray.Immersive == on) return;
+            if (!tray) return;
+            var next = tray.Mode switch
+            {
+                TrayRig.ScaleMode.Table => TrayRig.ScaleMode.RoomTable,
+                TrayRig.ScaleMode.RoomTable => TrayRig.ScaleMode.Immersive,
+                _ => TrayRig.ScaleMode.Table,
+            };
+            SetScaleMode(next);
+        }
+
+        /// <summary>兼容两态快捷入口：在当前与 1:1 全沉浸之间切换。</summary>
+        public void ToggleImmersive() => SetScaleMode(tray && tray.Immersive ? TrayRig.ScaleMode.Table : TrayRig.ScaleMode.Immersive);
+
+        public void SetScaleMode(TrayRig.ScaleMode target, bool instant = false)
+        {
+            if (!tray || tray.Mode == target) return;
             if (stage && stage.Switching) return;
+            bool needFade = (tray.Immersive || target == TrayRig.ScaleMode.Immersive) && !instant && stage && stage.isActiveAndEnabled;
             bool Do()
             {
-                // 11-17：放大 = 真人比例，真实房间一直看得见（透视不关）
-                if (tray.SetImmersive(on)) { if (sound) sound.Cue(on ? "boom" : "place"); }
+                if (tray.SetScaleMode(target, instant)) { if (sound) sound.Cue(target == TrayRig.ScaleMode.Table ? "place" : "boom"); }
                 if (!tray.Immersive) { Follow.Stop(); view?.Bushes?.ExtraPoints.Clear(); }
                 return tray.Immersive;
             }
-            // 11-16 晚：一帧硬切很突兀 → 黑场淡出、切换、淡入（ImmersiveStage.Switch）
-            if (stage && !instant && stage.isActiveAndEnabled) stage.Switch(Do);
-            else { bool now = Do(); if (stage) stage.Set(now); }
+            if (needFade)
+            {
+                stage!.Switch(Do);
+            }
+            else
+            {
+                bool immNow = Do();
+                if (stage && stage.On != immNow) stage.Set(immNow);
+            }
         }
+
+        void SetImmersive(bool on, bool instant = false) => SetScaleMode(on ? TrayRig.ScaleMode.Immersive : TrayRig.ScaleMode.Table, instant);
 
         /// <summary>令牌落地：对全军下这道令（临时全选，用完还原），眼前弹“全军 · 冲锋”。</summary>
         void OnOrderToken(OrderRack.Order o)
@@ -1396,6 +1501,7 @@ namespace WarTable.Game
             Command.SelectAll();
             Command.Exec(o == OrderRack.Order.Hold ? "hold" : o == OrderRack.Order.Retreat ? "retreat" : "charge");
             Command.Selected.Clear(); Command.Selected.AddRange(before);
+            if (CampaignMode) campaign.CommandSkill(o);
             var g = o == OrderRack.Order.Hold ? Gesture.Hold : o == OrderRack.Order.Retreat ? Gesture.Retreat : Gesture.Charge;
             LastGesture = (g, Time.time);
             if (gestureFlash) gestureFlash.Show(g, true, "all");

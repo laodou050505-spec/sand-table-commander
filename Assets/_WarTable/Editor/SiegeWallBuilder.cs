@@ -20,7 +20,28 @@ namespace WarTable.EditorTools
         {
             var board = GameObject.Find(BoardBuilder.Root);
             if (!board) { Debug.LogError("[SiegeWallBuilder] 未找到 WarTable_Board"); return null; }
-            return Build(board.transform);
+            var fort = Build(board.transform);
+            var view = Object.FindAnyObjectByType<BattleView>();
+            if (view) view.gateView = fort.GetComponentInChildren<SiegeGateView>(true);
+            var look = board.GetComponentInChildren<EraLook>(true);
+            if (look && look.siegeWalls != null)
+            {
+                var walls = new List<Renderer>();
+                foreach (var r in look.siegeWalls) if (r) walls.Add(r);
+                foreach (var r in fort.GetComponentsInChildren<MeshRenderer>(true))
+                    if (r.sharedMaterial && r.sharedMaterial.shader.name == "WarTable/MiniLit") walls.Add(r);
+                look.siegeWalls = walls.ToArray();
+            }
+            if (view) CampaignSceneryBuilder.Bind(view.gameObject);
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(board.scene);
+            return fort;
+        }
+
+        public static void RebuildCampaignFort()
+        {
+            var scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/_WarTable/Scenes/Board.unity");
+            if (!BuildMenu() || !UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene))
+                throw new System.Exception("Could not save campaign fort");
         }
 
         public static GameObject Build(Transform board)
@@ -31,7 +52,7 @@ namespace WarTable.EditorTools
             var root = new GameObject(Root);
             root.transform.SetParent(board, false);
 
-            if (!BoardMap.SiegeEnabled) return root;
+            root.SetActive(BoardMap.SiegeEnabled);
 
             System.IO.Directory.CreateDirectory(SiegeMeshDir);
             var meshCache = new Dictionary<string, Mesh>();
@@ -48,16 +69,16 @@ namespace WarTable.EditorTools
             // 世界等比贴图材质（严格匹配 WarTable/MiniLit：_BaseMap + _ShadowColor；UV 已按码数生成，Scale=1）
             var stoneWallMat = BoardBuilder.Mat("M_SiegeStone", "WarTable/MiniLit", m =>
             {
-                var tex = BoardBuilder.Tex("Stylized/stylized_cliff_rock");
+                var tex = BoardBuilder.Tex("Grim/grim_castle_wall");
                 if (tex) { m.SetTexture("_BaseMap", tex); m.SetTextureScale("_BaseMap", Vector2.one); }
-                m.SetColor("_BaseColor", new Color(0.84f, 0.80f, 0.74f));
+                m.SetColor("_BaseColor", new Color(0.97f, 0.95f, 0.92f));
                 m.SetColor("_ShadowColor", new Color(0.32f, 0.36f, 0.50f));
                 m.SetFloat("_RimStrength", 0.26f);
                 m.SetFloat("_Gloss", 0.12f);
             });
             var deckMat = BoardBuilder.Mat("M_SiegeDeck", "WarTable/MiniLit", m =>
             {
-                var tex = BoardBuilder.Tex("Stylized/stylized_flagstone_road");
+                var tex = BoardBuilder.Tex("Grim/grim_dressed_stone");
                 if (tex) { m.SetTexture("_BaseMap", tex); m.SetTextureScale("_BaseMap", Vector2.one); }
                 m.SetColor("_BaseColor", new Color(0.92f, 0.88f, 0.80f));
                 m.SetColor("_ShadowColor", new Color(0.35f, 0.37f, 0.48f));
@@ -65,22 +86,24 @@ namespace WarTable.EditorTools
             });
             var trimMat = BoardBuilder.Mat("M_SiegeTrim", "WarTable/MiniLit", m =>
             {
-                m.SetColor("_BaseColor", new Color(0.66f, 0.61f, 0.54f));
+                m.SetTexture("_BaseMap", BoardBuilder.Tex("Grim/grim_dressed_stone"));
+                m.SetColor("_BaseColor", new Color(0.76f, 0.74f, 0.70f));
                 m.SetColor("_ShadowColor", new Color(0.26f, 0.28f, 0.40f));
                 m.SetFloat("_Gloss", 0.12f);
             });
             var roofMat = BoardBuilder.Mat("M_SiegeRoof", "WarTable/MiniLit", m =>
             {
-                var tex = BoardBuilder.Tex("Stylized/stylized_cliff_rock");
+                var tex = BoardBuilder.Tex("Grim/grim_dressed_stone");
                 if (tex) { m.SetTexture("_BaseMap", tex); m.SetTextureScale("_BaseMap", new Vector2(1.4f, 1.4f)); }
-                m.SetColor("_BaseColor", new Color(0.58f, 0.17f, 0.14f));
+                m.SetColor("_BaseColor", new Color(0.52f, 0.43f, 0.39f));
                 m.SetColor("_ShadowColor", new Color(0.24f, 0.09f, 0.16f));
                 m.SetFloat("_RimStrength", 0.24f);
                 m.SetFloat("_Gloss", 0.20f);
             });
             var woodMat = BoardBuilder.Mat("M_SiegeWood", "WarTable/MiniLit", m =>
             {
-                m.SetColor("_BaseColor", new Color(0.42f, 0.24f, 0.12f));
+                m.SetTexture("_BaseMap", BoardBuilder.Tex("walnut_wood"));
+                m.SetColor("_BaseColor", new Color(0.69f, 0.53f, 0.38f));
                 m.SetColor("_ShadowColor", new Color(0.20f, 0.12f, 0.10f));
                 m.SetFloat("_Gloss", 0.18f);
             });
@@ -108,10 +131,20 @@ namespace WarTable.EditorTools
                 m.SetFloat("_Gloss", 0.10f);
             });
 
+            foreach (var m in new[] { stoneWallMat, deckMat, trimMat })
+            {
+                var id = m == stoneWallMat ? "grim_castle_wall_n" : "grim_dressed_stone_n";
+                m.SetTexture("_BumpMap", BoardBuilder.Tex("Grim/" + id));
+                m.SetFloat("_BumpScale", 0.92f);
+                m.EnableKeyword("_NORMALMAP");
+                EditorUtility.SetDirty(m);
+            }
+
             Mesh WorldBox(string key, Vector3 sizeYards, float yardsPerTile = 3.8f)
             {
                 if (meshCache.TryGetValue(key, out var cached)) return cached;
                 var m = CreateWorldUVBox(sizeYards, yardsPerTile, Y);
+                m.RecalculateTangents();
                 SaveAssetMesh(m, key);
                 meshCache[key] = m;
                 return m;

@@ -12,6 +12,38 @@ namespace WarTable.EditorTools
     /// </summary>
     public static class CampaignTest
     {
+        public static void CheckV2()
+        {
+            void Check(bool ok) { if (!ok) throw new System.Exception("Campaign invariant failed"); }
+            Check(new BoardTerrain().Moba != null);
+            var shield = AgentOps.CreateAgent("kd_footman", 0, 0, 0);
+            shield.Guarding = true;
+            Check(Battle.FormationFactor(shield, 1) == 0.3 && Battle.FormationFactor(shield, 0) == 1.25 && Battle.FormationFactor(shield, -1) == 1.5);
+            var run = CampaignRules.NewRun(42);
+            int fights = 0;
+            for (int i = 0; i < 36; i++)
+            {
+                var n = run.Reachable().First();
+                Check(n.layer == i % 12 && run.chapter == i / 12);
+                if (n.kind is NodeKind.Ruins or NodeKind.Supply) { n.done = true; run.at = n.id; continue; }
+                var m = CampaignRules.DefaultMuster(run);
+                var survivors = m.ToDictionary(x => x.id, x => x.n);
+                var win = CampaignRules.Resolve(run, n, m, survivors, true, true);
+                var retry = CampaignRules.Resolve(run, n, m, survivors, true, false);
+                Check(win.crystals > retry.crystals);
+                if (n.kind is NodeKind.Boss or NodeKind.Siege || i == 0)
+                {
+                    var result = Fight(run, n, m, 0);
+                    UnityEngine.Debug.Log($"[V2] C{run.chapter + 1} {n.kind} win={result.won} time={result.t}");
+                }
+                CampaignRules.Commit(run, n, m, win);
+                run = run.Clone(); fights++;
+            }
+            Check(fights == 30 && run.over && run.won);
+            UnityEngine.Debug.Log("[V2] Rules PASS");
+            UnityEngine.Debug.Log("[V2] Trial " + Run(1));
+        }
+
         static (double x, double z)? Cent(Battle b, string g)
         {
             var a = b.Alive(0).Where(x => Groups.GroupOf(x.Troop.Role) == g).ToList();
@@ -28,22 +60,26 @@ namespace WarTable.EditorTools
         /// <summary>打一仗（自动），返回 (赢了吗, 各兵种活着几个, 用时)。</summary>
         public static (bool won, Dictionary<string, int> alive, double t) Fight(RunState run, MapNode node, List<TroopCount> muster, int attempt)
         {
-            var me = CampaignRules.PlayerArmy(muster); var foe = CampaignRules.EnemyArmy(run, node);
-            var terrain = new BoardTerrain(BoardMap.Half);
+            var me = Expedition.Army(run, muster); var foe = CampaignRules.EnemyArmy(run, node);
+            var terrain = new BoardTerrain(BoardMap.Half, true, Expedition.Siege(run, node));
             var plan = Deploy.DefaultPlan((me, foe), terrain, 34);
             var (b, _) = Scenario.SetupBattle((me, foe), null, node.seed + attempt * 977, 34, double.PositiveInfinity, "open", "xs", plan, terrain);
-            CampaignRules.ApplyBonuses(b, run);
+            CampaignRules.ApplyBonuses(b, run, node);
+            if (b.Moba != null || b.Agents.Count > 50 || b.Siege != Expedition.Siege(run, node))
+                throw new System.Exception("Invalid campaign battle");
             b.Deploying = false;
             var ai = new AI(b); double t = 0; bool held = false, charged = false;
             var all = Groups.All.ToList();
-            while (!b.Winner.HasValue && t < 240)
+            while (!b.Winner.HasValue && t < 180)
             {
                 if (!held) { held = true; foreach (var g in all) { var c = Cent(b, g); if (c != null) ai.SetOrder(0, new List<string> { g }, Orders.Hold, c.Value.x, c.Value.z, 0); } }
-                if (!charged && Contact(b, 6)) { charged = true; ai.SetOrder(0, all, Orders.Charge, 0, 0, 0); }
+                if (!charged && (Contact(b, 6) || t > 8)) { charged = true; ai.SetOrder(0, all, Orders.Charge, 0, 0, 0); }
                 WarTable.Sim.Run.RunSteps(b, ai, null, 30, 1.0 / 60, null); t += 0.5;
             }
+            if (!b.Winner.HasValue) throw new System.Exception("Missing time limit");
+            if (b.Winner == 0) Expedition.Record(run, b);
             var alive = new Dictionary<string, int>();
-            foreach (var a in b.Agents) if (a.Team == 0 && a.Alive) alive[a.Troop.Id] = (alive.TryGetValue(a.Troop.Id, out var n) ? n : 0) + 1;
+            foreach (var a in b.Agents) if (a.Team == 0 && a.Alive) alive[Expedition.Slot(a)] = (alive.TryGetValue(Expedition.Slot(a), out var n) ? n : 0) + 1;
             return (b.Winner == 0, alive, t);
         }
 
@@ -114,7 +150,8 @@ namespace WarTable.EditorTools
                 if (!o.won) { sb.AppendLine($"  第{node.layer}层 {node.kind}：敌 {foeN}，我 {o.sent}，重打 {maxRetry} 次仍败 → 战役失败"); run.over = true; break; }
                 CampaignRules.Commit(run, node, muster, o);
                 var rw = CampaignRules.Rewards(run, node);
-                var pickR = rw[rng.Next(rw.Count)];
+                var pickR = (run.Total(run.roster) < run.cap ? rw.FirstOrDefault(x => x.kind == RewardKind.Reinforce || x.kind == RewardKind.Recruit) : null)
+                    ?? rw.FirstOrDefault(x => x.kind == RewardKind.Relic) ?? rw[rng.Next(rw.Count)];
                 CampaignRules.Apply(run, pickR);
                 sb.AppendLine($"  第{node.layer}层 {node.kind}：敌 {foeN} 我 {o.sent} → 活 {o.alive}（{o.stars} 星，{tt:0} 秒，试 {tries + 1} 次）阵亡 {o.dead} 伤 {o.wounded}；剩兵 {run.Total(run.roster)} 伤兵 {run.Total(run.wounded)} 星晶 {run.crystals}；奖励 {pickR.kind} {pickR.troop}{pickR.relic}");
             }

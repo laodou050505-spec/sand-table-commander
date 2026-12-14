@@ -54,54 +54,60 @@ namespace WarTable.EditorTools
             var leaves = FindDeep(board.transform, "AutumnLeaves");
             if (leaves) Cart(leaves);
 
-            // 2. BoardLook
+            // 2. BoardLook（电影级冷暖分离写实参数：自然冷青阴影 + 破云天穹 IBL + ACES 电影色调）
             var look = board.GetComponent<BoardLook>() ?? board.AddComponent<BoardLook>();
             look.grimMini = 1f;
-            look.washColor = new Color(0.17f, 0.155f, 0.14f, 1f);
-            look.edgeWear = 0.42f;
-            look.washDepth = 0.55f;
-            look.stylizedCartoon = 0.2f;
-            look.dryBrush = 0.12f;
-            look.rim = 0.22f;
-            look.ambient = 0.36f;
-            look.saturation = 0.86f;
+            look.washColor = new Color(0.14f, 0.165f, 0.21f, 1f);
+            look.edgeWear = 0.06f;
+            look.washDepth = 0.34f;
+            look.stylizedCartoon = 0f;
+            look.dryBrush = 0f;
+            look.rim = 0.06f;
+            look.ambient = 0.42f;
+            look.saturation = 0.88f;
             look.brightness = 1.0f;
-            look.textureContrast = 1.1f;
+            look.textureContrast = 1.05f;
+            look.envIntensity = 1.05f;
+            look.acesOn = 1.0f;
+            look.exposure = 1.02f;
+            SetupRealismTextures(look);
             look.grimOnly = new[] { plinth, embers };
             look.cartoonOnly = cartoon.ToArray();
             look.Apply();
             EditorUtility.SetDirty(look);
 
-            // 3. 主光 + 环境光
+            // 3. 主光 + 环境光（约 29.5° 电影级低角度午后暖日光 + 清透冷蓝天空环境散射，兼顾体积感与暗部层次）
             var sunGo = GameObject.Find("Sun");
             var sun = sunGo ? sunGo.GetComponent<Light>() : null;
             if (sun)
             {
-                sun.intensity = 1.55f;
-                sun.color = new Color(1.0f, 0.93f, 0.82f);
+                sun.intensity = 1.95f;
+                sun.color = new Color(1.0f, 0.91f, 0.78f);
                 sun.shadows = LightShadows.Soft;
-                sun.shadowStrength = 0.92f;
-                sun.shadowBias = 0.004f;
-                sun.shadowNormalBias = 0.016f;
-                // 约 38° 仰角、从玩家左前侧斜打：侧面强明暗 + 投影往右后方拉出，正面仍有 ~0.28 受光不至于一片黑
-                sun.transform.rotation = Quaternion.LookRotation(new Vector3(0.78f, -0.66f, -0.30f));
+                sun.shadowStrength = 0.90f;
+                sun.shadowBias = 0.0025f;
+                sun.shadowNormalBias = 0.012f;
+                // 约 29.5° 仰角、从玩家左前侧斜打：长投影与体积雕塑反差，阴面由冷蓝天穹自然托底
+                sun.transform.rotation = Quaternion.LookRotation(new Vector3(0.84f, -0.52f, -0.26f));
                 EditorUtility.SetDirty(sun);
                 EditorUtility.SetDirty(sun.transform);
             }
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.44f, 0.46f, 0.50f);
-            RenderSettings.ambientEquatorColor = new Color(0.34f, 0.32f, 0.29f);
-            RenderSettings.ambientGroundColor = new Color(0.14f, 0.13f, 0.12f);
+            RenderSettings.ambientSkyColor = new Color(0.38f, 0.46f, 0.58f);
+            RenderSettings.ambientEquatorColor = new Color(0.34f, 0.33f, 0.30f);
+            RenderSettings.ambientGroundColor = new Color(0.13f, 0.12f, 0.10f);
 
             // 4. Phase 2：Tripo 重生成的写实主模型（主堡 / 要塞 / 灌丛 / 树）→ 同 GUID 预制体重建，主堡按新足印重新适配
             int rebuilt = RebuildGrimModels();
             if (rebuilt > 0) RefitKeeps(board.transform);
             rebuilt += RebuildGrimTroops();
 
-            // 5. 材质写实重涂 + 地台贴图
+            // 5. 材质写实重涂 + 法线贴图绑定 + 地台贴图
             int sharp = SharpenBoardTextures();
             Debug.Log($"[GrimDiorama] 地面 / 城墙 / 主堡贴图清晰度设置更新 {sharp} 张（PICO：ASTC 4x4、16× 各向异性）");
             int painted = RepaintMaterials();
+            int normBound = BindNormalMapsToMaterials(board.transform);
+            Debug.Log($"[GrimDiorama] 写实法线贴图与立方环境绑定完成：共配置 {normBound} 枚材质");
             KeepStoneDetail(board.transform);
             var el = board.GetComponentInChildren<EraLook>(true);
             if (el)
@@ -134,23 +140,39 @@ namespace WarTable.EditorTools
             ("Tree_Pine_A", "Tree_Pine_A", 0.088f, 0f),
             ("Tree_Pine_B", "Tree_Pine_A", 0.092f, 30f),
             ("Windmill", "Windmill", 0.088f, 264f),   // 12-10 用户：旧卡通风车顶盖开洞、叶片穿屋顶 → 战锤写实版重生成（高度沿用 0.088；朝向按网格实测风轮方位差 +84° 校正，正对沙盘东南）
+            // 12-11 MJ 全套边缘建筑与地标升级（沿用 StylizedArtOverhaul 同等目标高度与朝向）
+            ("Watchtower_Ruin", "Watchtower_Ruin", 0.095f, 180f),
+            ("Chapel", "Chapel", 0.068f, 0f),
+            ("Ruined_Arch", "Ruined_Arch", 0.056f, 0f),
+            ("KnightStatue_Brazier", "KnightStatue_Brazier", 0.072f, 180f),
+            ("Bridge_Stone", "Bridge_Stone", 0.024f, 90f),
+            ("Cottage_B", "Cottage_B", 0.044f, 0f),
+            ("Cottage_C", "Cottage_B", 0.046f, 0f),
+            ("Wagon_Supply", "Wagon_Supply", 0.024f, 0f),
+            ("Market_Stall", "Market_Stall", 0.028f, 0f),
+            ("Imperial_SteamTank", "Imperial_SteamTank", 0.056f, 135f),
         };
 
-        /// <summary>只重建 Blender 已装配（ArtSource/Grim/models/&lt;模型&gt;/assembled.txt）的写实模型；没有就什么都不动。</summary>
+        /// <summary>同时兼容 GPT 原写实目录与 Midjourney 写实目录的已装配标记。</summary>
+        static bool GrimModelReady(string model) =>
+            System.IO.File.Exists($"ArtSource/Grim/models/{model}/assembled.txt")
+            || System.IO.File.Exists($"ArtSource/GrimMJ/models/{model}/assembled.txt");
+
+        /// <summary>只重建 Blender 已装配的写实模型；没有就什么都不动。</summary>
         static int RebuildGrimModels()
         {
             int n = 0;
             AssetDatabase.Refresh();
             foreach (var (pf, model, h, yaw) in GrimP2)
             {
-                if (!System.IO.File.Exists($"ArtSource/Grim/models/{model}/assembled.txt")) continue;
+                if (!GrimModelReady(model)) continue;
                 StylizedArtOverhaul.RebuildP2PrefabFromFBX(pf, model, h, yaw);
                 n++;
             }
             return n;
         }
 
-        /// <summary>写实重生成的兵种（Blender grimchar 已装配 → Demo/troops/&lt;兵种&gt;.fbx 已覆盖）：刷新材质贴图 + 重建预制体（GUID 不变，挂点 / IK 照旧）。</summary>
+        /// <summary>写实重生成的兵种（Blender grimchar / grimchar_mj 已装配 → Demo/troops/&lt;兵种&gt;.fbx 已覆盖）：刷新材质贴图 + 重建预制体（GUID 不变，挂点 / IK 照旧）。</summary>
         static int RebuildGrimTroops()
         {
             int n = 0;
@@ -169,6 +191,7 @@ namespace WarTable.EditorTools
         }
 
         static bool GrimTroop(string id) => System.IO.File.Exists($"ArtSource/Grim/chars/models/{id}/assembled.txt")
+                                            || System.IO.File.Exists($"ArtSource/GrimMJ/chars/models/{id}/assembled.txt")
                                             || System.IO.File.Exists($"ArtSource/Grim/models/{id}/assembled.txt");   // 兵器
 
         /// <summary>主堡模型换了以后足印不同：按 MobaArenaBuilder 同一规则（半径 ×1.05，缩放 0.72~1.24，底面落 1.15 码台基）重新摆放。</summary>
@@ -248,7 +271,7 @@ namespace WarTable.EditorTools
             ("M_Ruined_Arch", new Color(0.62f, 0.62f, 0.64f), 0.5f, 0.10f),
             ("M_Standing_Stones", new Color(0.62f, 0.63f, 0.65f), 0.5f, 0.10f),
             ("M_Chapel", new Color(0.62f, 0.60f, 0.58f), 0.5f, 0.10f),
-            ("M_KnightStatue_Brazier", new Color(0.58f, 0.54f, 0.48f), 0.35f, 0.42f),
+            ("M_KnightStatue_Brazier", new Color(0.58f, 0.54f, 0.48f), 0.35f, 0.46f),
             ("M_Hero_Statue", new Color(0.58f, 0.54f, 0.48f), 0.35f, 0.42f),
             ("M_StdStone", new Color(0.36f, 0.36f, 0.37f), 0.2f, 0.12f),
             ("M_StdGold", new Color(0.56f, 0.42f, 0.20f), 0f, 0.60f),
@@ -262,7 +285,7 @@ namespace WarTable.EditorTools
             ("M_Tree_Pine_A", new Color(0.55f, 0.58f, 0.48f), 0.50f, 0.06f),
             ("M_Tree_Pine_B", new Color(0.55f, 0.58f, 0.48f), 0.50f, 0.06f),
             ("M_Tree_Dead", new Color(0.62f, 0.58f, 0.54f), 0.30f, 0.06f),
-            ("M_Tufts", new Color(0.55f, 0.55f, 0.45f), 0.50f, 0.06f),
+            ("M_Tufts", new Color(0.92f, 0.96f, 0.88f), 0.14f, 0.04f),
             ("M_Haystack", new Color(0.62f, 0.56f, 0.46f), 0.45f, 0.06f),
             ("M_Rock_A", new Color(0.62f, 0.66f, 0.70f), 0.5f, 0.10f),
             ("M_Rock_B", new Color(0.62f, 0.66f, 0.70f), 0.5f, 0.10f),
@@ -272,6 +295,7 @@ namespace WarTable.EditorTools
             ("M_Cottage_C", new Color(0.62f, 0.56f, 0.50f), 0.55f, 0.10f),
             ("M_Windmill", new Color(0.62f, 0.58f, 0.54f), 0.5f, 0.10f),
             ("M_Market_Stall", new Color(0.64f, 0.58f, 0.52f), 0.5f, 0.10f),
+            ("M_Imperial_SteamTank", new Color(0.84f, 0.84f, 0.86f), 0.10f, 0.48f),
             ("M_Tent_Kingdom_B", new Color(0.70f, 0.66f, 0.60f), 0.45f, 0.06f),
             ("M_Tent_Clan_A", new Color(0.70f, 0.66f, 0.60f), 0.45f, 0.06f),
             ("M_Tent_Clan_B", new Color(0.70f, 0.66f, 0.60f), 0.45f, 0.06f),
@@ -313,6 +337,16 @@ namespace WarTable.EditorTools
                 "Assets/_WarTable/Art/Textures/Grim/grim_dressed_stone.png",
                 "Assets/_WarTable/Art/Models/P2/Kingdom_Gatehouse/albedo.png",
                 "Assets/_WarTable/Art/Models/P2/Clan_Stronghold/albedo.png",
+                "Assets/_WarTable/Art/Models/P2/Watchtower_Ruin/albedo.png",
+                "Assets/_WarTable/Art/Models/P2/Chapel/albedo.png",
+                "Assets/_WarTable/Art/Models/P2/Ruined_Arch/albedo.png",
+                "Assets/_WarTable/Art/Models/P2/KnightStatue_Brazier/albedo.png",
+                "Assets/_WarTable/Art/Models/P2/Bridge_Stone/albedo.png",
+                "Assets/_WarTable/Art/Models/P2/Cottage_B/albedo.png",
+                "Assets/_WarTable/Art/Models/P2/Wagon_Supply/albedo.png",
+                "Assets/_WarTable/Art/Models/P2/Market_Stall/albedo.png",
+                "Assets/_WarTable/Art/Models/P2/Imperial_SteamTank/albedo.png",
+                "Assets/_WarTable/Art/Models/P2/Windmill/albedo.png",
             };
             foreach (var n in new[] { "grass_turf", "dry_turf", "dirt_path", "rock_face", "river_bed" }) paths.Add($"Assets/_WarTable/Art/Textures/{n}.png");
             foreach (var n in new[] { "autumn_grass", "autumn_dry", "flagstone_road", "cliff_rock", "river_bed" }) paths.Add($"Assets/_WarTable/Art/Textures/Stylized/stylized_{n}.png");
@@ -453,17 +487,54 @@ namespace WarTable.EditorTools
                 var m = AssetDatabase.LoadAssetAtPath<Material>($"{dir}/{name}.mat");
                 if (!m) { Debug.LogWarning("[GrimDiorama] 缺材质 " + name); continue; }
                 // 已换成 Phase 2 写实重生成模型的：贴图本身就是做旧涂装，底色 / 压饱和只轻轻收一下
-                bool regen = System.IO.File.Exists($"ArtSource/Grim/models/{name.Substring(2)}/assembled.txt");
-                var col = regen ? new Color(0.95f, 0.95f, 0.95f) : col0;
-                float desat = regen ? 0.08f : desat0;
+                bool regen = GrimModelReady(name.Substring(2));
+                Color col;
+                float desat;
+                if (regen)
+                {
+                    // 按贴图实测直方图分级校色：修正塑料青蓝松树与偏亮白石材，还原本真欧洲自然风物色泽
+                    col = name switch
+                    {
+                        "M_Tree_Pine_A" or "M_Tree_Pine_B" => new Color(0.88f, 0.84f, 0.54f),
+                        "M_Tree_Oak_A" or "M_Tree_Oak_B"   => new Color(0.76f, 0.82f, 0.66f),
+                        "M_Bush_A"                         => new Color(0.72f, 0.78f, 0.64f),
+                        "M_Bridge_Stone"                   => new Color(0.52f, 0.51f, 0.48f),
+                        "M_Ruined_Arch"                    => new Color(0.64f, 0.64f, 0.62f),
+                        "M_KnightStatue_Brazier"           => new Color(0.78f, 0.77f, 0.75f),
+                        "M_Wagon_Supply"                   => new Color(0.74f, 0.72f, 0.68f),
+                        _                                  => new Color(0.88f, 0.88f, 0.88f),
+                    };
+                    desat = name switch
+                    {
+                        "M_Tree_Pine_A" or "M_Tree_Pine_B" => 0.22f,
+                        "M_Tree_Oak_A" or "M_Tree_Oak_B"   => 0.18f,
+                        "M_Bush_A"                         => 0.20f,
+                        "M_Bridge_Stone" or "M_Ruined_Arch" => 0.20f,
+                        _                                  => 0.10f,
+                    };
+                }
+                else
+                {
+                    col = col0;
+                    desat = desat0;
+                }
                 m.SetColor("_BaseColor", col);
                 if (m.HasProperty("_Desat")) m.SetFloat("_Desat", desat);
                 if (m.HasProperty("_Gloss")) m.SetFloat("_Gloss", gloss);
                 if (m.HasProperty("_GlossSize")) m.SetFloat("_GlossSize", gloss > 0.4f ? 48f : 24f);
-                if (m.HasProperty("_RimStrength")) m.SetFloat("_RimStrength", gloss > 0.4f ? 0.30f : 0.18f);
-                if (m.HasProperty("_RimColor")) m.SetColor("_RimColor", new Color(0.66f, 0.68f, 0.72f));
+                if (name == "M_Tufts")
+                {
+                    if (m.HasProperty("_RimStrength")) m.SetFloat("_RimStrength", 0.14f);
+                    if (m.HasProperty("_RimColor")) m.SetColor("_RimColor", new Color(0.72f, 0.78f, 0.52f));
+                    if (m.HasProperty("_Ambient")) m.SetFloat("_Ambient", 0.68f);
+                }
+                else
+                {
+                    if (m.HasProperty("_RimStrength")) m.SetFloat("_RimStrength", gloss > 0.4f ? 0.30f : 0.18f);
+                    if (m.HasProperty("_RimColor")) m.SetColor("_RimColor", new Color(0.66f, 0.68f, 0.72f));
+                    if (m.HasProperty("_Ambient")) m.SetFloat("_Ambient", 0.5f);
+                }
                 if (m.HasProperty("_ShadowColor")) m.SetColor("_ShadowColor", new Color(0.17f, 0.155f, 0.14f));
-                if (m.HasProperty("_Ambient")) m.SetFloat("_Ambient", 0.5f);
                 // 12-10 用户：风车背面叶片只剩框架。Tripo 生成的帆布是单面片，背面剔除后从塔后看不见；MiniLit 背面会翻法线，双面画就行
                 if (name == "M_Windmill" && m.HasProperty("_Cull")) m.SetFloat("_Cull", 0f);
                 EditorUtility.SetDirty(m);
@@ -525,7 +596,7 @@ namespace WarTable.EditorTools
             {
                 mm.SetColor("_ShallowColor", new Color(0.19f, 0.24f, 0.23f, 0.62f));
                 mm.SetColor("_DeepColor", new Color(0.035f, 0.062f, 0.068f, 0.95f));
-                mm.SetColor("_SkyColor", new Color(0.40f, 0.44f, 0.48f, 1f));
+                mm.SetColor("_SkyColor", new Color(0.48f, 0.56f, 0.64f, 1f));
                 mm.SetColor("_FoamColor", new Color(0.52f, 0.52f, 0.48f, 1f));
                 mm.SetFloat("_Gloss", 160f);
                 mm.SetFloat("_RippleStrength", 0.16f);
@@ -539,6 +610,150 @@ namespace WarTable.EditorTools
             });
             BoardBuilder.Mat("M_WaterfallMist", "WarTable/SoftParticle", mm => mm.SetColor("_BaseColor", new Color(0.66f, 0.68f, 0.68f, 0.5f)));
             return n;
+        }
+
+        /// <summary>导入并配置写实阴云环境立方图（grim_war_env）及 7 张无缝切线法线贴图（Android ASTC 4x4 + Trilinear）。</summary>
+        static void SetupRealismTextures(BoardLook look)
+        {
+            const string envPath = "Assets/_WarTable/Art/Textures/Grim/grim_war_env.png";
+            var envTi = AssetImporter.GetAtPath(envPath) as TextureImporter;
+            if (envTi != null)
+            {
+                var envSet = new TextureImporterSettings();
+                envTi.ReadTextureSettings(envSet);
+                var envAnd = envTi.GetPlatformTextureSettings("Android");
+                bool dirty = envTi.textureType != TextureImporterType.Default
+                             || envTi.textureShape != TextureImporterShape.TextureCube
+                             || envSet.generateCubemap != TextureImporterGenerateCubemap.AutoCubemap
+                             || envSet.cubemapConvolution != TextureImporterCubemapConvolution.Specular
+                             || !envSet.seamlessCubemap
+                             || !envTi.mipmapEnabled
+                             || envTi.filterMode != FilterMode.Trilinear
+                             || envTi.maxTextureSize != 512
+                             || !envAnd.overridden || envAnd.format != TextureImporterFormat.ASTC_4x4 || envAnd.maxTextureSize != 512;
+                if (dirty)
+                {
+                    envTi.textureType = TextureImporterType.Default;
+                    envTi.textureShape = TextureImporterShape.TextureCube;
+                    envTi.sRGBTexture = true;
+                    envTi.mipmapEnabled = true;
+                    envTi.filterMode = FilterMode.Trilinear;
+                    envTi.anisoLevel = 8;
+                    envTi.maxTextureSize = 512;
+                    envTi.ReadTextureSettings(envSet);
+                    envSet.generateCubemap = TextureImporterGenerateCubemap.AutoCubemap;
+                    envSet.cubemapConvolution = TextureImporterCubemapConvolution.Specular;
+                    envSet.seamlessCubemap = true;
+                    envTi.SetTextureSettings(envSet);
+                    envAnd.overridden = true;
+                    envAnd.maxTextureSize = 512;
+                    envAnd.format = TextureImporterFormat.ASTC_4x4;
+                    envTi.SetPlatformTextureSettings(envAnd);
+                    envTi.SaveAndReimport();
+                }
+                look.envCubemap = AssetDatabase.LoadAssetAtPath<Cubemap>(envPath);
+            }
+
+            string[] normNames =
+            {
+                "grass_turf_n", "dry_turf_n", "dirt_path_n", "rock_face_n", "river_bed_n",
+                "grim_castle_wall_n", "grim_dressed_stone_n"
+            };
+            foreach (var nn in normNames)
+            {
+                string np = $"Assets/_WarTable/Art/Textures/Grim/{nn}.png";
+                var nti = AssetImporter.GetAtPath(np) as TextureImporter;
+                if (nti == null) continue;
+                var nand = nti.GetPlatformTextureSettings("Android");
+                bool dirty = nti.textureType != TextureImporterType.NormalMap
+                             || !nti.mipmapEnabled || nti.anisoLevel != 8
+                             || nti.wrapMode != TextureWrapMode.Repeat || nti.maxTextureSize != 1024
+                             || !nand.overridden || nand.format != TextureImporterFormat.ASTC_4x4 || nand.maxTextureSize != 1024;
+                if (!dirty) continue;
+                nti.textureType = TextureImporterType.NormalMap;
+                nti.mipmapEnabled = true;
+                nti.anisoLevel = 8;
+                nti.wrapMode = TextureWrapMode.Repeat;
+                nti.filterMode = FilterMode.Trilinear;
+                nti.maxTextureSize = 1024;
+                nand.overridden = true;
+                nand.maxTextureSize = 1024;
+                nand.format = TextureImporterFormat.ASTC_4x4;
+                nti.SetPlatformTextureSettings(nand);
+                nti.SaveAndReimport();
+            }
+        }
+
+        /// <summary>将地表 5 层法线贴图及古堡砖石法线贴图绑定到对应材质，并确保城墙程序网格拥有切线向量。</summary>
+        static int BindNormalMapsToMaterials(Transform board)
+        {
+            const string dir = "Assets/_WarTable/Art/Materials";
+            const string grimTexDir = "Assets/_WarTable/Art/Textures/Grim";
+            int count = 0;
+
+            var terrain = AssetDatabase.LoadAssetAtPath<Material>($"{dir}/M_Terrain.mat");
+            if (terrain)
+            {
+                foreach (var (prop, file) in new[]
+                {
+                    ("_GrassNorm", "grass_turf_n"),
+                    ("_DryNorm", "dry_turf_n"),
+                    ("_DirtNorm", "dirt_path_n"),
+                    ("_RockNorm", "rock_face_n"),
+                    ("_SandNorm", "river_bed_n")
+                })
+                {
+                    var nt = AssetDatabase.LoadAssetAtPath<Texture2D>($"{grimTexDir}/{file}.png");
+                    if (nt && terrain.HasProperty(prop)) terrain.SetTexture(prop, nt);
+                }
+                if (terrain.HasProperty("_NormalStrength")) terrain.SetFloat("_NormalStrength", 1.15f);
+                EditorUtility.SetDirty(terrain);
+                AssetDatabase.SaveAssetIfDirty(terrain);
+                count++;
+            }
+
+            var wallMats = new HashSet<Material>();
+            foreach (var (matName, normFile) in new[]
+            {
+                ("M_MobaStone", "grim_castle_wall_n"),
+                ("M_MobaDeck", "grim_castle_wall_n"),
+                ("M_MobaTrim", "grim_dressed_stone_n")
+            })
+            {
+                var m = AssetDatabase.LoadAssetAtPath<Material>($"{dir}/{matName}.mat");
+                var nt = AssetDatabase.LoadAssetAtPath<Texture2D>($"{grimTexDir}/{normFile}.png");
+                if (!m || !nt) continue;
+                if (m.HasProperty("_BumpMap")) m.SetTexture("_BumpMap", nt);
+                if (m.HasProperty("_BumpScale")) m.SetFloat("_BumpScale", 1.1f);
+                if (m.HasProperty("_UseNormalMap")) m.SetFloat("_UseNormalMap", 1f);
+                m.EnableKeyword("_NORMALMAP");
+                EditorUtility.SetDirty(m);
+                AssetDatabase.SaveAssetIfDirty(m);
+                wallMats.Add(m);
+                count++;
+            }
+
+            if (board && wallMats.Count > 0)
+            {
+                int fixedTan = 0;
+                foreach (var mr in board.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    var sm = mr.sharedMaterial;
+                    if (!sm || !wallMats.Contains(sm)) continue;
+                    var mf = mr.GetComponent<MeshFilter>();
+                    var mesh = mf ? mf.sharedMesh : null;
+                    if (!mesh || mesh.uv == null || mesh.uv.Length != mesh.vertexCount) continue;
+                    if (mesh.tangents == null || mesh.tangents.Length != mesh.vertexCount)
+                    {
+                        mesh.RecalculateTangents();
+                        EditorUtility.SetDirty(mesh);
+                        fixedTan++;
+                    }
+                }
+                if (fixedTan > 0) Debug.Log($"[GrimDiorama] 为 {fixedTan} 个城墙/箭楼网格补全切线向量以启用法线贴图");
+            }
+
+            return count;
         }
 
         // ------------------------------------------------------------------ 实体底座

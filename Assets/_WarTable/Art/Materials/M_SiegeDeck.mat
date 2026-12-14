@@ -11,7 +11,8 @@ Material:
   m_Shader: {fileID: 4800000, guid: 46b4a2b03dd9f4f2b96af8e863b595f1, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords: []
+  m_ValidKeywords:
+  - _NORMALMAP
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 1
@@ -24,7 +25,15 @@ Material:
     serializedVersion: 3
     m_TexEnvs:
     - _BaseMap:
-        m_Texture: {fileID: 2800000, guid: b555355d43c8640cba2931f0243a16eb, type: 3}
+        m_Texture: {fileID: 2800000, guid: 4c199e0ff357c4b989de32554241315f, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _BumpMap:
+        m_Texture: {fileID: 2800000, guid: 8270d3a7c10fc4de09a5649113d90db4, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _DetailMap:
+        m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _EmissionMap:
@@ -35,14 +44,20 @@ Material:
     m_Floats:
     - _Alpha: 1
     - _Ambient: 0.45
+    - _BumpScale: 0.92
     - _Cull: 2
     - _Cutoff: 0
+    - _Desat: 0
+    - _DetailScale: 8
+    - _DetailStrength: 0.5
+    - _Fade: 0
     - _Flash: 0
     - _Gloss: 0.16
     - _GlossSize: 32
     - _HazeAmount: 0
     - _HazeEnd: 16
     - _HazeStart: 4
+    - _MicroRelief: 0.28
     - _RimPower: 2.8
     - _RimStrength: 0.28
     - _ShadeSoft: 0.55
@@ -50,6 +65,8 @@ Material:
     - _StencilComp: 8
     - _StencilReadMask: 255
     - _StencilRef: 0
+    - _StoneDetail: 0
+    - _UseNormalMap: 0
     - _UseVertexColor: 0
     m_Colors:
     - _BaseColor: {r: 0.92, g: 0.88, b: 0.8, a: 1}

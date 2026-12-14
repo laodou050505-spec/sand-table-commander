@@ -119,7 +119,7 @@ namespace WarTable.Game
             colImpactAge = -1f;
             colImpactFired = false;
             colStaggerLeft = 0f;
-            if (colossusRoot) colossusRoot.gameObject.SetActive(false);
+            if (colossusRoot) { colossusRoot.gameObject.SetActive(false); colossusRoot.localScale = Vector3.one; }
             if (colImpactRoot) colImpactRoot.gameObject.SetActive(false);
 
             dragonPlaying = false;
@@ -153,6 +153,17 @@ namespace WarTable.Game
                 Vector3 baseW = boardRoot.TransformPoint(new Vector3(-(float)simX * BoardMap.Yard, ty, (float)simZ * BoardMap.Yard));
                 game.hitFx.BurstPortalDrop(baseW, new Color(1.0f, 0.44f, 0.12f, 1f), BoardScale());
             }
+        }
+
+        public bool FollowCampaignBoss(Transform board, Transform figure, Sim.Agent boss)
+        {
+            if (!colVisual || !colossusRoot) return false;
+            if (!colAwakenedShown) TriggerColossusAwaken(board, boss.X, boss.Z);
+            colossusRoot.localPosition = figure.localPosition;
+            colossusRoot.localRotation = figure.localRotation;
+            colossusRoot.localScale = Vector3.one * 0.20f;
+            if (colChanneling) colTargetLocal = figure.localPosition;
+            return true;
         }
 
         public void TriggerColossusTelegraph(Transform board, double simX, double simZ)

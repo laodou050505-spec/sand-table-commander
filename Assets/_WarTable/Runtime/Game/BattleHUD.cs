@@ -109,7 +109,7 @@ namespace WarTable.Game
         string toastStr = "";
         bool built;
 
-        int lastLayoutMoba = -1;
+        int lastLayoutMode = -1;
         float lastMeRatio = -1f, lastMeritFrac = -1f, nextIntelTick;
         Color lastTopBgCol = new(-1f, -1f, -1f, -1f), lastGuideCol = new(-1f, -1f, -1f, -1f);
         Color lastMeritFillCol = new(-1f, -1f, -1f, -1f), lastMeritTxtCol = new(-1f, -1f, -1f, -1f);
@@ -347,15 +347,17 @@ namespace WarTable.Game
         {
             bool zh = Loc.Current == Loc.Lang.Zh;
             bool imm = game.tray && game.tray.Immersive;
+            bool room = game.tray && game.tray.RoomTable;
+            bool skyHud = imm || room;
             float scaleK = game.board.lossyScale.x / BoardMap.BoardScale;
-            if (imm)
+            if (skyHud)
             {
-                // 真人比例放大模式：悬浮在玩家眼前偏上方，始终清晰可见
+                // 亲临 2.0 / 4m MR 巨台：战况栏退至远高空天际轻盈悬浮（不再遮挡前方战场或地台视界）
                 var fwd = eye.forward; fwd.y = 0; if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward; fwd.Normalize();
-                var pos = eye.position + fwd * 1.15f + Vector3.up * 0.28f;
+                var pos = eye.position + fwd * 1.85f + Vector3.up * 0.58f;
                 topCanvas.transform.position = pos;
                 topCanvas.transform.rotation = Quaternion.LookRotation(pos - eye.position, Vector3.up);
-                topRect.localScale = Vector3.one * 0.00072f;
+                topRect.localScale = Vector3.one * 0.00048f;
             }
             else
             {
@@ -374,7 +376,10 @@ namespace WarTable.Game
                     float dist = Vector3.Distance(eye.position, pos);
                     baseScale = Mathf.Lerp(0.00078f, 0.00138f, Mathf.InverseLerp(0.85f, 1.85f, dist));
                 }
-                topRect.localScale = Vector3.one * (baseScale * Mathf.Clamp(scaleK, 0.75f, 1.35f));
+                float scale = baseScale * Mathf.Clamp(scaleK, 0.75f, 1.35f);
+                if (game.CampaignMode && !desktopMonitor)
+                    scale = Mathf.Clamp(look.magnitude * 0.00070f, 0.00055f, 0.00142f);
+                topRect.localScale = Vector3.one * scale;
             }
 
             var b = CaptureOverride?.battle ?? game.Battle;
@@ -387,12 +392,47 @@ namespace WarTable.Game
             if (mobaRowGroup.activeSelf != isMoba) mobaRowGroup.SetActive(isMoba);
             if (sepTopLine.gameObject.activeSelf != isMoba) sepTopLine.gameObject.SetActive(isMoba);
 
-            // 动态切换经典双行 vs MOBA 三行布局（仅布局模式切换时重设 RectTransform，消除每帧 Canvas 重建）
-            int wantMode = isMoba ? 1 : 0;
-            if (wantMode != lastLayoutMoba)
+            // 动态切换四态布局（0=经典桌面 / 1=MOBA桌面 / 2=天际极简MOBA横条 / 3=天际极简经典横条）
+            int wantMode = skyHud ? (isMoba ? 2 : 3) : (isMoba ? 1 : 0);
+            if (wantMode != lastLayoutMode)
             {
-                lastLayoutMoba = wantMode;
-                if (isMoba)
+                lastLayoutMode = wantMode;
+                bool showGuide = !skyHud;
+                if (guideText.gameObject.activeSelf != showGuide) guideText.gameObject.SetActive(showGuide);
+                if (sepLine.gameObject.activeSelf != showGuide) sepLine.gameObject.SetActive(showGuide);
+                var borderCol = ColGold; borderCol.a = skyHud ? 0.56f : 0.95f;
+                topBorder.color = borderCol;
+                var mobaPanelCol = PanelDark(new Color(0.045f, 0.065f, 0.12f, skyHud ? 0.45f : 0.82f));
+                mobaPanelBg.color = mobaPanelCol;
+
+                if (wantMode == 2)
+                {
+                    // 亲临 MOBA 精简两行天际横条（隐藏底部多行教学黑框）
+                    topBorder.rectTransform.anchoredPosition = new Vector2(0, 44);
+                    topBorder.rectTransform.sizeDelta = new Vector2(980, 124);
+                    topBg.rectTransform.anchoredPosition = new Vector2(0, 44);
+                    topBg.rectTransform.sizeDelta = new Vector2(972, 116);
+                    badgeBg.rectTransform.anchoredPosition = new Vector2(-342, 26);
+                    badgeBg.rectTransform.sizeDelta = new Vector2(260, 46);
+                    barGroupRt.anchoredPosition = new Vector2(138, 26);
+                    sepTopLine.rectTransform.anchoredPosition = new Vector2(0, -4);
+                    sepTopLine.rectTransform.sizeDelta = new Vector2(932, 2);
+                    mobaRowGroup.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -30);
+                    toastGroupRt.anchoredPosition = new Vector2(0, -56);
+                }
+                else if (wantMode == 3)
+                {
+                    // 亲临经典精简单行天际横条
+                    topBorder.rectTransform.anchoredPosition = new Vector2(0, 32);
+                    topBorder.rectTransform.sizeDelta = new Vector2(960, 78);
+                    topBg.rectTransform.anchoredPosition = new Vector2(0, 32);
+                    topBg.rectTransform.sizeDelta = new Vector2(952, 70);
+                    badgeBg.rectTransform.anchoredPosition = new Vector2(-362, 0);
+                    badgeBg.rectTransform.sizeDelta = new Vector2(204, 50);
+                    barGroupRt.anchoredPosition = new Vector2(110, 0);
+                    toastGroupRt.anchoredPosition = new Vector2(0, -34);
+                }
+                else if (wantMode == 1)
                 {
                     topBorder.rectTransform.anchoredPosition = new Vector2(0, 34);
                     topBorder.rectTransform.sizeDelta = new Vector2(980, 222);
@@ -458,6 +498,31 @@ namespace WarTable.Game
                     _ => ""
                 };
             }
+            if (imm)
+            {
+                bool followOn = game.Follow != null && game.Follow.Active;
+                string viewTag = followOn
+                    ? (zh ? "随军中·点地图空地解除" : "FOLLOW·TAP FREE")
+                    : (game.tray && game.tray.Overlook ? (zh ? "城头俯瞰" : "BATTLEMENT") : (zh ? "贴地随军" : "GROUND"));
+                badge = string.IsNullOrEmpty(badge) ? viewTag : $"{viewTag} · {badge}";
+            }
+            else if (room)
+            {
+                string roomTag = zh ? "4m MR巨台" : "4M MR FLOOR";
+                badge = string.IsNullOrEmpty(badge) ? roomTag : $"{roomTag} · {badge}";
+            }
+            if (game.CampaignMode && game.campaign && game.campaign.Run != null && !CaptureOverride.HasValue)
+            {
+                var r = game.campaign.Run;
+                int sec = Mathf.CeilToInt(game.campaign.Remaining);
+                if (inBattle)
+                {
+                    var stage = inDeploy ? (zh ? "布阵" : "Deploy") : (zh ? "战斗" : "Fight");
+                    badge = $"{r.chapter + 1} · {stage} {sec / 60:00}:{sec % 60:00}";
+                }
+                else if (game.Now == WarGame.Phase.Camp)
+                    badge = zh ? $"第 {r.chapter + 1} 章 · {ChapterName(r.chapter, true)}" : $"Ch {r.chapter + 1} · {ChapterName(r.chapter, false)}";
+            }
             SetText(badgeText, badge);
 
             if (inBattle)
@@ -494,9 +559,9 @@ namespace WarTable.Game
                 if (isMoba) UpdateMobaRow(b.Moba!, zh);
             }
 
-            // 2. 动态一句话操作指引
+            // 2. 动态一句话操作指引（亲临/4m巨台已隐藏底座大栏，同步降低顶栏底色不透明度防黑框糊脸）
             bool urgent = false;
-            SetText(guideText, BuildGuide(zh, out urgent, cmd, b, inDeploy));
+            if (!skyHud) SetText(guideText, BuildGuide(zh, out urgent, cmd, b, inDeploy));
             Color wantTopBg = ColNavy, wantGuideCol = ColIvory;
             if (urgent)
             {
@@ -504,6 +569,7 @@ namespace WarTable.Game
                 wantTopBg = Color.Lerp(ColNavy, ColNavyAlert, 0.45f + 0.45f * p);
                 wantGuideCol = Color.Lerp(ColIvory, new Color(1f, 0.85f, 0.45f, 1f), p);
             }
+            if (skyHud) wantTopBg.a = 0.48f;
             if (wantTopBg != lastTopBgCol) { lastTopBgCol = wantTopBg; topBg.color = wantTopBg; }
             if (wantGuideCol != lastGuideCol) { lastGuideCol = wantGuideCol; guideText.color = wantGuideCol; }
 
@@ -620,6 +686,49 @@ namespace WarTable.Game
                 : $"<b><color=#ffd65a>GOLD {(int)eco.Gold}(+{eco.LastNetIncomePerSec:F1}/s{upkeepTag})</color></b> | PTS<color=#6fd0ff>{cp0}/3</color> | TWR<color=#6fd0ff>{bt}</color>:<color=#ff8a7a>{rt}</color> | {rightTag}");
         }
 
+        static string ChapterName(int chapter, bool zh) => chapter switch
+        {
+            0 => zh ? "赤牙氏族" : "Redfang",
+            1 => zh ? "铁誓亡灵" : "Iron Oath",
+            _ => zh ? "余烬矿帮" : "Embers"
+        };
+
+        string CampaignTip(bool zh, Battle b, bool deploy)
+        {
+            var r = game.campaign.Run;
+            var n = game.campaign.Current;
+            if (b.Boss != null)
+            {
+                var name = b.ExpeditionChapter switch
+                {
+                    0 => zh ? "黑曜熔岩巨神" : "Obsidian Colossus",
+                    1 => zh ? "铁誓城主" : "The Castellan",
+                    _ => zh ? "余烬机甲" : "Ember Titan"
+                };
+                var hint = b.Siege ? (zh ? "越过城防，击败城主" : "Breach the fort and defeat the lord")
+                    : b.Exposed ? (zh ? "弱点暴露，集火打断蓄力！" : "Weak spot exposed! Focus fire!")
+                    : (zh ? "蓄力时集中攻击" : "Focus fire during windup");
+                return $"{name}  {Mathf.CeilToInt((float)b.Boss.Hp)} / {Mathf.CeilToInt((float)b.Boss.MaxHp)}  ·  {hint}";
+            }
+            if (r.chapter == 0 && n.layer < 5)
+                return n.layer switch
+                {
+                    0 => zh ? "捏住蓝色旗牌，拖到空地移动部队" : "Pinch a blue flag and drag it to move the squad",
+                    1 => zh ? "把蓝色旗牌拖到敌人身上，集中进攻" : "Drag a blue flag onto an enemy to focus your attack",
+                    2 => zh ? "用右手边的全军令下达冲锋、坚守或撤退" : "Use the right tokens to charge, hold or retreat",
+                    3 => zh ? "坚守结盾墙，绕到敌人背后可造成 1.5 倍伤害" : "Hold to form a shield wall · Rear attacks deal 1.5x damage",
+                    _ => zh ? "捏住旗牌不动 0.4 秒，向小队单独下令" : "Hold a flag for 0.4s to order one squad"
+                };
+            if (n.kind == NodeKind.Outpost)
+                return zh ? "夺取哨塔 · 击溃守军后换上蓝旗，之后每场胜利多得 3 星晶" : "Take the watchtower · Defeat the garrison to earn +3 crystals per win";
+            if (b.Siege) return zh ? "攻城 · 向城门推进，或派步兵沿云梯登城" : "Siege · Breach the gate or send infantry up the ladders";
+            if (b.Elite > 0) return b.Elite == 1 ? (zh ? "精英 · 全员加甲，尝试绕后" : "Elite · Armored") : (zh ? "精英 · 敌军生命提高" : "Elite · Extra health");
+            if (deploy && r.formation.Count > 0 && r.formationSiege == b.Siege)
+                return zh ? "已沿用上次阵型，拖动旗牌可调整，按「开战」出击" : "Formation restored · Drag flags to adjust or press Fight";
+            if (b.ExpeditionChapter == 1) return zh ? "亡灵不会溃逃，集中兵力逐个击破" : "Undead never rout · Focus on one squad at a time";
+            return zh ? "击溃敌军，超时按剩余兵力决胜，平局由守方获胜" : "Most remaining troops win at timeout · Defenders win ties";
+        }
+
         string BuildGuide(bool zh, out bool urgent, BattleCommand? cmdOverride = null, Battle? bOverride = null, bool? deployOverride = null)
         {
             urgent = false;
@@ -628,8 +737,8 @@ namespace WarTable.Game
             if (inPlace)
             {
                 return zh
-                    ? "捏住木框【圆钮】可挪动/缩放沙盘  →  摆好后按下正前方绿色【就位】按钮"
-                    : "Pinch frame KNOBS to move/scale board  →  Press green READY button in front";
+                    ? "捏住圆钮移动沙盘，双手可缩放。摆好后按正前方的【确认就位】"
+                    : "Pinch a knob to move, use both hands to resize, then press READY in front";
             }
             if (inCamp)
             {
@@ -638,6 +747,17 @@ namespace WarTable.Game
                     return zh
                         ? "伸手点击卡片，或手指指向卡片【捏一下】进行选择"
                         : "Tap a card directly, or point and PINCH to choose";
+                if (game.campaign && game.campaign.Run != null)
+                {
+                    var r = game.campaign.Run;
+                    string stats = zh ? $"学院荣誉 {r.honor}  ·  据点 +{3 * r.outposts} 星晶" : $"Honor {r.honor} · Income +{3 * r.outposts}";
+                    if (r.captains.Count > 0 && Time.time % 8f > 4)
+                    {
+                        var c = r.captains[(int)(Time.time / 8) % r.captains.Count];
+                        stats = zh ? $"{Groups.Names[c.group]}队长 {c.name} Lv.{c.Level} · {c.battles} 战 {c.kills} 击杀" : $"{c.name} Lv.{c.Level} · {c.battles} battles · {c.kills} kills";
+                    }
+                    return stats + (zh ? "  ·  指向金圈捏合出发" : " · Pinch a gold ring to march");
+                }
                 return zh
                     ? "手指指向【旋转金圈】捏一下出发（可直接点） · 底部 +/- 可调出战人数"
                     : "Point at a SPINNING GOLD RING and pinch to march · Use bottom +/- to adjust troops";
@@ -647,6 +767,8 @@ namespace WarTable.Game
             var battle = bOverride ?? game.Battle;
             bool deploying = deployOverride ?? (game.Now == WarGame.Phase.Deploy);
             if (cmd == null) return "";
+            if (battle != null && battle.IsExpedition && game.campaign && game.campaign.Pending)
+                return CampaignTip(zh, battle, deploying);
 
             if (!CaptureOverride.HasValue && game.deck && game.deck.DraggingAction)
             {
@@ -839,14 +961,27 @@ namespace WarTable.Game
             bool zh = Loc.Current == Loc.Lang.Zh;
             var (t, d) = node.kind switch
             {
+                NodeKind.Outpost => zh ? ("夺取据点", "占领后每场胜利额外获得 3 星晶") : ("OUTPOST", "+3 crystals per future victory"),
+                NodeKind.Siege => zh ? ("攻城", "破门或攀梯，击溃守军") : ("SIEGE", "Break the gate or climb ladders"),
                 NodeKind.Battle => zh ? ("⚔ 普通战斗", "捏合或点击出战 · 胜后三选一奖励") : ("⚔ BATTLE", "Pinch or tap to fight · Choose 1 of 3 rewards"),
-                NodeKind.Elite => zh ? ("☠ 精英强敌", "敌人更强 · 胜后必得全军被动纹章") : ("☠ ELITE BATTLE", "Tougher foes · Guaranteed Relic reward"),
-                NodeKind.Supply => zh ? ("✚ 补给站", "用星晶治疗伤员 / 招募新兵 / 扩充统率") : ("✚ SUPPLY DEPOT", "Spend crystals to heal, recruit, or raise cap"),
+                NodeKind.Elite => zh ? ("☠ 精英强敌", "敌军获得强化 · 优先掉落纹章") : ("☠ ELITE BATTLE", "Tougher foes · Relic priority"),
+                NodeKind.Supply => zh ? ("✚ 补给站", "治疗、招募、晋升或扩充统率") : ("✚ SUPPLY DEPOT", "Spend crystals to heal, recruit, or raise cap"),
                 NodeKind.Armory => zh ? ("✦ 军械库", "免费挑选强力全军被动纹章") : ("✦ ARMORY", "Choose a powerful passive Relic"),
                 NodeKind.Ruins => zh ? ("? 神秘遗迹", "面临取舍事件 · 风险与机遇并存") : ("? ANCIENT RUINS", "A dilemma of risk and reward"),
-                NodeKind.Boss => zh ? ("♛ 终极首领", "本章决战 · 击溃强敌赢得胜利！") : ("♛ CHAPTER BOSS", "Final showdown · Defeat to win the campaign!"),
+                NodeKind.Boss => zh ? ("♛ 终极首领", "本章决战 · 击溃强敌赢得胜利！") : ("♛ CHAPTER BOSS", "Final showdown · Defeat the chapter boss!"),
                 _ => ("", "")
             };
+            if (node.kind == NodeKind.Battle && map.run.chapter == 0 && node.layer < 5)
+            {
+                t = node.layer switch
+                {
+                    0 => zh ? "行军 · 移动" : "MARCH",
+                    1 => zh ? "遭遇 · 进攻" : "ATTACK",
+                    2 => zh ? "会战 · 全军令" : "ARMY ORDERS",
+                    3 => zh ? "侧翼 · 盾墙与包抄" : "FLANKING",
+                    _ => zh ? "分兵 · 小队令" : "SQUAD ORDERS"
+                };
+            }
             nodeTitle.text = t;
             nodeDesc.text = d;
 
@@ -873,7 +1008,7 @@ namespace WarTable.Game
                     float dist = toEyeVec.magnitude;
                     var toEye = dist > 1e-4f ? toEyeVec / dist : -tr.forward;
                     float sh = th * 0.24f;
-                    if (!(game.tray && game.tray.Immersive) && !f.selected && dist < 0.36f)
+                    if (!(game.tray && (game.tray.Immersive || game.tray.RoomTable)) && !f.selected && dist < 0.36f)
                         sh *= Mathf.Lerp(0.75f, 1.0f, Mathf.InverseLerp(0.18f, 0.36f, dist));
                     // 挂在旗牌正下方略微靠前一点，避免深度穿插
                     s.root.transform.SetPositionAndRotation(tr.position - tr.up * (th * 0.56f) + toEye * 0.004f, tr.rotation);

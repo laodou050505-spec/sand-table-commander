@@ -40,6 +40,7 @@ namespace WarTable.EditorTools
             // 整张沙盘按 BoardScale 放大：下面所有东西都按本地坐标（1 码 = 1 cm）搭
             root.transform.localScale = Vector3.one * BoardMap.BoardScale;
             BuildTerrain(root.transform);
+            LandscapeBuilder.Attach(root.transform.Find("Terrain"));
             BuildWater(root.transform);
             FloatingIslandBuilder.BuildIslandBase(root.transform);
             FloatingIslandBuilder.BuildWaterfalls(root.transform);

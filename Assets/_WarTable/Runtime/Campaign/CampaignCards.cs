@@ -15,6 +15,7 @@ namespace WarTable.Campaign
     {
         public class Def
         {
+            public string title, caption, detail;
             public string header, icon, name, desc, number, cost, costIcon = "badge_crystals";   // 卡底 = 要付出的（默认星晶；遗迹里也可以是某个兵种 / 伤员）
             public Color iconTint = Color.white, numberColor = CampaignMap.Blue;   // 纹章 / 兵种盾都自带颜色，一般不着色
             public bool enabled = true, repeat;
@@ -40,7 +41,10 @@ namespace WarTable.Campaign
         public void Show(IList<Def> defs)
         {
             Clear();
-            int n = defs.Count; size = n >= 4 ? 0.78f : 1f; float gap = (CW + (n >= 4 ? 0.012f : 0.03f)) * size;
+            int n = defs.Count;
+            float readable = mr && mr.Active ? Mathf.Clamp(1f / transform.lossyScale.x, 1f, 1.44f) : 1f;
+            size = (n >= 4 ? 0.78f : 1f) * readable;
+            float gap = (CW + (n >= 4 ? 0.012f : 0.03f)) * size;
             for (int i = 0; i < n; i++)
             {
                 var c = new Card { d = defs[i], t = new GameObject("Card" + i).transform };
@@ -71,6 +75,29 @@ namespace WarTable.Campaign
         // 内容区高 0.1036：图标 0.042 + 名字 0.0135 + 数字（看上去约 0.016）= 0.0715，剩下的分成四段等距（各 0.008）
         const float IconY = 0.017f, NameY = -0.0188f, LineY = -0.0415f, IconH = 0.042f;
 
+        public Game.WarGame owner;
+
+        static void Label(Transform t, string value, float y, float height, Color color)
+        {
+            if (string.IsNullOrEmpty(value)) return;
+            var go = new GameObject("Inscription", typeof(RectTransform), typeof(Canvas), typeof(UnityEngine.UI.Text));
+            var rect = (RectTransform)go.transform;
+            rect.SetParent(t, false);
+            rect.localPosition = new Vector3(0, y, -0.0012f);
+            rect.localScale = Vector3.one * 0.00025f;
+            rect.sizeDelta = new Vector2(TextW, height) / 0.00025f;
+            var canvas = go.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.sortingOrder = 42;
+            var label = go.GetComponent<UnityEngine.UI.Text>();
+            label.font = Game.BattleHUD.LoadUIFont();
+            label.material = Game.BattleHUD.CreateUIMaterial(true);
+            label.text = value; label.color = color; label.alignment = TextAnchor.MiddleCenter;
+            label.raycastTarget = false; label.horizontalOverflow = HorizontalWrapMode.Wrap;
+            label.resizeTextForBestFit = true; label.resizeTextMinSize = 19; label.resizeTextMaxSize = 48;
+            label.fontSize = 48;
+        }
+
         void Compose(Card c)
         {
             var d = c.d; var t = c.t;
@@ -80,8 +107,11 @@ namespace WarTable.Campaign
                 var hdr = CampaignArt.Quad(t, CampaignArt.L(d.header), 0.013f, CampaignMap.Gold, CampaignArt.QCard + 1);
                 Fit(hdr.transform, TextW); hdr.transform.localPosition = new Vector3(0, HeadY, -0.0004f);
             }
-            bool hasName = !string.IsNullOrEmpty(d.name) && CampaignArt.Has(d.name);
-            bool hasLine = !string.IsNullOrEmpty(d.desc) && CampaignArt.Has(d.desc) || !string.IsNullOrEmpty(d.number);
+            Label(t, d.title, HeadY, 0.018f, CampaignMap.Gold);
+            Label(t, d.caption, NameY, 0.018f, CampaignMap.Ink);
+            Label(t, d.detail, LineY, 0.021f, CampaignMap.Ink);
+            bool hasName = !string.IsNullOrEmpty(d.caption) || !string.IsNullOrEmpty(d.name) && CampaignArt.Has(d.name);
+            bool hasLine = !string.IsNullOrEmpty(d.detail) || !string.IsNullOrEmpty(d.desc) && CampaignArt.Has(d.desc) || !string.IsNullOrEmpty(d.number);
             if (!string.IsNullOrEmpty(d.icon) && CampaignArt.Has(d.icon))
             {
                 // 只有图标（出发 / 原样离开 / 战役结束）：图标放大一点、放在内容区正中
@@ -89,7 +119,7 @@ namespace WarTable.Campaign
                 var ic = CampaignArt.Quad(t, d.icon, h, d.iconTint, CampaignArt.QCard + 1);
                 ic.transform.localPosition = new Vector3(0, y, -0.0004f);
             }
-            if (hasName)
+            if (hasName && string.IsNullOrEmpty(d.caption))
             {
                 var nm = CampaignArt.Quad(t, d.name, 0.0135f, CampaignMap.Ink, CampaignArt.QCard + 1);
                 Fit(nm.transform, TextW); nm.transform.localPosition = new Vector3(0, hasLine ? NameY : NameY - 0.008f, -0.0004f);
@@ -142,7 +172,7 @@ namespace WarTable.Campaign
         void Update()
         {
             PointerHitWorld = null;
-            if (cards.Count == 0) return;
+            if (cards.Count == 0 || owner && owner.Paused) return;
             float dt = Time.deltaTime;
             bool busy = false;
             foreach (var c in cards) if (c.pickT >= 0f && !c.d.repeat) busy = true;
@@ -206,6 +236,7 @@ namespace WarTable.Campaign
         System.Collections.IEnumerator After(float s, Def d)
         {
             yield return new WaitForSeconds(s);
+            while (owner && owner.Paused) yield return null;
             Clear();
             OnPick?.Invoke(d);
         }

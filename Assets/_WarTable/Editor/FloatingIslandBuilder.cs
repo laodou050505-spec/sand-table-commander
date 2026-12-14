@@ -387,12 +387,9 @@ namespace WarTable.EditorTools
             AddSplashParticles(root, "MainBottomMist", pOut + new Vector3(0f, -0.135f, 0.045f), mistMat, 0.058f, 0.042f, 34);
 
             // 2. 左后叠瀑高峰山泉瀑布（贴合 1.4× 新内敛山峰南崖，两级跌落入河源深潭）
-            float rxSrc = BoardMap.RiverX(-42.5f);
-            Vector3 pTop = new Vector3((BoardMap.WaterfallPeak.x - 1.5f) * Y, 0.132f, -48.5f * Y);
-            Vector3 pMid = new Vector3((rxSrc + 1.6f) * Y, 0.062f, -45.5f * Y);
-            Vector3 pPool = new Vector3(rxSrc * Y, BoardMap.WaterLevel * Y - 0.002f, -42.5f * Y);
-            Mesh upFall = BuildSegmentFallMesh("Waterfall_PeakUpper", pTop, pMid, 0.032f, 0.044f);
-            Mesh loFall = BuildSegmentFallMesh("Waterfall_PeakLower", pMid, pPool, 0.040f, 0.054f);
+            Vector3 pMid = BoardMap.Ledge * Y, pPool = BoardMap.Pool * Y;
+            Mesh upFall = SpringFall(true);
+            Mesh loFall = SpringFall(false);
             AddCascadeObj(root, "PeakUpperWaterfall", upFall, wfMat);
             AddCascadeObj(root, "PeakLowerWaterfall", loFall, wfMat);
             AddSplashParticles(root, "PeakMidMist", pMid + Vector3.up * 0.004f, mistMat, 0.024f, 0.020f, 18);
@@ -475,45 +472,7 @@ namespace WarTable.EditorTools
             return m;
         }
 
-        /// <summary>生成沿山坡倾斜跌落入潭的阶梯水帘。</summary>
-        static Mesh BuildSegmentFallMesh(string name, Vector3 from, Vector3 to, float topW, float botW)
-        {
-            const int cols = 10, rows = 14;
-            Vector3 delta = to - from;
-            Vector3 fwd = new Vector3(delta.x, 0f, delta.z).normalized;
-            Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
-
-            var verts = new List<Vector3>();
-            var uvs = new List<Vector2>();
-            var tris = new List<int>();
-
-            for (int r = 0; r <= rows; r++)
-            {
-                float v = r / (float)rows;
-                Vector3 center = Vector3.Lerp(from, to, v);
-                // 略向外拱出呈重力水帘弧度
-                center += Vector3.up * (Mathf.Sin(v * Mathf.PI) * 0.010f) + fwd * (Mathf.Sin(v * Mathf.PI) * 0.008f);
-                float halfW = Mathf.Lerp(topW, botW, v) * 0.5f;
-                for (int c = 0; c <= cols; c++)
-                {
-                    float u = c / (float)cols;
-                    verts.Add(center + right * ((u - 0.5f) * 2f * halfW));
-                    uvs.Add(new Vector2(u, v));
-                }
-            }
-            for (int r = 0; r < rows; r++)
-                for (int c = 0; c < cols; c++)
-                {
-                    int a = r * (cols + 1) + c, b = a + 1, c0 = a + cols + 1, d = c0 + 1;
-                    tris.Add(a); tris.Add(c0); tris.Add(b);
-                    tris.Add(b); tris.Add(c0); tris.Add(d);
-                }
-
-            var m = new Mesh { name = name };
-            m.SetVertices(verts); m.SetUVs(0, uvs); m.SetTriangles(tris, 0);
-            m.RecalculateNormals(); m.RecalculateBounds();
-            return m;
-        }
+        internal static Mesh SpringFall(bool upper) => CascadeBuilder.Stream(upper);
 
         static void AddSplashParticles(Transform root, string name, Vector3 pos, Material mat, float spreadRadius, float size, int maxCount)
         {

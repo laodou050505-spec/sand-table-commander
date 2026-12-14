@@ -837,10 +837,13 @@ namespace WarTable.Sim
                 var eff     = _effective[team][g];
                 var members = Members(team, g);
                 var kind    = CurrentMap[team][g];
+                bool wall = _battle.IsExpedition && g == Groups.Inf && eff.Order == Orders.Hold;
+                if (wall) kind = Arrangement.Shieldwall;
                 double moraleMult = FormationData.ArrangementMorale[kind];
 
                 foreach (var m in members)
                 {
+                    m.Guarding = wall && Agent.HasShield(m);
                     _battle.MoraleMult[m.Id] = eff.Order == Orders.Charge ? 1.0 : moraleMult;
                     _battle.FormationOf[m.Id] = (g, eff.Order == Orders.Charge ? Arrangement.Line : kind);
                 }
@@ -887,7 +890,7 @@ namespace WarTable.Sim
                             bzp   = az + (-Math.Sin(eff.Yaw)) * rr + Agent.ForwardZ(eff.Yaw) * ff;
                             byawp = b.Yaw + Agent.AngleDiff(eff.Yaw, rf.Yaw);
                         }
-                        var bk = ArrangementMap[team][g] ?? ParseArrangement(b.Arrangement) ?? kind;
+                        var bk = wall ? Arrangement.Shieldwall : ArrangementMap[team][g] ?? ParseArrangement(b.Arrangement) ?? kind;
                         foreach (var m in list)
                         {
                             _battle.MoraleMult[m.Id] = FormationData.ArrangementMorale[bk];
@@ -1603,7 +1606,7 @@ namespace WarTable.Sim
                     a.Input.Swap = meleeIdx;
                 return t == null;
             }
-            if (dist > 95) return false;
+            if (dist > (a.Specialty == "Longbow" ? 118 : 95)) return false;
             if (!Defs.IsRanged(Agent.WeaponOf(a).Cls))
             { if (Agent.CanAct(a)) a.Input.Swap = bowIdx; return true; }
 

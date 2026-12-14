@@ -235,6 +235,8 @@ namespace WarTable.Sim
     {
         public int Id;
         public TroopDef Troop = null!;
+        public bool Guarding, SquadLeader, Rebel;
+        public string Specialty = "";
         public int Team;
         public double X;
         /// <summary>脚底的地面高度（或梯子踏板高度）。</summary>

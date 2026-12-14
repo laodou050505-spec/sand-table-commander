@@ -27,6 +27,8 @@ namespace WarTable.EditorTools
         void OnPreprocessTexture()
         {
             if (!assetPath.StartsWith("Assets/_WarTable/Art")) return;
+            // WoodlandBuilder owns coverage-preserving mips and ASTC 4x4 for fine needles.
+            if (assetPath.StartsWith("Assets/_WarTable/Art/Generated/Woodland/")) return;
             if (assetPath.StartsWith("Assets/_WarTable/Art/Brand/")) return;   // 公司标志 / 启动图：原样不压缩（导入设置由 WTBuild.ApplySplash 和 CoverBuilder 自己定）
             var ti = (TextureImporter)assetImporter;
             if (ti.maxTextureSize > 2048) ti.maxTextureSize = 2048;   // 用户要求：贴图不超过 2K
@@ -34,13 +36,22 @@ namespace WarTable.EditorTools
             ti.anisoLevel = 8;
             // 用户：模型质感要强。模型贴图用 Kaiser 生成 mipmap（远处不糊成一片）+ 轻微负 mip 偏移 + 三线性过滤
             bool model = assetPath.Contains("/Models/");
+            bool terrain = assetPath is "Assets/_WarTable/Art/Textures/grass_turf.png"
+                or "Assets/_WarTable/Art/Textures/dry_turf.png" or "Assets/_WarTable/Art/Textures/dirt_path.png"
+                or "Assets/_WarTable/Art/Textures/river_bed.png" or "Assets/_WarTable/Art/Textures/rock_face.png";
+            if (terrain)
+            {
+                ti.mipMapBias = -0.20f;
+                ti.filterMode = FilterMode.Trilinear;
+                ti.anisoLevel = 4;
+            }
             if (model) { ti.mipmapFilter = TextureImporterMipFilter.KaiserFilter; ti.mipMapBias = -0.25f; ti.filterMode = FilterMode.Trilinear; }
             var a = ti.GetPlatformTextureSettings("Android");
             bool ui = assetPath.StartsWith("Assets/_WarTable/Art/UI");
             // 原型角色 / 武器贴图只有 512：用 ASTC 4x4 保住细节（几乎不占内存）；P2 布景 2K 用 5x5（6x6 糊掉笔触）
             bool small = assetPath.Contains("/Models/Demo/");
             a.overridden = true; a.maxTextureSize = Mathf.Min(2048, ti.maxTextureSize);
-            a.format = ui || small ? TextureImporterFormat.ASTC_4x4 : model ? TextureImporterFormat.ASTC_5x5 : TextureImporterFormat.ASTC_6x6;
+            a.format = ui || small || terrain ? TextureImporterFormat.ASTC_4x4 : model ? TextureImporterFormat.ASTC_5x5 : TextureImporterFormat.ASTC_6x6;
             ti.SetPlatformTextureSettings(a);
         }
     }
@@ -73,6 +84,13 @@ namespace WarTable.EditorTools
         /// </summary>
         public static GameObject ImportP2(string name, float targetHeight, float gloss = 0.12f)
         {
+            // Keep the baked tree LODs when refreshing the legacy prop library.
+            if (name.StartsWith("Tree_"))
+            {
+                var tree = AssetDatabase.LoadAssetAtPath<GameObject>($"{PrefabDir}/{name}.prefab");
+                if (tree && tree.GetComponentInChildren<MeshRenderer>()?.sharedMaterial?.shader?.name == "WarTable/Woodland")
+                    return tree;
+            }
             var src = Path.Combine(P2Src, name, "final");
             var rep = Path.Combine(src, "report.json");
             if (!File.Exists(Path.Combine(src, "lod0.fbx")) || !File.Exists(rep) || !File.ReadAllText(rep).Contains("\"pass\": true")) return null;

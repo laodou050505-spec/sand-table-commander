@@ -166,53 +166,52 @@ namespace WarTable.EditorTools
                 return m;
             }
 
-            // 1) 10 段通透遗迹矮墙（清晰手绘石砖 + 青石台基 + 雉堞垛口，控制视觉高度绝不遮挡俯瞰视野）
+            // 1) 低矮风化古战场断壁石垒（仅 2 处翼缘，去掉端头方柱与整齐雉堞垛口，加半埋碎石与参差残石块）
             var wallsRoot = new GameObject("Walls").transform;
             wallsRoot.SetParent(root.transform, false);
-            var merlonMesh = WorldBox("WallMerlon", new Vector3(0.92f, 0.44f, 0.56f), 2.4f);
+            var ruinChunkMesh = WorldBox("WallRuinChunk", new Vector3(1.15f, 0.46f, 0.72f), 2.4f);
+            var wallRockPf = AssetDatabase.LoadAssetAtPath<GameObject>($"{WTArt.PrefabDir}/Rock_B.prefab");
+            var wallRnd = new System.Random(4242);
             foreach (var w in BoardMap.MobaWalls)
             {
                 float gy = BoardMap.Height(w.Cx, w.Cz);
-                float visH = Mathf.Min(w.Height, 2.45f);
+                float visH = Mathf.Min(w.Height, 1.65f);
                 float baseUnder = 0.55f;
                 float totalH = visH + baseUnder;
                 string key = $"Wall_{w.Name}";
                 var wMesh = WorldBox(key, new Vector3(w.HalfW * 2f - 0.14f, totalH, w.HalfD * 2f - 0.14f), 3.4f);
-                var capMesh = WorldBox($"{key}_Cap", new Vector3(w.HalfW * 2f + 0.28f, 0.26f, w.HalfD * 2f + 0.28f), 3.4f);
-                var plinthMesh = WorldBox($"{key}_Plinth", new Vector3(w.HalfW * 2f + 0.52f, 0.90f, w.HalfD * 2f + 0.52f), 3.4f);
+                var capMesh = WorldBox($"{key}_Cap", new Vector3(w.HalfW * 2f + 0.18f, 0.22f, w.HalfD * 2f + 0.18f), 3.4f);
+                var plinthMesh = WorldBox($"{key}_Plinth", new Vector3(w.HalfW * 2f + 0.44f, 0.85f, w.HalfD * 2f + 0.44f), 3.4f);
 
                 var wg = new GameObject(w.Name).transform;
                 wg.SetParent(wallsRoot, false);
                 MeshPart(wg, "Body", wMesh, stoneMat, new Vector3(w.Cx, gy - baseUnder + totalH * 0.5f, w.Cz) * Y);
-                MeshPart(wg, "Plinth", plinthMesh, trimMat, new Vector3(w.Cx, gy + 0.10f, w.Cz) * Y);
-                MeshPart(wg, "Coping", capMesh, trimMat, new Vector3(w.Cx, gy + visH + 0.10f, w.Cz) * Y);
+                MeshPart(wg, "Plinth", plinthMesh, trimMat, new Vector3(w.Cx, gy + 0.08f, w.Cz) * Y);
+                MeshPart(wg, "Coping", capMesh, trimMat, new Vector3(w.Cx, gy + visH + 0.08f, w.Cz) * Y);
 
-                // 精干端头小方柱 + 小四坡石帽，既收住墙尾又绝不抢主墙风头
+                // 中段留 2 处参差不齐的风化残石块 + 两端脚下嵌入半埋碎岩，呈现战火坍塌遗址感
                 bool alongX = w.HalfW >= w.HalfD;
-                float pThick = Mathf.Min(1.25f, Mathf.Min(w.HalfW, w.HalfD) + 0.22f);
-                var pillarMesh = WorldBox($"WallPillar_{pThick:0.0}", new Vector3(pThick * 1.9f, visH + 0.65f, pThick * 1.9f), 3.0f);
-                var pillarCap = RoofMesh($"WallPCap_{pThick:0.0}", pThick * 2.15f, pThick * 2.15f, 0.55f);
-                foreach (float s in new[] { -1f, 1f })
+                Quaternion rRot = alongX ? Quaternion.Euler(0f, 6f, -3f) : Quaternion.Euler(-4f, 94f, 2f);
+                foreach (float frac in new[] { -0.26f, 0.22f })
                 {
-                    float px = alongX ? w.Cx + s * (w.HalfW - pThick * 0.25f) : w.Cx;
-                    float pz = alongX ? w.Cz : w.Cz + s * (w.HalfD - pThick * 0.25f);
-                    MeshPart(wg, "EndPillar", pillarMesh, trimMat, new Vector3(px, gy + (visH + 0.18f) * 0.5f, pz) * Y);
-                    MeshPart(wg, "EndCap", pillarCap, deckMat, new Vector3(px, gy + visH + 0.42f, pz) * Y);
+                    float offsetAlong = (alongX ? w.HalfW : w.HalfD) * frac;
+                    float rx = alongX ? w.Cx + offsetAlong : w.Cx + ((float)wallRnd.NextDouble() - 0.5f) * 0.25f;
+                    float rz = alongX ? w.Cz + ((float)wallRnd.NextDouble() - 0.5f) * 0.25f : w.Cz + offsetAlong;
+                    MeshPart(wg, "RuinChunk", ruinChunkMesh, stoneMat, new Vector3(rx, gy + visH + 0.30f, rz) * Y, rRot);
                 }
-
-                // 沿墙体长边排布卡通雉堞垛口，打破平直方盒轮廓
-                float span = alongX ? w.HalfW * 2f - 2.4f : w.HalfD * 2f - 2.4f;
-                int mCount = Mathf.Max(2, Mathf.FloorToInt(span / 1.95f));
-                float offSide = (alongX ? w.HalfD : w.HalfW) - 0.18f;
-                Quaternion mRot = alongX ? Quaternion.identity : Quaternion.Euler(0f, 90f, 0f);
-                for (int mi = 0; mi < mCount; mi++)
+                if (wallRockPf)
                 {
-                    float t = mCount == 1 ? 0f : -span * 0.42f + span * 0.84f * (mi / (float)(mCount - 1));
-                    foreach (float side in new[] { -1f, 1f })
+                    foreach (float endSide in new[] { -1f, 1f })
                     {
-                        float mx = alongX ? w.Cx + t : w.Cx + side * offSide;
-                        float mz = alongX ? w.Cz + side * offSide : w.Cz + t;
-                        MeshPart(wg, "Merlon", merlonMesh, stoneMat, new Vector3(mx, gy + visH + 0.44f, mz) * Y, mRot);
+                        float endSpan = (alongX ? w.HalfW : w.HalfD) + 0.35f;
+                        float rx = alongX ? w.Cx + endSide * endSpan : w.Cx + endSide * 0.65f;
+                        float rz = alongX ? w.Cz + endSide * 0.65f : w.Cz + endSide * endSpan;
+                        float ry = BoardMap.Height(rx, rz) - 0.14f;
+                        var rk = (GameObject)PrefabUtility.InstantiatePrefab(wallRockPf, wg);
+                        rk.name = "RuinRock";
+                        rk.transform.localPosition = new Vector3(rx, ry, rz) * Y;
+                        rk.transform.localRotation = Quaternion.Euler(0f, (float)wallRnd.NextDouble() * 360f, 0f);
+                        rk.transform.localScale = Vector3.one * 0.62f;
                     }
                 }
             }
@@ -452,7 +451,7 @@ namespace WarTable.EditorTools
                 mav.structures.Add(sv);
             }
 
-            // 3) 8 块欧美手绘 P2 灌木群落伏击草丛（适应 4.5 码大半径：中心大簇 + 外环 8 株叶丛 + 3 枚边缘苔石）
+            // 3) 4 处压扁散落的野生低矮荒原伏击灌丛（5 株低伏贴地宽展灌丛 + 2 颗半埋苔石，告别肉丸圆球感）
             var bushPf = AssetDatabase.LoadAssetAtPath<GameObject>($"{WTArt.PrefabDir}/Bush_A.prefab");
             var smallRockPf = AssetDatabase.LoadAssetAtPath<GameObject>($"{WTArt.PrefabDir}/Rock_B.prefab");
             var bushFallbackMat = BoardBuilder.Mat("M_MobaBushA", "WarTable/MiniLit", m =>
@@ -475,41 +474,38 @@ namespace WarTable.EditorTools
                 {
                     float[,] ringOffsets =
                     {
-                        {  0.0f,  0.0f, 1.48f },
-                        {  2.6f,  0.7f, 1.18f },
-                        {  1.2f,  2.7f, 1.20f },
-                        { -1.6f,  2.3f, 1.14f },
-                        { -2.8f,  0.2f, 1.22f },
-                        { -2.1f, -2.1f, 1.16f },
-                        {  0.2f, -2.9f, 1.18f },
-                        {  2.3f, -2.0f, 1.12f },
-                        {  1.2f, -0.5f, 1.24f },
+                        {  0.2f,  0.1f, 0.94f },
+                        {  2.1f,  0.9f, 0.78f },
+                        { -1.8f,  1.6f, 0.72f },
+                        { -1.5f, -1.7f, 0.80f },
+                        {  1.6f, -1.5f, 0.64f },
                     };
                     for (int k = 0; k < ringOffsets.GetLength(0); k++)
                     {
-                        float ox = ringOffsets[k, 0] + ((float)bRnd.NextDouble() - 0.5f) * 0.55f;
-                        float oz = ringOffsets[k, 1] + ((float)bRnd.NextDouble() - 0.5f) * 0.55f;
-                        float sc = ringOffsets[k, 2] * (0.94f + (float)bRnd.NextDouble() * 0.14f);
+                        float ox = ringOffsets[k, 0] + ((float)bRnd.NextDouble() - 0.5f) * 0.65f;
+                        float oz = ringOffsets[k, 1] + ((float)bRnd.NextDouble() - 0.5f) * 0.65f;
+                        float sc = ringOffsets[k, 2] * (0.90f + (float)bRnd.NextDouble() * 0.16f);
                         float wx = bp.x + ox, wz = bp.y + oz;
-                        float wy = BoardMap.Height(wx, wz) - BoardMap.Height(bp.x, bp.y) - 0.08f;
+                        float wy = BoardMap.Height(wx, wz) - BoardMap.Height(bp.x, bp.y) - 0.10f;
                         var inst = (GameObject)PrefabUtility.InstantiatePrefab(bushPf, bg);
                         inst.name = $"BushClump_{k}";
                         inst.transform.localPosition = new Vector3(ox, wy, oz) * Y;
                         inst.transform.localRotation = Quaternion.Euler(0f, (float)bRnd.NextDouble() * 360f, 0f);
-                        inst.transform.localScale = Vector3.one * sc;
+                        // 纵向压扁、水平宽展，呈现贴地匍匐荒原低灌丛而非圆球堆砌
+                        inst.transform.localScale = new Vector3(sc * 1.08f, sc * 0.50f, sc * 1.08f);
                     }
                     if (smallRockPf)
                     {
-                        for (int rk = 0; rk < 3; rk++)
+                        for (int rk = 0; rk < 2; rk++)
                         {
-                            float ang = rk * 2.1f + (float)bRnd.NextDouble() * 0.6f;
-                            float ox = Mathf.Cos(ang) * 3.35f, oz = Mathf.Sin(ang) * 3.35f;
-                            float wy = BoardMap.Height(bp.x + ox, bp.y + oz) - BoardMap.Height(bp.x, bp.y) - 0.10f;
+                            float ang = rk * 2.9f + (float)bRnd.NextDouble() * 0.7f;
+                            float ox = Mathf.Cos(ang) * 2.85f, oz = Mathf.Sin(ang) * 2.85f;
+                            float wy = BoardMap.Height(bp.x + ox, bp.y + oz) - BoardMap.Height(bp.x, bp.y) - 0.14f;
                             var rGo = (GameObject)PrefabUtility.InstantiatePrefab(smallRockPf, bg);
                             rGo.name = $"BushRock_{rk}";
                             rGo.transform.localPosition = new Vector3(ox, wy, oz) * Y;
                             rGo.transform.localRotation = Quaternion.Euler(0f, (float)bRnd.NextDouble() * 360f, 0f);
-                            rGo.transform.localScale = Vector3.one * 0.72f;
+                            rGo.transform.localScale = Vector3.one * 0.42f;
                         }
                     }
                 }

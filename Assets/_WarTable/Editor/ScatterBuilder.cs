@@ -11,10 +11,18 @@ namespace WarTable.EditorTools
     /// </summary>
     public static class ScatterBuilder
     {
+        internal static void SetGrassEras(Transform parent)
+        {
+            var filter = parent.GetComponent<Game.EraOnly>() ?? parent.gameObject.AddComponent<Game.EraOnly>();
+            filter.era = -1;
+            filter.replacedIn = new[] { 3, 4 };
+        }
+
         public static void Build(Transform root)
         {
             var parent = new GameObject("Scatter").transform;
             parent.SetParent(root, false);
+            SetGrassEras(parent);
             var grassMat = BoardBuilder.Mat("M_Tufts", "WarTable/MiniLit", m =>
             {
                 m.SetFloat("_UseVertexColor", 1); m.SetFloat("_Cull", 0); m.SetFloat("_Gloss", 0.05f);
@@ -54,21 +62,24 @@ namespace WarTable.EditorTools
                 }
                 Vector3 n = Normal(x, z);
                 Color w = BoardMap.Weights(x, z, n);
-                if (w.g > 0.2f || w.a > 0.15f || w.b > 0.45f || InField(x, z) || UnderProp(x, z, 0.25f)) return;
-                float dry = Mathf.Clamp01(w.r * 1.25f + (R() < 0.22f ? 0.55f : 0f));
-                var baseCol = Color.Lerp(new Color(0.18f, 0.28f, 0.10f), new Color(0.50f, 0.34f, 0.12f), dry);
-                var tipCol = Color.Lerp(new Color(0.56f, 0.68f, 0.24f), new Color(0.88f, 0.62f, 0.22f), dry);
-                float h = Mathf.Lerp(0.0020f, 0.0038f, R()) * scale;
-                Color? flower = R() < 0.28f ? FlowerColors[rnd.Next(FlowerColors.Length)] : null;
-                Tuft(Chunk(x, z), Pos(x, z), h, 10 + rnd.Next(8), baseCol, tipCol, flower, rnd);
-                if (R() < 0.30f)
+                if (w.g > 0.14f || w.a > 0.15f || w.b > 0.45f || InField(x, z) || UnderProp(x, z, 0.25f)) return;
+                if (x * x + z * z < 9.5f * 9.5f) return; // 避开中央古战场祭坛圆台核心石盘
+                float dry = Mathf.Clamp01(w.r * 1.25f + (R() < 0.30f ? 0.50f : 0f));
+                // 适配 SRGBToLinear 顶点色曲线：保证日光与天光散射下呈鲜活自然橄榄绿/枯黄野草调，不再黑死
+                var baseCol = Color.Lerp(new Color(0.28f, 0.36f, 0.16f), new Color(0.36f, 0.30f, 0.17f), dry);
+                var tipCol = Color.Lerp(new Color(0.56f, 0.66f, 0.30f), new Color(0.66f, 0.56f, 0.32f), dry);
+                float h = Mathf.Lerp(0.0058f, 0.0112f, R()) * scale;
+                // 写实自然地台极少花朵，仅 2% 概率点缀极淡野花/枯麦穗色
+                Color? flower = R() < 0.02f ? FlowerColors[rnd.Next(FlowerColors.Length)] : null;
+                Tuft(Chunk(x, z), Pos(x, z), h, 6 + rnd.Next(3), baseCol, tipCol, flower, rnd);
+                if (R() < 0.08f)
                 {
                     var lc = LeafColors[rnd.Next(LeafColors.Length)];
-                    FallenLeaf(Chunk(x, z), Pos(x, z) + Vector3.up * 0.0004f, 0.0012f + R() * 0.0010f, lc, rnd);
+                    FallenLeaf(Chunk(x, z), Pos(x, z) + Vector3.up * 0.0004f, 0.0012f + R() * 0.0009f, lc, rnd);
                 }
                 tufts++;
             }
-            // 1) 布景件脚边：每件 3~6 小团，贴着占地外沿形成丰满草坡过渡
+            // 1) 布景件（含林木）脚边：每件 3~6 小团，贴着占地外沿形成丰满草坡过渡
             foreach (var f in feet)
             {
                 int k = 3 + rnd.Next(4);
@@ -80,6 +91,25 @@ namespace WarTable.EditorTools
                     for (int q = 0; q < m; q++) TryTuft(cx + (R() - 0.5f) * 1.1f, cz + (R() - 0.5f) * 1.1f, 1.05f);
                 }
             }
+            // 1b) MOBA 残墙与战略灌丛外围：成小簇野草柔化建筑脚与草坡之间的自然边界
+            if (BoardMap.MobaEnabled)
+            {
+                foreach (var mw in BoardMap.MobaWalls)
+                    for (int i = 0; i < 8; i++)
+                    {
+                        float sideX = (i % 2 == 0 ? 1f : -1f) * (mw.HalfW + 1.35f + R() * 1.2f);
+                        float offZ = (R() * 2f - 1f) * (mw.HalfD + 1.0f);
+                        int cl = 2 + rnd.Next(3);
+                        for (int q = 0; q < cl; q++) TryTuft(mw.Cx + sideX + (R() - 0.5f) * 0.9f, mw.Cz + offZ + (R() - 0.5f) * 0.9f, 0.92f);
+                    }
+                foreach (var mb in BoardMap.MobaBushes)
+                    for (int i = 0; i < 6; i++)
+                    {
+                        float a2 = R() * Mathf.PI * 2f, rr = BoardMap.MobaBushRadius + 0.6f + R() * 1.4f;
+                        int cl = 2 + rnd.Next(2);
+                        for (int q = 0; q < cl; q++) TryTuft(mb.x + Mathf.Cos(a2) * rr + (R() - 0.5f) * 0.8f, mb.y + Mathf.Sin(a2) * rr + (R() - 0.5f) * 0.8f, 0.95f);
+                    }
+            }
             // 2) 麦田篱笆外、浮岛草檐边缘及石板大道两侧
             foreach (var f in Fields)
                 for (int i = 0; i < 14; i++)
@@ -88,32 +118,48 @@ namespace WarTable.EditorTools
                     float lx = u, lz = side * (f.z * 0.4f + 1.1f), c = Mathf.Cos(f.w), s2 = Mathf.Sin(f.w);
                     TryTuft(f.x + lx * c - lz * s2, f.y + lx * s2 + lz * c, 1.15f);
                 }
-            // 12-09 领导嫌边缘“乱、到处都是”：沿边草带 520 → 240，全局散布上限 4200 → 3000、场外概率 0.24 → 0.16
             for (int i = 0; i < 240; i++)
             {
                 float t = R() * 4f; int e = (int)t; float u = (t - e) * 2 - 1;
                 float x = e < 2 ? u * BoardMap.HalfX : (e == 2 ? 1 : -1) * (BoardMap.HalfX - 0.9f - R() * 2.2f);
                 float z = e < 2 ? (e == 0 ? 1 : -1) * (BoardMap.HalfZ - 0.9f - R() * 2.2f) : u * BoardMap.HalfZ;
-                TryTuft(x, z, 1.0f);
+                TryTuft(x, z, 1.05f);
             }
-            // 3) 广泛散布：填满两翼山丘斜坡、阶梯岩台边缘与广场外围，仅中央主路极疏
-            for (int i = 0; i < 24000 && tufts < 3000; i++)
+            // 2b) 古战道两侧护路野草带：沿道路边缘自然成簇过渡，消除路面与草地的边界硬切
+            for (int i = 0; i < 6500 && tufts < 2400; i++)
+            {
+                float x = (R() * 2 - 1) * (BoardMap.HalfX - 1.5f);
+                float z = (R() * 2 - 1) * (BoardMap.HalfZ - 1.5f);
+                float rd = BoardMap.RoadDistance(x, z);
+                if (rd < BoardMap.RoadHalfWidth * 1.12f || rd > BoardMap.RoadHalfWidth * 2.05f) continue;
+                if (R() > 0.35f * BoardMap.Fbm(x * 0.14f + 2f, z * 0.14f - 3f) * 2f) continue;
+                bool inField = Mathf.Abs(x) < BoardMap.Half && Mathf.Abs(z) < BoardMap.Half;
+                int cl = 2 + rnd.Next(3);
+                for (int q = 0; q < cl && tufts < 2400; q++)
+                    TryTuft(x + (R() - 0.5f) * 1.1f, z + (R() - 0.5f) * 1.1f, inField ? 0.84f : 1.06f);
+            }
+            // 3) 战场内外生态草甸斑块：用低频 FBM 聚簇形成有聚有散的自然草坡，绝对避开泥道与核心台基
+            for (int i = 0; i < 36000 && tufts < 5600; i++)
             {
                 float x = (R() * 2 - 1) * BoardMap.HalfX, z = (R() * 2 - 1) * BoardMap.HalfZ;
                 bool inField = Mathf.Abs(x) < BoardMap.Half && Mathf.Abs(z) < BoardMap.Half;
-                if (R() > (inField ? 0.08f : 0.16f) * BoardMap.Fbm(x * 0.11f + 5, z * 0.11f + 9) * 2f) continue;
-                TryTuft(x, z, inField ? 0.85f : 1.08f);
+                float patch = BoardMap.Fbm(x * 0.11f + 5f, z * 0.11f + 9f);
+                if (R() > (inField ? 0.24f : 0.28f) * patch * 2f) continue;
+                int cluster = 3 + rnd.Next(3);
+                for (int cIdx = 0; cIdx < cluster && tufts < 5600; cIdx++)
+                    TryTuft(x + (cIdx == 0 ? 0f : (R() - 0.5f) * 1.4f), z + (cIdx == 0 ? 0f : (R() - 0.5f) * 1.4f), inField ? 0.82f : 1.12f);
             }
 
-            // 河边芦苇：沿新加宽峡谷河岸密集生长，迎风摇曳感
+            // 河边芦苇：沿峡谷河岸生长，加宽叶片呈自然水草绿与枯黄苇梢
             int reeds = 0;
-            for (float z = -BoardMap.HalfZ + 1f; z < BoardMap.HalfZ - 1f; z += 0.65f)
+            for (float z = -BoardMap.HalfZ + 1f; z < BoardMap.HalfZ - 1f; z += 0.55f)
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    if (R() < 0.25f || Mathf.Abs(z - BoardMap.BridgeZ) < 4.2f) continue;   // 桥两头留空
-                    float x = BoardMap.RiverX(z) + side * (BoardMap.RiverHalfWidth * (0.98f + R() * 0.42f));
-                    var col0 = new Color(0.20f, 0.28f, 0.11f); var col1 = new Color(0.58f, 0.62f, 0.30f);
-                    Reed(Chunk(x, z), Pos(x, z), 0.0085f + R() * 0.0065f, 10 + rnd.Next(8), col0, col1, rnd);
+                    if (R() < 0.20f || Mathf.Abs(z - BoardMap.BridgeZ) < 4.2f) continue;   // 桥两头留空
+                    float x = BoardMap.RiverX(z) + side * (BoardMap.RiverHalfWidth * (0.98f + R() * 0.44f));
+                    var col0 = new Color(0.24f, 0.32f, 0.16f); var col1 = new Color(0.58f, 0.58f, 0.34f);
+                    if (z < BoardMap.Pool.z + 0.8f) continue; // 泉眼上方为干燥岩坡
+                    Reed(Chunk(x, z), Pos(x, z), 0.014f + R() * 0.010f, 7 + rnd.Next(5), col0, col1, rnd);
                     reeds++;
                 }
 
@@ -158,6 +204,7 @@ namespace WarTable.EditorTools
             foreach (var kv in chunks)
             {
                 var mesh = kv.Value.ToMesh($"Scatter_{kv.Key}");
+                if(kv.Key==3) TrimReeds(mesh);
                 var go = new GameObject($"Scatter_{kv.Key}");
                 go.transform.SetParent(parent, false);
                 go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh);
@@ -429,13 +476,12 @@ namespace WarTable.EditorTools
 
         static readonly Color[] FlowerColors =
         {
-            new Color(0.98f, 0.85f, 0.32f), new Color(0.96f, 0.54f, 0.18f), new Color(0.88f, 0.26f, 0.16f),
-            new Color(0.99f, 0.97f, 0.90f), new Color(0.46f, 0.78f, 0.98f), new Color(0.92f, 0.62f, 0.88f),
+            new Color(0.78f, 0.76f, 0.68f), new Color(0.72f, 0.64f, 0.44f),
         };
 
         static readonly Color[] LeafColors =
         {
-            new Color(0.94f, 0.54f, 0.14f), new Color(0.86f, 0.28f, 0.12f), new Color(0.96f, 0.74f, 0.20f),
+            new Color(0.46f, 0.31f, 0.17f), new Color(0.38f, 0.25f, 0.14f), new Color(0.54f, 0.39f, 0.20f),
         };
 
         /// <summary>贴在草坪或石板道旁的小秋叶落片，柔和点缀秋日氛围且不遮挡视线。</summary>
@@ -490,42 +536,88 @@ namespace WarTable.EditorTools
             return m;
         }
 
-        /// <summary>一簇静电草：根部收在 0.5 mm 内、顶部向外散开的细三角草叶；开花草簇的部分叶尖带花色。</summary>
+        /// <summary>一簇写实立体草丛：底宽 1.7~2.7 mm、两段轻弧微弯舒展宽叶，俯视/斜俯/1:1贴地视角均有自然体块。</summary>
         static void Tuft(MeshData md, Vector3 p, float h, int blades, Color cb, Color ct, Color? flower, System.Random rnd)
         {
             for (int i = 0; i < blades; i++)
             {
-                float a = (float)rnd.NextDouble() * Mathf.PI * 2, rr = (float)rnd.NextDouble();
-                var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
-                float lean = 0.08f + rr * 0.3f;                     // 外圈的叶子略斜
-                var side = new Vector3(-dir.z, 0, dir.x) * 0.00018f;
-                var root = p + dir * 0.0005f * rr - Vector3.up * 0.0005f;
-                var tip = root + (Vector3.up + dir * lean).normalized * h * (0.65f + 0.35f * (1 - rr * 0.6f) * (float)rnd.NextDouble() + 0.2f);
-                float j = 0.85f + 0.3f * (float)rnd.NextDouble();
-                var tc = flower.HasValue && rnd.NextDouble() < 0.3 ? flower.Value : ct * j;
-                md.Tri(root - side, root + side, tip, cb * j, tc, (Vector3.up * 2 + dir).normalized);
+                float a = (float)rnd.NextDouble() * Mathf.PI * 2f, rr = (float)rnd.NextDouble();
+                var dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                float lean = 0.32f + rr * 0.58f;
+                float halfW = Mathf.Lerp(0.00055f, 0.00092f, (float)rnd.NextDouble());
+                var side = new Vector3(-dir.z, 0f, dir.x) * halfW;
+                var root = p + dir * (0.0022f + 0.0035f * rr) - Vector3.up * 0.0008f;
+                float hh = h * (0.68f + 0.42f * (1f - rr * 0.45f) * (float)rnd.NextDouble());
+                // 下段微微抬升，上段随重力自然外弧垂落，形成 3 面轻弧叶片
+                var mid = root + (Vector3.up * 0.86f + dir * (lean * 0.48f)).normalized * (hh * 0.56f);
+                var tip = mid + (Vector3.up * 0.52f + dir * (lean * 1.15f)).normalized * (hh * 0.52f);
+                float j = 0.86f + 0.28f * (float)rnd.NextDouble();
+                var tc = flower.HasValue && rnd.NextDouble() < 0.25 ? flower.Value : ct * j;
+                var bc = cb * j;
+                var mc = Color.Lerp(bc, tc, 0.55f);
+                var nrm = (Vector3.up * 2.4f + dir * 0.55f).normalized;
+                var p0 = root - side; var p1 = root + side;
+                var m0 = mid - side * 0.55f; var m1 = mid + side * 0.55f;
+                int vIdx = md.v.Count;
+                md.v.Add(p0); md.v.Add(p1); md.v.Add(m1); md.v.Add(m0); md.v.Add(tip);
+                md.c.Add(bc); md.c.Add(bc); md.c.Add(mc); md.c.Add(mc); md.c.Add(tc);
+                for (int nK = 0; nK < 5; nK++) md.n.Add(nrm);
+                md.t.Add(vIdx); md.t.Add(vIdx + 1); md.t.Add(vIdx + 2);
+                md.t.Add(vIdx); md.t.Add(vIdx + 2); md.t.Add(vIdx + 3);
+                md.t.Add(vIdx + 3); md.t.Add(vIdx + 2); md.t.Add(vIdx + 4);
             }
         }
 
-        /// <summary>一丛芦苇：细长直叶，部分顶端有蒲棒（两片交叉的小长方块）。</summary>
+        /// <summary>一丛河岸芦苇：加宽舒展芦苇叶，部分顶端有蒲棒。</summary>
+        internal static void TrimReeds(Mesh mesh)
+        {
+            // Narrow the paddle-shaped heads and taper the blades beside the plunge pool.
+            var v=mesh.vertices;
+            var c=mesh.colors;
+            for(int k=0;k<v.Length;k++)
+            {
+                if (v[k].z>-.31f || v[k].x<.52f) continue;
+                bool Match(int i,float r,float g) => Mathf.Abs(c[i].r-r)<.002f && Mathf.Abs(c[i].g-g)<.002f;
+                if(k+10<v.Length && Match(k,.24f,.32f) && Match(k+1,.24f,.32f) && Match(k+2,.58f,.58f))
+                {
+                    var root=(v[k]+v[k+1])*.5f;
+                    int end=Match(k+3,.32f,.2f)?10:2;
+                    float height=.41f+.31f*Mathf.PerlinNoise(root.x*151f,root.z*137f);
+                    for(int i=k;i<=k+end;i++)
+                    {
+                        var a=v[i]-root;
+                        a.x*=.54f; a.z*=.54f; a.y*=height;
+                        a.x+=.22f*a.y;
+                        v[i]=root+a;
+                        c[i]=Color.Lerp(c[i],new Color(.21f,.23f,.15f),.44f);
+                    }
+                    k+=end;
+                }
+            }
+            mesh.vertices=v;
+            mesh.colors=c;
+            mesh.RecalculateBounds();
+            EditorUtility.SetDirty(mesh);
+        }
+
         static void Reed(MeshData md, Vector3 p, float h, int blades, Color cb, Color ct, System.Random rnd)
         {
             for (int i = 0; i < blades; i++)
             {
-                float a = (float)rnd.NextDouble() * Mathf.PI * 2;
-                var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
-                var side = new Vector3(-dir.z, 0, dir.x) * 0.0002f;
-                var root = p + dir * 0.0008f * (float)rnd.NextDouble() - Vector3.up * 0.0008f;
-                float hh = h * (0.6f + 0.4f * (float)rnd.NextDouble());
-                var tip = root + (Vector3.up + dir * 0.12f).normalized * hh;
-                md.Tri(root - side, root + side, tip, cb, ct, (Vector3.up * 2 + dir).normalized);
-                if (rnd.NextDouble() < 0.18)
+                float a = (float)rnd.NextDouble() * Mathf.PI * 2f;
+                var dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                var side = new Vector3(-dir.z, 0f, dir.x) * 0.00075f;
+                var root = p + dir * (0.0012f + 0.0025f * (float)rnd.NextDouble()) - Vector3.up * 0.0008f;
+                float hh = h * (0.65f + 0.35f * (float)rnd.NextDouble());
+                var tip = root + (Vector3.up + dir * 0.24f).normalized * hh;
+                md.Tri(root - side, root + side, tip, cb, ct, (Vector3.up * 2.2f + dir * 0.4f).normalized);
+                if (rnd.NextDouble() < 0.20)
                 {
-                    var c = new Color(0.30f, 0.18f, 0.10f);
+                    var c = new Color(0.32f, 0.20f, 0.12f);
                     for (int k = 0; k < 2; k++)
                     {
-                        var s = Quaternion.Euler(0, k * 90, 0) * side * 1.8f;
-                        var t0 = tip - (tip - root).normalized * 0.0025f;
+                        var s = Quaternion.Euler(0, k * 90, 0) * side * 1.15f;
+                        var t0 = tip - (tip - root).normalized * 0.0030f;
                         md.Quad(t0 - s, t0 + s, tip + s, tip - s, c, Vector3.up);
                     }
                 }

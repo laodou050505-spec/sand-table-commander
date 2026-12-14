@@ -271,9 +271,9 @@ namespace WarTable.EditorTools
             // 东侧（玩家左手）近角，就是 12-10 用户圈的那一处：河岸伐木营——一棵老橡树压阵，柴垛、木车、大石贴着围，木桶草垛散在外圈
             new("河岸伐木营", "Tree_Oak_A", 45.5f, 46f, 51f, 55f,
                 back: "", med: "Woodpile*1.45/Woodpile*1.3/Wagon_Supply/Rock_A", sml: "Barrels_Crates/Haystack*0.85/Bush_A", trail: "Rock_B*0.62/Rock_B*0.5/Rock_B*0.4/Rock_B*0.32"),
-            // 东侧中段：断拱遗迹——断拱领头，立石和大石贴着，骑士像和枯树在背后
-            new("断拱遗迹", "Ruined_Arch", 54.2f, -10.5f, Stay, Stay,
-                back: "KnightStatue_Brazier/Tree_Dead", med: "Standing_Stones/Rock_A/Rock_A", sml: "Rock_B/Bush_A/Bush_A", trail: "Rock_B*0.62/Rock_B*0.5/Rock_B*0.4"),
+            // 东侧中段：圣殿骑士遗迹——高大骑士火盆雕像独自压阵（大），矮化断拱与宽苔灌木紧贴形成不等边三角（中），外圈小灌木与递减碎石轻巧收尾并留出大片河岸草地（小）
+            new("圣殿骑士遗迹", "KnightStatue_Brazier", 54.8f, -12.5f, Stay, Stay,
+                back: "", med: "Ruined_Arch*0.72/Bush_A*1.65", sml: "Bush_A*0.85/Rock_B*0.90", trail: "Rock_B*0.62/Rock_B*0.42/Rock_B*0.28"),
             // 东侧远角（河对岸瀑布山脚）：瀑布崖林——崖石领头，松林在背后
             new("瀑布崖林", "Cliff_Cluster", 74.2f, -51.5f, Stay, Stay,
                 back: "Tree_Pine_A/Tree_Pine_B", med: "Rock_A/Rock_A/Bush_A*1.3", sml: "Bush_A/Rock_B/Rock_B", trail: "Rock_B*0.55/Rock_B*0.42"),
@@ -502,12 +502,90 @@ namespace WarTable.EditorTools
                 }
                 report.Add($"{v.name}（{o[a].id}@{ax:0},{az:0}）：{string.Join("/", got)}");
             }
+
+            // ── 7. 战场外翼、河岸空档与阵营侧翼增补写实自然林木与低矮灌木簇（严格避开双路兵线、开阔中场 |x|<42 & |z|<42、河道/道路与穿模）
+            bool FreeGrove(int i, float px, float pz)
+            {
+                if (!Free(i, px, pz)) return false;
+                float ri = R(i);
+                // 确保整块中央主战场绝对开阔通透，只允许在左右自然缓冲坡地 |x|>=43 或南北两军翼缘 |z|>=47 生长
+                if (Mathf.Abs(px) < 42.5f && Mathf.Abs(pz) < 42.5f) return false;
+                foreach (var mw in BoardMap.MobaWalls)
+                    if (Mathf.Abs(px - mw.Cx) <= mw.HalfW + ri + 1.8f && Mathf.Abs(pz - mw.Cz) <= mw.HalfD + ri + 1.8f) return false;
+                foreach (var mt in BoardMap.MobaTowers)
+                    if (new Vector2(px - mt.Cx, pz - mt.Cz).magnitude < mt.Radius + ri + 4.0f) return false;
+                foreach (var mb in BoardMap.MobaBushes)
+                    if (new Vector2(px - mb.x, pz - mb.y).magnitude < BoardMap.MobaBushRadius + ri + 1.6f) return false;
+                // 树与已有物件间拉开安全冠幅间隙，确保零穿插；平地度限制防止树干半悬空在陡崖边
+                foreach (int j in placed)
+                {
+                    float minGap = (o[i].id.StartsWith("Tree_") && o[j].id.StartsWith("Tree_")) ? 2.6f : (R(j) + ri + 1.0f);
+                    if (new Vector2(o[j].x - px, o[j].z - pz).magnitude < Mathf.Max(R(j) + ri + 0.9f, minGap)) return false;
+                }
+                if (FlatGap(px, pz, Mathf.Max(0.8f, ri)) >= 2.2f) return false;
+                return true;
+            }
+            var naturalGroves = new (float gx, float gz, (string id, float dx, float dz, float sc)[] items)[]
+            {
+                // 左岸溪谷南北自然林带空档
+                ( 52.5f,  22.0f, new[] { ("Tree_Oak_A", 0f, 0f, 1.06f), ("Tree_Pine_A", 2.8f, -2.5f, 0.88f), ("Bush_A", -1.9f, 1.8f, 1.05f) }),
+                ( 53.0f, -34.0f, new[] { ("Tree_Pine_A", 0f, 0f, 1.08f), ("Tree_Oak_B", -2.6f, 2.2f, 0.84f), ("Bush_A", 2.0f, 2.1f, 0.95f) }),
+                ( 73.0f,  14.0f, new[] { ("Tree_Pine_A", 0f, 0f, 1.12f), ("Tree_Pine_B", 1.8f, -3.4f, 0.82f), ("Bush_A", -2.2f, -1.5f, 1.0f) }),
+                ( 73.5f, -24.0f, new[] { ("Tree_Pine_B", 0f, 0f, 1.05f), ("Bush_A", -2.1f, 2.0f, 1.10f), ("Bush_A", 1.5f, 2.6f, 0.86f) }),
+                // 右岸坡地与两翼自然缓冲林缘
+                (-52.5f,  24.0f, new[] { ("Tree_Oak_A", 0f, 0f, 1.08f), ("Tree_Oak_B", -2.8f, -2.4f, 0.85f), ("Bush_A", 2.2f, 1.8f, 1.02f) }),
+                (-53.5f, -25.0f, new[] { ("Tree_Pine_A", 0f, 0f, 1.06f), ("Tree_Oak_A", 2.8f, -2.1f, 0.82f), ("Bush_A", -2.0f, 2.2f, 0.96f) }),
+                (-57.0f, -35.5f, new[] { ("Tree_Pine_B", 0f, 0f, 1.14f), ("Tree_Pine_A", -2.5f, 2.8f, 0.84f) }),
+                (-46.5f,  13.5f, new[] { ("Tree_Oak_B", 0f, 0f, 0.90f), ("Bush_A", -1.8f, -1.7f, 1.05f), ("Bush_A", 2.1f, 1.4f, 0.84f) }),
+                ( 46.5f, -16.5f, new[] { ("Tree_Oak_B", 0f, 0f, 0.92f), ("Bush_A", 1.9f, -1.6f, 1.05f), ("Bush_A", -2.0f, 1.5f, 0.85f) }),
+                // 南北阵营两翼侧缘自然树木边框
+                (-35.0f,  52.5f, new[] { ("Tree_Oak_A", 0f, 0f, 1.02f), ("Bush_A", 2.4f, -1.5f, 1.05f), ("Bush_A", -2.2f, -1.2f, 0.82f) }),
+                ( 34.0f,  51.5f, new[] { ("Tree_Oak_B", 0f, 0f, 0.98f), ("Tree_Pine_A", 2.8f, 1.8f, 0.86f), ("Bush_A", -2.0f, -1.6f, 0.95f) }),
+                (-35.0f, -52.5f, new[] { ("Tree_Pine_A", 0f, 0f, 1.04f), ("Bush_A", 2.2f, 1.6f, 1.02f) }),
+                ( 36.5f, -52.0f, new[] { ("Tree_Pine_B", 0f, 0f, 1.06f), ("Tree_Oak_B", -2.8f, 1.5f, 0.80f), ("Bush_A", 1.8f, 2.1f, 0.90f) }),
+            };
+            int grovePlaced = 0;
+            foreach (var grove in naturalGroves)
+            {
+                foreach (var (gid, dx, dz, gsc) in grove.items)
+                {
+                    float tx = grove.gx + dx, tz = grove.gz + dz;
+                    int idx = o.Count;
+                    o.Add(new Place(gid, tx, tz, Jitter(tx, tz, 180f), gsc));
+                    tiers.Add(TierOf(gid));
+                    bool okG = false;
+                    for (int ring = 0; ring <= 4 && !okG; ring++)
+                    {
+                        int steps = ring == 0 ? 1 : 8;
+                        for (int st = 0; st < steps && !okG; st++)
+                        {
+                            float ang = (st * 45f + ring * 22.5f) * Mathf.Deg2Rad;
+                            float px = tx + Mathf.Cos(ang) * ring * 0.9f;
+                            float pz = tz + Mathf.Sin(ang) * ring * 0.9f;
+                            if (!FreeGrove(idx, px, pz)) continue;
+                            var pq = o[idx]; pq.x = px; pq.z = pz; pq.ox = px; pq.oz = pz; pq.yaw = Jitter(px, pz, 180f); o[idx] = pq;
+                            okG = true;
+                        }
+                    }
+                    if (okG)
+                    {
+                        placed.Add(idx);
+                        grovePlaced++;
+                    }
+                    else
+                    {
+                        o.RemoveAt(idx);
+                        tiers.RemoveAt(idx);
+                    }
+                }
+            }
+
             int unusedPool = 0;
             for (int i = 0; i < n; i++) if (!used[i]) unusedPool++;
             var keep = new List<Place>();
             foreach (int i in placed) keep.Add(o[i]);
             foreach (var line in report) Debug.Log("[Props] 小景 " + line);
-            Debug.Log($"[Props] 构图：{n} 件 → {keep.Count} 件（{Vigs.Length} 处小景；配方摆上 {pulled} 件，挤不下放弃 {dropped} 件，配方外去掉 {unusedPool} 件）");
+            Debug.Log($"[Props] 构图：{n} 件 → {keep.Count} 件（{Vigs.Length} 处小景；配方摆上 {pulled} 件，自然战场林木增补 {grovePlaced} 件，挤不下放弃 {dropped} 件，配方外去掉 {unusedPool} 件）");
             return keep.ToArray();
         }
 
@@ -539,7 +617,7 @@ namespace WarTable.EditorTools
             new("Tree_Pine_A", -41.5f, -46.5f,  80f, 0.90f), new("Rock_A", -47.5f, -44.0f,  45f, 0.82f),
 
             // ── 左右大桥迎宾骑士火盆雕像（正脸与火盆斜迎中心与前排镜头）
-            new("KnightStatue_Brazier",  58.5f,  2.0f, -40f, 1.10f), new("KnightStatue_Brazier",  58.5f, 14.5f, -55f, 1.10f),
+            new("KnightStatue_Brazier",  54.8f, -12.5f, -55f, 1.12f), new("KnightStatue_Brazier",  58.5f, 14.5f, -55f, 1.10f),
             new("KnightStatue_Brazier", -55.5f,  1.5f,  40f, 1.10f), new("KnightStatue_Brazier", -55.5f, 13.0f,  55f, 1.10f),
 
             // ── 右侧布景带（-X, -58..-80）：童话村庄、教堂、牧场、悬崖哨塔、卡通大风车
@@ -661,6 +739,12 @@ namespace WarTable.EditorTools
                     go = (GameObject)PrefabUtility.InstantiatePrefab(pf, root);
                     go.transform.localRotation = Quaternion.Euler(0, p.yaw, 0);
                     go.transform.localScale = Vector3.one * p.scale;
+                }
+                // 新水口已有整片层岩，旧的光滑装饰石只保留为埋在岩层里的碎石。
+                if (p.z < -36 && p.x > 65 && p.x < 75 && p.z > -53)
+                {
+                    if (p.id=="Cliff_Cluster") go.transform.localScale=Vector3.one*.44f;
+                    if (p.id=="Rock_A" || p.id=="Rock_B") go.transform.localScale=Vector3.one*.2f;
                 }
                 // 落地：脚印范围内取地面最低点再压 1 mm，坡上不悬空
                 var b = go.GetComponentInChildren<Renderer>() ? Bounds(go) : new Bounds(Vector3.zero, Vector3.one * 0.02f);

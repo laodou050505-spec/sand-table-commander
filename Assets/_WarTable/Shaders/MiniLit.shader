@@ -1,20 +1,23 @@
-// 《将军沙盘》彩绘微缩模型着色器（URP）
-//  - 12-08 战锤写实微缩涂装（_GrimMini = 1）：墨洗暗部 + GGX 粗糙度分级 + 屏幕空间曲率棱边磨损（WarTableGrim.hlsl，零额外采样）
-//  - 12-08 _STONE_DETAIL（只给两座主堡）：MR 1:1 放大模式近看补细石纹，多读一张 1024 灰度图；不开的材质零额外采样
-//  - 12-09 _Fade（默认 0 = 不透明）：草丛里有己方兵时 BushVeil 用 MaterialPropertyBlock 把那丛灌木网点镂空成半透明（不排序、不加 Pass，深度预通道同步镂空）
-//  - P2 贴图本身带手绘明暗，这里只加柔和的整体受光：半兰伯特 + 柔和过渡，暗部偏冷灰，不死黑
-//  - 哑光清漆的弱高光（_Gloss）、边缘光、顶点色（合并网格用）、自发光
-//  - _TeamColor：底座色圈等需要队伍色的部分用顶点色 a 通道做遮罩
+// 《将军沙盘》彩绘与物理微缩模型着色器（URP + PICO Single-Pass Stereo）
+//  - 战锤写实微缩模式（_GrimMini = 1）：
+//    1) 支持真实 _BumpMap 切线法线贴图（_NORMALMAP），无贴图材质自动启用零带宽屏幕空间微凹凸（GrimMicroBump）；
+//    2) 基于粗糙度分级（钢/青铜/铸铁 vs 石木布料）的真实 GGX 高光 + 能量守恒漫反射 + IBL 阴云战地环境反射（GrimEnvIBL）；
+//    3) 墨洗暗槽沉积与克制曲率磨痕 + 片元级 ACES Filmic 色调映射（GrimTonemapACES，零额外 Pass 保 MR 透视）。
+//  - 兼容：_Fade 4×4 Bayer 网点镂空、_STONE_DETAIL 主堡细石纹、_ALPHATEST_ON、_WorldTint 门后世界及 Stencil 掩码。
 Shader "WarTable/MiniLit"
 {
     Properties
     {
         _BaseMap ("贴图", 2D) = "white" {}
         _BaseColor ("颜色", Color) = (1,1,1,1)
+        [Toggle(_NORMALMAP)] _UseNormalMap ("启用法线贴图", Float) = 0
+        [NoScaleOffset] _BumpMap ("法线贴图", 2D) = "bump" {}
+        _BumpScale ("法线强度", Range(0, 2)) = 1.0
+        _MicroRelief ("无图微凹凸强度", Range(0, 1)) = 0.28
         [Toggle] _UseVertexColor ("使用顶点色", Float) = 0
         _ShadowColor ("暗部色", Color) = (0.42,0.44,0.52,1)
         _ShadeSoft ("明暗过渡", Range(0.05,1)) = 0.55
-        _Gloss ("清漆高光", Range(0,1)) = 0.12
+        _Gloss ("金属/高光权重", Range(0,1)) = 0.12
         _GlossSize ("高光锐度", Range(4,128)) = 24
         _Cutoff ("透明裁切（0 = 不裁）", Range(0,1)) = 0
         _Sheen ("绒布光泽", Range(0,1)) = 0
@@ -52,11 +55,12 @@ Shader "WarTable/MiniLit"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
         TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
+        TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
         TEXTURE2D(_EmissionMap); SAMPLER(sampler_EmissionMap);
         TEXTURE2D(_DetailMap); SAMPLER(sampler_DetailMap);
         half4 _ToyGrade;       // 全局，不进材质 CBUFFER（x 边缘光 y 环境光 z 饱和度 w 亮度）
         half _ToyContrast;     // 全局贴图对比度（BoardLook）
-        half _StylizedCartoon; // 全局欧美卡通微缩手办渲染开关（0=原版写实，1=欧美手涂卡通手办）
+        half _StylizedCartoon; // 全局欧美卡通风格化手绘渲染开关（0=写实，1=欧美手涂卡通手办）
         half _DryBrushGlobal;  // 全局朝上棱角干扫高光强度
         #include "WarTableGrim.hlsl"
             CBUFFER_START(UnityPerMaterial)
@@ -64,6 +68,7 @@ Shader "WarTable/MiniLit"
             half4 _BaseColor, _ShadowColor, _SheenColor, _RimColor, _EmissionColor, _HazeColor, _WorldTint;
             float _HazeStart, _HazeEnd, _HazeAmount, _DetailScale;
             half _StoneDetail, _DetailStrength, _Fade;
+            half _BumpScale, _MicroRelief;
             half _Cutoff, _UseVertexColor, _ShadeSoft, _Gloss, _GlossSize, _Sheen, _RimPower, _RimStrength, _Ambient, _Flash, _Alpha, _Desat;
             half _Cull, _StencilRef, _StencilComp, _StencilReadMask;
         CBUFFER_END
@@ -86,6 +91,7 @@ Shader "WarTable/MiniLit"
             #pragma vertex vert
             #pragma fragment frag
             #pragma shader_feature_local _ALPHATEST_ON
+            #pragma shader_feature_local _NORMALMAP
             #pragma shader_feature_local_fragment _STONE_DETAIL
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
@@ -94,11 +100,22 @@ Shader "WarTable/MiniLit"
             #pragma multi_compile_instancing
             #include "WarTableFogOfWar.hlsl"
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS   : NORMAL;
+                float4 tangentOS  : TANGENT;
+                float4 color      : COLOR;
+                float2 uv         : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
             struct Varyings
             {
                 float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float3 positionWS : TEXCOORD1; float3 normalWS : TEXCOORD2;
                 half4 color : TEXCOORD3; half fog : TEXCOORD4; half localY : TEXCOORD5;
+                #if defined(_NORMALMAP)
+                float4 tangentWS : TEXCOORD6;
+                #endif
                 UNITY_VERTEX_INPUT_INSTANCE_ID UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -109,11 +126,16 @@ Shader "WarTable/MiniLit"
                 VertexPositionInputs p = GetVertexPositionInputs(v.positionOS.xyz);
                 o.positionCS = p.positionCS; o.positionWS = p.positionWS;
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
+                #if defined(_NORMALMAP)
+                float3 tWS = TransformObjectToWorldDir(v.tangentOS.xyz, false);
+                float tSign = v.tangentOS.w * GetOddNegativeScale();
+                o.tangentWS = float4(tWS, tSign);
+                #endif
                 o.uv = TRANSFORM_TEX(v.uv, _BaseMap);
                 o.localY = v.positionOS.y;
                 half4 vc = v.color;
                 #if !defined(UNITY_COLORSPACE_GAMMA)
-                vc.rgb = SRGBToLinear(vc.rgb);      // 顶点色按 sRGB 写入，线性空间里要先转换，否则粉彩发白
+                vc.rgb = SRGBToLinear(vc.rgb);
                 #endif
                 o.color = lerp(half4(1,1,1,1), vc, _UseVertexColor);
                 o.fog = ComputeFogFactor(p.positionCS.z);
@@ -123,18 +145,15 @@ Shader "WarTable/MiniLit"
             half4 frag(Varyings i, half facing : VFACE) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 half4 baseTex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv);
                 half4 tex = baseTex * _BaseColor * i.color;
                 half gm = saturate(_GrimMini);
-                // 写实重涂：原卡通高饱和件（树冠、屋顶、灌木、帐篷）按材质压饱和，再交给墨洗与侧光
                 half texL = dot(tex.rgb, half3(0.299h, 0.587h, 0.114h));
                 tex.rgb = lerp(tex.rgb, texL.xxx, _Desat * gm);
-                // 贴图对比度（全局，BoardLook 设置）：彩绘模型的明暗笔触更清楚
                 half tc = _ToyContrast > 0 ? _ToyContrast : 1;
                 tex.rgb = saturate((tex.rgb - 0.42) * tc + 0.42);
                 #if defined(_STONE_DETAIL)
-                // 细石纹：贴图 UV × 倍数平铺（P2 主堡 UV 密度各处一致 ±10%；运行时合批不改 UV）。远处 mip 平均成 0.5 → 颜色不变，只在近看时出颗粒
-                // 只落在石头上：按贴图原色的相对彩度 / 偏蓝程度排除金徽、红布（彩度高）与藏青旗布、石板尖顶（偏蓝）
                 half bMx = max(baseTex.r, max(baseTex.g, baseTex.b));
                 half bInv = 1.0h / max(bMx, 0.02h);
                 half relC = (bMx - min(baseTex.r, min(baseTex.g, baseTex.b))) * bInv;
@@ -146,35 +165,65 @@ Shader "WarTable/MiniLit"
                 if (_Cutoff > 0) clip(tex.a - _Cutoff);
                 #endif
                 if (_Fade > 0.001h) clip(WTBayer4(i.positionCS.xy) - _Fade);
-                float3 n = normalize(i.normalWS) * (facing > 0 ? 1 : -1);
+
+                float3 nGeo = normalize(i.normalWS);
+                if (facing < 0) nGeo = normalize(float3(-nGeo.x, abs(nGeo.y) * 0.75, -nGeo.z));
+                float3 n = nGeo;
+                half rawLuma = dot(baseTex.rgb, half3(0.299h, 0.587h, 0.114h));
+                #if defined(_NORMALMAP)
+                if (dot(i.tangentWS.xyz, i.tangentWS.xyz) > 1e-4 && _BumpScale > 0.001h)
+                {
+                    half3 tnorm = UnpackNormalScale(SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, i.uv), _BumpScale);
+                    float3 tWS = normalize(i.tangentWS.xyz - nGeo * dot(i.tangentWS.xyz, nGeo));
+                    float3 bWS = cross(nGeo, tWS) * i.tangentWS.w;
+                    n = normalize(tWS * tnorm.x + bWS * tnorm.y + nGeo * tnorm.z);
+                }
+                else if (gm > 0.001h)
+                {
+                    n = GrimMicroBump(nGeo, i.positionWS, rawLuma, _MicroRelief * gm);
+                }
+                #else
+                if (gm > 0.001h)
+                {
+                    n = GrimMicroBump(nGeo, i.positionWS, rawLuma, _MicroRelief * gm);
+                }
+                #endif
+
                 float3 v = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 half ndlRaw = dot(n, main.direction);
                 half wrap = saturate(ndlRaw * 0.5 + 0.5);
                 half sc = saturate(_StylizedCartoon);
-                // 欧美卡通手办模式：更利落明快的双色 Ramp，亮部偏暖阳，暗部偏清透冷紫蓝
+
                 half softLit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap);
                 half toonLit = smoothstep(0.36, 0.62, wrap);
-                // 写实微缩：近似兰伯特（轻微包裹），侧斜主光下背光面真正沉下去，投影更实
-                half grimLit = saturate((ndlRaw + 0.1h) * 0.91h);
-                half shadowFloor = lerp(lerp(0.2, 0.34, sc), 0.12h, gm);
-                half lit = lerp(lerp(softLit, toonLit, sc), grimLit, gm) * lerp(shadowFloor, 1.0, main.shadowAttenuation);
-                half3 shCol = lerp(_ShadowColor.rgb, max(_ShadowColor.rgb, half3(0.36, 0.41, 0.60)), sc * 0.72);
-                shCol = lerp(shCol, _GrimWash.rgb, gm);                       // 暗部：墨洗炭灰褐，不再是糖果紫
-                half3 warmHi = lerp(half3(1.0, 1.0, 1.0), half3(1.06, 1.01, 0.92), sc * (1.0h - gm));
-                // 金属 / 粗糙度分级（按材质 _Gloss：黄铜铁件 ≈ 0.45+ 是金属，石木布 ≈ 0.15 哑光）
-                half metal = smoothstep(0.36h, 0.66h, _Gloss) * gm;
-                half rough = lerp(0.9h, 0.36h, saturate(_Gloss * 1.35h));
-                half wash = lerp(1.0h, GrimWashAO(texL), gm);
-                half3 alb = tex.rgb * (1.0h - metal * 0.45h);                  // 金属的漫反射本来就暗，亮的是高光
-                half3 tint = lerp(shCol, warmHi, lit);
-                half3 col = alb * tint * main.color * wash;
+                half shadowFloor = lerp(0.2, 0.34, sc);
+                half lit = lerp(softLit, toonLit, sc) * lerp(shadowFloor, 1.0, main.shadowAttenuation);
 
-                // 欧美手办立体明暗渐变（头肩略提亮、脚底稳重）
+                half3 shCol = lerp(_ShadowColor.rgb, max(_ShadowColor.rgb, half3(0.36, 0.41, 0.60)), sc * 0.72);
+                half3 warmHi = lerp(half3(1.0, 1.0, 1.0), half3(1.06, 1.01, 0.92), sc);
+
+                // 物理金属/粗糙度分级：写实下按能量守恒分配漫反射与菲涅尔反射
+                half metal = smoothstep(0.36h, 0.66h, _Gloss) * gm;
+                half rough = lerp(0.88h, 0.34h, saturate(_Gloss * 1.35h));
+                half wash = lerp(1.0h, GrimWashAO(texL), gm);
+                half ndv = saturate(dot(n, v));
+                half3 f0 = lerp(half3(0.04h, 0.04h, 0.04h), tex.rgb, metal);
+                half3 F = GrimFresnelRoughness(ndv, f0, rough);
+                half3 kD = lerp(1.0.xxx, (1.0.xxx - F) * (1.0h - metal * 0.62h), gm);
+                half3 alb = tex.rgb * kD;
+                half4 g = _ToyGrade.w > 0 ? _ToyGrade : half4(1, 1, 1, 1);
+                half3 tint = lerp(shCol, warmHi, lit);
+                half3 cartoonDiff = alb * tint * main.color * wash;
+                // 写实模式物理分离直接暖日光与间接冷天光环境散射
+                half directVis = saturate((ndlRaw + 0.06h) * 0.94h) * main.shadowAttenuation;
+                half3 grimDiff = alb * (main.color * directVis + SampleSH(n) * _Ambient * g.y * 1.12h + _GrimWash.rgb * 0.20h) * wash;
+                half3 col = lerp(cartoonDiff, grimDiff, gm);
+
                 half miniGrad = lerp(0.90, 1.12, saturate(i.localY * 0.5 + 0.5));
                 col *= lerp(1.0, miniGrad, sc * 0.75 * (1.0h - gm));
 
-                // 高光：卡通 = 清漆 Blinn；写实 = GGX（粗糙度分级，非金属 F0 0.04，金属 F0 取固有色）
+                // 高光与真实 IBL 环境反射
                 half spec = 0;
                 if (_Gloss > 0.001h)
                 {
@@ -184,20 +233,22 @@ Shader "WarTable/MiniLit"
                 half3 specCol = main.color * spec * (1.0h - gm);
                 if (gm > 0.001h)
                 {
-                    half3 f0 = lerp(half3(0.04h, 0.04h, 0.04h), tex.rgb, metal);
-                    specCol += main.color * f0 * GrimSpec(n, main.direction, v, rough) * saturate(ndlRaw) * main.shadowAttenuation * 0.4h * gm;
+                    specCol += main.color * f0 * GrimSpec(n, main.direction, v, rough) * saturate(ndlRaw) * main.shadowAttenuation * 0.52h * gm;
+                    float3 rVec = reflect(-v, n);
+                    half envWeight = lerp(0.16h, 1.0h, metal) + smoothstep(0.55h, 0.15h, rough) * 0.25h;
+                    specCol += GrimEnvIBL(rVec, rough) * F * saturate(envWeight) * wash * (0.45h + 0.55h * main.shadowAttenuation) * gm;
                 }
                 half dryK = _DryBrushGlobal > 0 ? _DryBrushGlobal : 0.20;
-                half upDry = pow(saturate(n.y), 2.4) * dryK * sc * (0.45 + 0.55 * lit);
+                half upDry = pow(saturate(n.y), 2.4) * dryK * sc * (1.0h - gm) * (0.45 + 0.55 * lit);
                 col += specCol + half3(1.0, 0.96, 0.88) * upDry * tex.rgb;
 
-                // 写实：屏幕空间曲率 → 凸棱干扫磨损（石料提亮一档、金属冷白），凹槽墨洗沉积
-                if (gm > 0.001h)
+                // 屏幕空间曲率：仅保留微弱真实边缘磨损与凹槽沉暗
+                if (gm > 0.001h && _GrimEdgeWear > 0.001h)
                 {
-                    half curv = GrimCurvature(n, ddx(i.positionWS), ddy(i.positionWS));
-                    half edge = saturate(curv) * _GrimEdgeWear * lerp(0.45h, 1.0h, metal) * gm;
-                    half3 edgeCol = lerp(tex.rgb * 0.7h + 0.16h, half3(0.80h, 0.82h, 0.85h), metal);
-                    col = col * (1.0h - saturate(-curv) * 0.45h * gm) + edgeCol * edge * (0.3h + 0.7h * lit) * main.color;
+                    half curv = GrimCurvature(nGeo, ddx(i.positionWS), ddy(i.positionWS));
+                    half edge = saturate(curv) * _GrimEdgeWear * lerp(0.42h, 1.0h, metal) * gm;
+                    half3 edgeCol = lerp(tex.rgb * 0.7h + 0.14h, half3(0.80h, 0.82h, 0.85h), metal);
+                    col = col * (1.0h - saturate(-curv) * 0.35h * gm) + edgeCol * edge * (0.3h + 0.7h * directVis) * main.color;
                 }
 
                 #if defined(_ADDITIONAL_LIGHTS)
@@ -210,24 +261,21 @@ Shader "WarTable/MiniLit"
                 }
                 #endif
 
-                half4 g = _ToyGrade.w > 0 ? _ToyGrade : half4(1, 1, 1, 1);   // 全局画面调色（BoardLook）：x 边缘光 y 环境光 z 饱和度 w 亮度
-                col += tex.rgb * SampleSH(n) * _Ambient * g.y * wash;
+                // 环境球已并入 grimDiff，仅保留在卡通分支中避免写实模式重复叠加
+                col += alb * SampleSH(n) * _Ambient * g.y * wash * (1.0h - gm);
 
                 half fres = 1.0 - saturate(dot(n, v));
-                // 绒布：掠射角泛起柔光
                 if (_Sheen > 0.001h) col += _SheenColor.rgb * pow(fres, 3.0) * _Sheen * 0.25;
-                // 边缘光（卡通模式偏上半球轮廓光；写实模式收成冷灰细轮廓，只负责把剪影从客厅背景里分出来）
                 half rimDir = lerp(1.0, 0.35 + 0.65 * saturate(n.y * 0.5 + 0.5), sc);
-                half3 rimCol = lerp(_RimColor.rgb, half3(0.62h, 0.66h, 0.72h), gm);
-                col += rimCol * pow(fres, _RimPower) * _RimStrength * g.x * rimDir;
+                half3 rimCol = lerp(_RimColor.rgb, half3(0.62h, 0.70h, 0.80h), gm);
+                col += rimCol * pow(fres, _RimPower) * _RimStrength * g.x * rimDir * lerp(1.0h, 0.42h, gm);
+
                 half luma = dot(col, half3(0.3, 0.59, 0.11));
                 col = max(0, lerp(luma.xxx, col, g.z)) * g.w;
-                // 自发光与受击暖金闪白
-                col *= _WorldTint.rgb;                // 世界染色只压受光部分，自发光（窗灯、彩灯）不受影响
+                col *= _WorldTint.rgb;
                 if (max(_EmissionColor.r, max(_EmissionColor.g, _EmissionColor.b)) > 0.001h)
                     col += SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, i.uv).rgb * _EmissionColor.rgb;
                 col = lerp(col, lerp(1.0.xxx, half3(1.0, 0.95, 0.82), sc), _Flash);
-                // 景深雾：门后世界越远越朦胧（雪景球般的空气感）
                 if (_HazeAmount > 0.001h)
                 {
                     float dist = distance(GetCameraPositionWS(), i.positionWS);
@@ -235,6 +283,7 @@ Shader "WarTable/MiniLit"
                 }
                 col = ApplyWarTableFogOfWar(col, i.positionWS, 0.0h);
                 col = MixFog(col, i.fog);
+                col = FieldGrade(GrimTonemapACES(col), 0.22h);
                 return half4(col, tex.a * _Alpha);
             }
             ENDHLSL

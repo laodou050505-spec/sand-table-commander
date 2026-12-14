@@ -1401,6 +1401,7 @@ namespace WarTable.Command
                 var mine = groupsNow[Me][g];
                 if (mine.Count == 0 || following.Contains(g) || attacking.ContainsKey(g)) continue;
                 if (ai.EffectiveOrder(Me, g).Order != Orders.Hold) continue;
+                if (battle.IsExpedition && holdGround.Contains(g)) continue;
                 double reach = holdGround.Contains(g) ? 6 : 14, r2 = reach * reach;
                 bool close = false;
                 foreach (var e in battle.Agents)

@@ -41,9 +41,9 @@ namespace WarTable.Game
             int units = 0;
             var b = game ? game.Battle : null;
             if (b != null) foreach (var a in b.Agents) if (a.Alive) units++;
-            bool imm = game && game.tray && game.tray.Immersive;
+            var mode = game && game.tray ? game.tray.Mode.ToString() : "-";
             string cpu = timed > 0 ? (cpuSum / timed).ToString("0.0") : "-", gpu = timed > 0 && gpuSum > 0 ? (gpuSum / timed).ToString("0.0") : "-";
-            Debug.Log($"[WT-PERF] fps={frames / t:0.0} min={(worst > 0 ? 1f / worst : 0):0} cpu={cpu}ms gpu={gpu}ms units={units} phase={(game ? game.Now.ToString() : "-")} immersive={(imm ? 1 : 0)}");
+            Debug.Log($"[WT-PERF] fps={frames / t:0.0} min={(worst > 0 ? 1f / worst : 0):0} cpu={cpu}ms gpu={gpu}ms units={units} phase={(game ? game.Now.ToString() : "-")} mode={mode}");
             t = 0; worst = 0; frames = 0; timed = 0; cpuSum = gpuSum = 0;
         }
     }

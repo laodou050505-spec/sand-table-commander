@@ -54,8 +54,19 @@ namespace WarTable.XR
         public Vector3? ActiveHandleRayPoint { get; private set; }
         public int ActiveHandleRayHand { get; private set; } = -1;
 
-        /// <summary>放大模式（真人比例，战场铺在地板上）。</summary>
-        public bool Immersive { get; private set; }
+        public enum ScaleMode { Table, RoomTable, Immersive }
+        /// <summary>当前空间尺度：桌面沙盘 / 房间级 4m MR 巨台 / 1:1 全沉浸战场。</summary>
+        public ScaleMode Mode { get; private set; } = ScaleMode.Table;
+        /// <summary>放大模式（1:1 真人比例，全沉浸战锤战场）。</summary>
+        public bool Immersive => Mode == ScaleMode.Immersive;
+        /// <summary>房间级 4m MR 巨台模式（真实房间地板透视 + 保留深石底座）。</summary>
+        public bool RoomTable => Mode == ScaleMode.RoomTable;
+        /// <summary>房间级 4m MR 巨台缩放：外沿约 3.92m × 3.38m，深石底座厚约 11.7cm，骑士高约 18~22cm。</summary>
+        public const float RoomScale = 2.25f;
+        const float RoomFrontGap = 0.30f;
+        /// <summary>亲临 2.0 视角高度模式：true = 城头高点俯瞰指挥，false = 1.7m 贴地随军。</summary>
+        public bool Overlook { get; private set; } = true;
+        public const float OverlookLift = 4.8f;
         /// <summary>真人比例时的放大倍数：1 码（沙盘本地 1 cm × BoardScale）对应 0.9144 米。</summary>
         public static float LifeScale => 0.9144f / (BoardMap.Yard * BoardMap.BoardScale);
         /// <summary>这一帧别动沙盘（手里正拖着部队时由 WarGame 设）。</summary>
@@ -64,8 +75,10 @@ namespace WarTable.XR
         float armT;
         // 放大模式：战场正滑向新的位置（slideFrom → slideTo，0.6 秒，先快后慢）
         Vector3 slideFrom, slideTo; float slideT = -1f; const float SlideDur = 0.6f;
-        /// <summary>战场正在滑动（界面层这时不接受下一次点图）。</summary>
-        public bool Sliding => slideT >= 0f;
+        // 桌面 <-> 房间级 4m 巨台平滑展开/收回过渡（0.45 秒，不黑屏）
+        TrayPose animFrom, animTo; float animT = -1f; const float RoomAnimDur = 0.45f;
+        /// <summary>战场正在滑动或缩放过渡（界面层这时不接受下一次切换/点图）。</summary>
+        public bool Sliding => slideT >= 0f || animT >= 0f;
 
         /// <summary>把手的世界位置：0 = 左，1 = 右。靠玩家一侧边框的正中并排两个，左右各离中线 20 cm（本地，随沙盘缩放）。
         /// 沙盘本地：玩家一侧是 +z，玩家面朝 −z，左手边是 +x。</summary>
@@ -78,8 +91,8 @@ namespace WarTable.XR
         /// <summary>这一侧的手正靠在把手上（界面层把把手提亮）。</summary>
         public bool HandleHot(int side) => side == 0 ? hotL : hotR;
 
-        /// <summary>一个捏点是否在某个把手上（WarGame 据此不把这一捏交给战场）。</summary>
-        public bool OnHandle(Vector3 p) => Placed && !Immersive && (Vector3.Distance(p, Handle(0)) < Reach || Vector3.Distance(p, Handle(1)) < Reach);
+        /// <summary>一个捏点是否在某个把手上（WarGame 据此不把这一捏交给战场）。仅桌面模式有效。</summary>
+        public bool OnHandle(Vector3 p) => Placed && Mode == ScaleMode.Table && (Vector3.Distance(p, Handle(0)) < Reach || Vector3.Distance(p, Handle(1)) < Reach);
 
         readonly TrayGrab grab = new();
         bool xr => input && input.Active;
@@ -92,7 +105,7 @@ namespace WarTable.XR
         public void Unplace()
         {
             if (!xr || !Placed) return;
-            if (Immersive) { Immersive = false; Pose = tablePose; slideT = -1f; }
+            if (Mode != ScaleMode.Table) { Mode = ScaleMode.Table; Overlook = true; Pose = tablePose; slideT = -1f; animT = -1f; }
             hadPose = true; Placed = false; Grabbing = false; EasyMove = false; oneHand = -1; armT = 0f;
             if (board) board.gameObject.SetActive(false);
         }
@@ -113,12 +126,26 @@ namespace WarTable.XR
         /// <summary>模拟层的一点（码）在沙盘本地的位置（米，沙盘缩放之前）：x 取反，高度取地形。</summary>
         static Vector3 LocalOf(double x, double z) => new Vector3(-(float)x, BoardMap.Height(-(float)x, (float)z), (float)z) * BoardMap.Yard;
 
-        /// <summary>放大模式下，让模拟层的 (x, z) 这一点正好在玩家脚下（真实地板上）时，沙盘该在哪。</summary>
-        Vector3 PosFor(double x, double z, float yaw, float scale)
+        /// <summary>放大模式下，让模拟层的 (x, z) 这一点正好在玩家脚下（支持城头抬升 liftMeters）时，沙盘该在哪。</summary>
+        Vector3 PosFor(double x, double z, float yaw, float scale) => PosFor(x, z, yaw, scale, Overlook ? OverlookLift : 0f);
+
+        Vector3 PosFor(double x, double z, float yaw, float scale, float liftMeters)
         {
             var h = input.Head;
             var local = LocalOf(x, z) * (BoardMap.BoardScale * scale);
-            return new Vector3(h.x, FloorY(), h.z) - Quaternion.Euler(0f, yaw, 0f) * local;
+            return new Vector3(h.x, FloorY() - liftMeters, h.z) - Quaternion.Euler(0f, yaw, 0f) * local;
+        }
+
+        /// <summary>亲临 2.0：在城头 4m 俯瞰与 1.7m 贴地随军之间 0.6s 平滑垂直升降切换（不转向防晕）。</summary>
+        public void SetOverlook(bool high)
+        {
+            if (!Immersive || Overlook == high) return;
+            Overlook = high;
+            var (sx, sz) = StandingOn();
+            slideFrom = Pose.pos;
+            slideTo = PosFor(sx, sz, Pose.yaw, Pose.scale, high ? OverlookLift : 0f);
+            slideT = 0f;
+            Debug.Log($"[WT-IN] overlook {high}");
         }
 
         /// <summary>玩家现在站在模拟层的哪一点（码）。</summary>
@@ -150,28 +177,65 @@ namespace WarTable.XR
             followX = System.Math.Clamp(x, -BoardMap.HalfX + 2, BoardMap.HalfX - 2); followZ = System.Math.Clamp(z, -BoardMap.HalfZ + 2, BoardMap.HalfZ - 2);
         }
 
-        /// <summary>
-        /// 进 / 出放大模式。进：记下桌面上的位置，沙盘放大到真人比例铺在地板上，玩家站在己方阵后（底线往里 12 码），面朝敌军；
-        /// 出：回到原来桌面上的位置和大小。返回是否切换成功。
-        /// </summary>
-        public bool SetImmersive(bool on)
+        TrayPose RoomPoseForHead()
         {
-            if (!xr || !Placed || on == Immersive) return false;
-            Grabbing = false; oneHand = -1; slideT = -1f;
-            if (on)
+            var f = input.cam.transform.forward; f.y = 0f; f = f.sqrMagnitude < 1e-4f ? Vector3.forward : f.normalized;
+            float yaw = Mathf.Atan2(-f.x, -f.z) * Mathf.Rad2Deg;
+            Vector3 h = input.Head;
+            // 巨台近侧石边落于玩家前方 30cm 真实地面上（Apply 在 !Immersive 时自动叠 lift * scale 使底面严丝贴地）
+            Vector3 pos = new Vector3(h.x, FloorY(), h.z) + f * (halfZ * RoomScale + RoomFrontGap);
+            return new TrayPose { pos = pos, yaw = yaw, scale = RoomScale };
+        }
+
+        /// <summary>
+        /// 切换三档空间尺度：桌面微缩（Table） / 房间级 4m MR 巨台（RoomTable） / 1:1 全沉浸（Immersive）。
+        /// 仅在离开 Table 时保存 tablePose，保证三档循环退回时严格回到初始桌面位置与缩放。
+        /// </summary>
+        public bool SetScaleMode(ScaleMode target, bool instant = false)
+        {
+            if (!xr || !Placed || target == Mode) return false;
+            var prev = Mode;
+            if (prev == ScaleMode.Table) tablePose = Pose;
+            Grabbing = false; oneHand = -1; slideT = -1f; animT = -1f;
+
+            if (target == ScaleMode.RoomTable)
             {
-                tablePose = Pose;
+                var dest = RoomPoseForHead();
+                Mode = ScaleMode.RoomTable;
+                Overlook = true;
+                if (instant || prev == ScaleMode.Immersive) { Pose = dest; Apply(); }
+                else { animFrom = Pose; animTo = dest; animT = 0f; }
+            }
+            else if (target == ScaleMode.Immersive)
+            {
                 var f = input.cam.transform.forward; f.y = 0; f = f.sqrMagnitude < 1e-4f ? Vector3.forward : f.normalized;
                 float yaw = Mathf.Atan2(-f.x, -f.z) * Mathf.Rad2Deg, s = LifeScale;
-                Immersive = true;
-                // 站于蓝方内城门石道中央 (0, 40.5)：避开首发骑士 (0, 29.0) 与主堡内部 (0, 49.0)，前望宽阔己方军阵与战场
-                Pose = new TrayPose { pos = PosFor(0, 40.5, yaw, s), yaw = yaw, scale = s };
+                Mode = ScaleMode.Immersive;
+                Overlook = true;
+                // 亲临 2.0：默认站在蓝方内城门楼上方高点 (0, 44.0) 俯瞰己方防线与三路主战场
+                Pose = new TrayPose { pos = PosFor(0, 44.0, yaw, s, OverlookLift), yaw = yaw, scale = s };
+                Apply();
             }
-            else { Immersive = false; Pose = tablePose; }
-            Apply();
-            Debug.Log($"[WT-IN] immersive {(on ? "on" : "off")} scale={Pose.scale:0.0} y={Pose.pos.y:0.00} head={input.Head.y:0.00} floorSet={MRRig.FloorSet}");
+            else
+            {
+                Mode = ScaleMode.Table;
+                Overlook = true;
+                if (prev == ScaleMode.RoomTable && !instant)
+                {
+                    animFrom = Pose; animTo = tablePose; animT = 0f;
+                }
+                else
+                {
+                    Pose = tablePose;
+                    Apply();
+                }
+            }
+            Debug.Log($"[WT-IN] scale-mode {Mode} scale={Pose.scale:0.00} y={Pose.pos.y:0.00} head={input.Head.y:0.00} floorSet={MRRig.FloorSet}");
             return true;
         }
+
+        /// <summary>兼容旧两态接口：true 切 1:1 全沉浸，false 回桌面微缩。</summary>
+        public bool SetImmersive(bool on) => SetScaleMode(on ? ScaleMode.Immersive : ScaleMode.Table, true);
 
         float shadowT;
         /// <summary>
@@ -191,7 +255,7 @@ namespace WarTable.XR
             var head = input.Head;
             for (int i = 0; i < 4; i++)
                 far = Mathf.Max(far, Vector3.Distance(head, board.TransformPoint(new Vector3((i & 1) == 0 ? hx : -hx, 0f, (i & 2) == 0 ? hz : -hz))));
-            float dist = Mathf.Clamp(far + 0.15f, 1.0f, 8f);
+            float dist = Mathf.Clamp(far + (RoomTable ? 0.25f : 0.15f), 1.0f, RoomTable ? 9.5f : 8f);
             if (Mathf.Abs(asset.shadowDistance - dist) > 0.05f * dist) asset.shadowDistance = dist;
         }
 
@@ -217,6 +281,21 @@ namespace WarTable.XR
             }
             else armT = 0f;
             if (!Placed) return;
+
+            if (animT >= 0f)
+            {
+                animT += Time.deltaTime;
+                float u = Mathf.Clamp01(animT / RoomAnimDur);
+                u = 1f - (1f - u) * (1f - u) * (1f - u);
+                Pose = new TrayPose
+                {
+                    pos = Vector3.Lerp(animFrom.pos, animTo.pos, u),
+                    yaw = Mathf.LerpAngle(animFrom.yaw, animTo.yaw, u),
+                    scale = Mathf.Lerp(animFrom.scale, animTo.scale, u),
+                };
+                Apply();
+                if (animT >= RoomAnimDur) animT = -1f;
+            }
 
             if (Immersive)
             {
@@ -248,6 +327,15 @@ namespace WarTable.XR
                     p.pos.y = Mathf.Lerp(p.pos.y, want, 1f - Mathf.Exp(-Time.deltaTime * 3f));
                 }
                 Pose = p; Apply();
+                pinchWas[0] = l.tracked && l.pinch; pinchWas[1] = r.tracked && r.pinch;
+                return;
+            }
+
+            if (RoomTable)
+            {
+                // 房间级 4m MR 巨台稳固铺在地板上，禁用桌面把手误抓防抖
+                hotL = hotR = false; Grabbing = false; smoothInit = false;
+                ActiveHandleRayPoint = null; ActiveHandleRayHand = -1;
                 pinchWas[0] = l.tracked && l.pinch; pinchWas[1] = r.tracked && r.pinch;
                 return;
             }

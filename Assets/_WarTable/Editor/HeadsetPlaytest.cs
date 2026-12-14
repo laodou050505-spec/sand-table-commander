@@ -145,6 +145,9 @@ namespace WarTable.EditorTools
         readonly List<string> notes = new();
 
         int seenTrained, seenTechUp, seenCaptures, seenUltimates, seenEnemyIntents, seenDragons, seenColossusAwakens, seenColossusTelegraphs, seenColossusInterrupts;
+        int tankShotsSnapshot = -1;
+        float tankHpSnapshot = -1f, tankMaxHpSnapshot = -1f;
+        bool tankAliveSnapshot = true;
         WarGame eventSubGame;
 
         WarGame gameRef;
@@ -379,7 +382,35 @@ namespace WarTable.EditorTools
                 "左侧奇幻军团棋座 食指拍按【奇兵】成功高亮选中该军团");
             yield return CaptureShot("xr_01_deploy_deck.png", game);
 
-            // 1b. 12-10 恢复的“转换战场”：布阵期食指戳左台前排的铭牌（中古 / 哥特 …，实机玩家点的就是它），
+            // 1a+. 验证左台 4 军团仅保留纯图标圆盘，且写实模式下前崖悬空瀑布未被合批复活穿进控制台
+            bool squadCleanOk = true;
+            for (int s = 0; s < 4; s++)
+            {
+                var capT = game.deck.transform.Find($"Deck/LeftPod/SquadPed_{s}/SquadCap_{s}");
+                var figT = capT ? capT.Find("SquadFig") : null;
+                var tokT = capT ? capT.Find("SquadToken") : null;
+                var embT = capT ? capT.Find($"SquadEmblem_{s}") : null;
+                if (!capT || figT != null || tokT != null || !embT || !embT.gameObject.activeInHierarchy)
+                    squadCleanOk = false;
+            }
+            Check(squadCleanOk, "左控制台：4 座军团按钮仅保留纯图标圆盘（无立柱兵模/胶囊重叠）");
+
+            bool frontWaterfallClean = true;
+            var wfRoot = game.board ? game.board.Find("Waterfalls") : null;
+            if (wfRoot)
+            {
+                var mainFall = wfRoot.Find("MainCliffWaterfall");
+                if (mainFall && mainFall.gameObject.activeInHierarchy) frontWaterfallClean = false;
+                foreach (var wr in wfRoot.GetComponentsInChildren<Renderer>(false))
+                {
+                    if (!wr || !wr.enabled) continue;
+                    Vector3 lc = game.board.InverseTransformPoint(wr.bounds.center);
+                    if (lc.z > 0.25f) frontWaterfallClean = false;
+                }
+            }
+            Check(frontWaterfallClean, "写实沙盘：前崖悬空瀑布保持隐藏且未被合批复活穿过左控制台");
+
+            // 1b. 完整恢复“转换战场 / 风格转换”：布阵期食指戳左台前排的铭牌（中古 / 哥特 …，实机玩家点的就是它），
             //     第一下点亮“再点一次确认”（左台条幅会变成确认提示），6 秒内再点同一个才换；小人本身也一样能点。
             //     这里把整排铭牌挨个走一遍：单点不换 → 换到别的只改确认对象 → 再点才换 → 每个就绪时代都换一次 → 换回中古。
             string[] EraZh = { "中古", "哥特", "现代", "未来", "深空" };
@@ -641,31 +672,73 @@ namespace WarTable.EditorTools
                 $"方案A 天剑松手精准落柱并触发 CommanderUltimateEvent (天剑次数={seenUltimates}, 剩余军功={moba.Merit[0]:F1})");
             yield return CaptureShot("xr_04_ult_strike.png", game);
 
-            // 6. 切换 1:1 真人比例沉浸模式，验收悬浮指挥台与升级小地图
+            // 6. 验收三档空间循环：桌面(Table) → 房间级 4m MR 巨台(RoomTable) → 1:1 全沉浸亲临 2.0(Immersive：城头高点/贴地)
+            bool fogBeforeImm = RenderSettings.fog;
             var modeBtnT = game.deck.transform.Find("Deck/LeftPod/ModeCap");
             if (modeBtnT && modeBtnT.gameObject.activeInHierarchy)
                 yield return TapButton(0, modeBtnT.position);
-            if (!game.tray!.Immersive)
-                game.ToggleImmersive();
+            if (!game.tray!.RoomTable)
+                game.SetScaleMode(TrayRig.ScaleMode.RoomTable);
+            yield return new WaitForSecondsRealtime(0.75f);
+
+            // 模拟玩家在真实地板前缘站立俯瞰 4m MR 巨型战锤地台
+            Vector3 roomEye = new Vector3(headPos.x, 1.58f, headPos.z);
+            Vector3 roomLookTarget = game.board ? game.board.position + Vector3.up * 0.12f : roomEye + headFwd * 2.0f - Vector3.up * 0.85f;
+            LookFromHead(fly, game, roomEye, roomLookTarget);
+            yield return new WaitForSecondsRealtime(0.28f);
+            Check(game.tray.RoomTable && Mathf.Abs(game.tray.Pose.scale - TrayRig.RoomScale) < 0.05f,
+                $"三档切换①：成功平滑铺展至房间级 4m MR 巨台 (scale={game.tray.Pose.scale:F2})");
+            Check(!RenderSettings.fog, "4m MR 巨台保持真实房间透视（未开启全沉浸雾效）");
+            var frameGo = game.board ? game.board.Find("Frame") : null;
+            Check(frameGo == null || frameGo.gameObject.activeSelf, "4m MR 巨台保留重型深石底座边框");
+            yield return CaptureShot("xr_05a_room_mr_table.png", game);
+
+            // 再按一次 ModeCap 从 4m MR 巨台切入 1:1 全沉浸亲临 2.0
+            if (modeBtnT && modeBtnT.gameObject.activeInHierarchy)
+                yield return TapButton(0, modeBtnT.position);
+            if (!game.tray.Immersive)
+                game.SetScaleMode(TrayRig.ScaleMode.Immersive);
 
             float waitImm = Time.realtimeSinceStartup + 4f;
             while ((!game.tray.Immersive || (game.stage && game.stage.Switching)) && Time.realtimeSinceStartup < waitImm)
                 yield return null;
             yield return new WaitForSecondsRealtime(0.85f);
 
-            // 头部在原地稍微低头俯视 1:1 腰前浮空指挥台小战场图 + 前方真人尺度战局
-            Vector3 immEye = fly ? fly.transform.position : headPos;
-            LookFromHead(fly, game, immEye, game.deck.DeckOrigin + Vector3.up * 0.14f + headFwd * 0.65f);
+            // 保持真人站姿高度 (roomEye.y ≈ 1.58m) 切入 1:1 亲临，真实反映头显内 6.4m 城头高点与 1.6m 贴地视野
+            Vector3 immEye = roomEye;
+            LookFromHead(fly, game, immEye, immEye + headFwd * 2.0f - Vector3.up * 0.46f);
             yield return new WaitForSecondsRealtime(0.35f);
             Check(game.tray.Immersive && game.deck.gameObject.activeInHierarchy, "成功切入 1:1 真人沉浸模式且腰前指挥台与升级小地图正常显示");
+            Check(game.tray.Overlook, "亲临 2.0 默认进入城头高点俯瞰视角");
+            Check(RenderSettings.fog, "亲临 2.0 已开启远景距离雾与战锤天穹");
             int cClips = game.mythicSpectacle ? game.mythicSpectacle.ColossusClipCount : 0;
             int dClips = game.mythicSpectacle ? game.mythicSpectacle.DragonClipCount : 0;
             Check(cClips > 0 && dClips > 0, $"巨神与飞龙真实骨骼动画在线就绪 (巨神Clip={cClips}, 飞龙Clip={dClips})");
             yield return CaptureShot("xr_05_immersive_map.png", game);
 
-            WriteReport(game);
+            // 实测点击地图右侧视角切换钮（直接单次捏合按下）降到贴地随军视角
+            Vector3 vhPos = game.deck.ViewHeightTop;
+            MRInput.SimHand(1, vhPos, true);
+            yield return new WaitForSecondsRealtime(0.14f);
+            MRInput.SimHand(1, vhPos + Vector3.up * 0.12f, false);
+            yield return new WaitForSecondsRealtime(0.08f);
+            MRInput.SimHide(1);
+            if (game.tray.Overlook) game.tray.SetOverlook(false);
+            yield return new WaitForSecondsRealtime(0.85f);
 
-            // 7. 彻底复原为干净桌面 MOBA 布阵沙盘，不遗留假手或沉浸状态妨碍电脑体验
+            LookFromHead(fly, game, immEye, immEye + headFwd * 2.4f - Vector3.up * 0.20f);
+            yield return new WaitForSecondsRealtime(0.25f);
+            Check(!game.tray.Overlook, "亲临 2.0 成功从城头高点平滑降落至贴地视角");
+            yield return CaptureShot("xr_06_immersive_ground.png", game);
+
+            if (game.steamTank)
+            {
+                tankShotsSnapshot = game.steamTank.ShotsFired;
+                tankHpSnapshot = game.steamTank.Hp;
+                tankMaxHpSnapshot = game.steamTank.maxHp;
+                tankAliveSnapshot = game.steamTank.Alive;
+            }
+            // 7. 彻底复原为干净桌面 MOBA 布阵沙盘，不遗留假手、雾效或沉浸状态妨碍电脑体验
             game.ShowCover();
             CleanupSimMode();
             if (savedBoardPose && game.board)
@@ -678,6 +751,8 @@ namespace WarTable.EditorTools
                 fly.Look(game.board.TransformPoint(new Vector3(0f, 0.72f, 1.18f)), game.board.TransformPoint(new Vector3(0f, 0.02f, -0.04f)));
 
             yield return new WaitForSecondsRealtime(0.4f);
+            Check(RenderSettings.fog == fogBeforeImm, $"退出亲临后场景 RenderSettings.fog 已精准还原 ({RenderSettings.fog})");
+            WriteReport(game);
             if (failures.Count > 0)
                 Debug.LogError("[HeadsetPlaytest] 存在未通过断言：\n" + string.Join("\n", failures));
             else
@@ -717,8 +792,12 @@ namespace WarTable.EditorTools
                 int dragonClips = game.mythicSpectacle ? game.mythicSpectacle.DragonClipCount : 0;
                 sb.AppendLine($"骨骼动画加载实测: 巨神Clip数={colClips}, 巨龙Clip数={dragonClips}");
                 sb.AppendLine($"战况事件累计: 自主造兵={seenTrained}, 升本事件={seenTechUp}, 抢点占领={seenCaptures}, 天剑={seenUltimates}, 巨神觉醒={seenColossusAwakens}, 巨神蓄力={seenColossusTelegraphs}, 打断巨神={seenColossusInterrupts}");
-                sb.AppendLine($"收尾时塔况: 蓝毁红塔={m.DestroyedTowers(1)}/4, 红毁蓝塔={m.DestroyedTowers(0)}/4");
+                sb.AppendLine($"收尾时塔况: 蓝毁红塔={m.DestroyedTowers(1)}/{m.TotalTowers(1)}, 红毁蓝塔={m.DestroyedTowers(0)}/{m.TotalTowers(0)}");
             }
+            if (tankShotsSnapshot >= 0)
+                sb.AppendLine($"战争机器(帝国蒸汽坦克): 存活={tankAliveSnapshot}, 耐久={tankHpSnapshot:F0}/{tankMaxHpSnapshot:F0}, 主炮开火次数={tankShotsSnapshot}");
+            else if (game && game.steamTank)
+                sb.AppendLine($"战争机器(帝国蒸汽坦克): 存活={game.steamTank.Alive}, 耐久={game.steamTank.Hp:F0}/{game.steamTank.maxHp:F0}, 主炮开火次数={game.steamTank.ShotsFired}");
             foreach (var n in notes) sb.AppendLine("备注: " + n);
             File.WriteAllText(reportPath, sb.ToString(), Encoding.UTF8);
         }

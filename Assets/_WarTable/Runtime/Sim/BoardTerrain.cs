@@ -16,14 +16,14 @@ namespace WarTable.Sim
         private readonly Wall? _siegeWall;
         public MobaState? Moba { get; set; }
 
-        public BoardTerrain(double half = BoardMap.Half) : base(half)
+        public BoardTerrain(double half = BoardMap.Half, bool campaign = false, bool siege = false) : base(half)
         {
             foreach (var h in BoardMap.Hills)
                 if (Math.Abs(h.x) <= half + 5 && Math.Abs(h.y) <= half + 2)
                     Hills.Add(new Hill { X = -h.x, Z = h.y, R = h.z, H = h.w });
-            if (BoardMap.SiegeEnabled)
+            if (campaign ? siege : BoardMap.SiegeEnabled)
                 _siegeWall = BoardMap.CreateSimWall();
-            if (BoardMap.MobaEnabled)
+            if (!campaign && BoardMap.MobaEnabled)
                 Moba = MobaState.CreateFromBoardMap();
         }
 
@@ -32,14 +32,14 @@ namespace WarTable.Sim
         public override double HillHeight(double x, double z)
         {
             double h = base.HillHeight(x, z);
-            if (BoardMap.MobaEnabled)
+            if (Moba != null)
             {
                 double mb = BoardMap.MobaFlatBlend(-(float)x, (float)z, out float targetY);
                 if (mb > 0.0) h += (targetY - h) * mb;
                 return h;
             }
-            if (!BoardMap.SiegeEnabled) return h;
-            double wb = BoardMap.WallBaseBlend(-(float)x, (float)z);
+            if (_siegeWall == null) return h;
+            double wb = BoardMap.WallBaseBlend(-(float)x, (float)z, true);
             if (wb > 0.0) h += (BoardMap.WallBaseY - h) * wb;
             return h;
         }

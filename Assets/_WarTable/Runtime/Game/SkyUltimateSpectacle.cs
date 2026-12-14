@@ -23,6 +23,7 @@ namespace WarTable.Game
 
         Transform boardRoot;
         Vector3 boardRestLocalPos;
+        float boardRestScaleX;
         bool hasBoardRest;
 
         GameObject rootGo;
@@ -71,15 +72,22 @@ namespace WarTable.Game
         static readonly int ImpactPulseId = Shader.PropertyToID("_ImpactPulse");
         static readonly int DissolveEdgeColorId = Shader.PropertyToID("_DissolveEdgeColor");
 
-        /// <summary>触发破塔/震地防晕微震（仅晃沙盘本体几毫米，严格共用 boardRestLocalPos）。</summary>
+        bool CanRestoreBoardRest()
+            => boardRoot && hasBoardRest
+            && boardRoot.lossyScale.x <= 10f
+            && Mathf.Abs(boardRoot.lossyScale.x - boardRestScaleX) < 0.05f
+            && (boardRoot.localPosition - boardRestLocalPos).sqrMagnitude < 0.02f;
+
+        /// <summary>触发破塔/震地防晕微震（仅晃沙盘本体几毫米，避开 1:1 沉浸模式与位移中沙盘防传送/防眩晕）。</summary>
         public void PulseBoardShake(Transform board, float duration = 0.35f, float amplitude = 0.0032f)
         {
-            if (!board) return;
-            if (!hasBoardRest || boardRoot != board)
+            if (!board || board.lossyScale.x > 10f) return;
+            if (!hasBoardRest || boardRoot != board || shakeLeft <= 0f || !CanRestoreBoardRest())
             {
-                if (boardRoot && hasBoardRest) boardRoot.localPosition = boardRestLocalPos;
+                if (CanRestoreBoardRest() && shakeLeft > 0f) boardRoot.localPosition = boardRestLocalPos;
                 boardRoot = board;
                 boardRestLocalPos = board.localPosition;
+                boardRestScaleX = board.lossyScale.x;
                 hasBoardRest = true;
             }
             shakeDur = Mathf.Max(0.05f, duration);
@@ -111,17 +119,15 @@ namespace WarTable.Game
             ApplyProgress(Mathf.Clamp01(progress01));
         }
 
-        /// <summary>清理或隐藏演示节点并确保沙盘位置精确还原。</summary>
+        /// <summary>清理或隐藏演示节点并安全还原沙盘微震偏移。</summary>
         public void HideAndReset()
         {
             playing = false;
             elapsed = -1f;
             shakeLeft = 0f;
-            if (boardRoot && hasBoardRest)
-            {
+            if (CanRestoreBoardRest())
                 boardRoot.localPosition = boardRestLocalPos;
-                hasBoardRest = false;
-            }
+            hasBoardRest = false;
             if (rootGo) rootGo.SetActive(false);
         }
 
@@ -164,8 +170,8 @@ namespace WarTable.Game
 
                 ApplyProgress(u);
 
-                // 命中瞬间仅轻轻晃动沙盘本体 3mm，绝对不晃玩家视角
-                if (boardRoot && hasBoardRest)
+                // 命中瞬间仅轻轻晃动沙盘本体 3mm，绝对不晃玩家视角（切模式/大位移后自动让位给 TrayRig）
+                if (CanRestoreBoardRest())
                 {
                     if (u >= 0.29f && u <= 0.56f)
                     {
@@ -184,10 +190,12 @@ namespace WarTable.Game
 
             if (anyShake && boardRoot && hasBoardRest && (!playing || elapsed < 0f || elapsed / Duration < 0.29f || elapsed / Duration > 0.56f))
             {
-                if (shakeLeft <= 0f)
+                if (shakeLeft <= 0f || !CanRestoreBoardRest())
                 {
+                    shakeLeft = 0f;
                     shakeAmp = 0f;
-                    boardRoot.localPosition = boardRestLocalPos;
+                    if (CanRestoreBoardRest()) boardRoot.localPosition = boardRestLocalPos;
+                    hasBoardRest = false;
                 }
                 else
                 {
@@ -203,7 +211,7 @@ namespace WarTable.Game
 
         void OnDestroy()
         {
-            if (boardRoot && hasBoardRest) boardRoot.localPosition = boardRestLocalPos;
+            if (CanRestoreBoardRest()) boardRoot.localPosition = boardRestLocalPos;
             if (rootGo) DestroyImmediate(rootGo);
             foreach (var m in ownedMaterials)
                 if (m) DestroyImmediate(m);
@@ -225,10 +233,11 @@ namespace WarTable.Game
 
         void Prepare(Transform board, Vector3 localTarget, bool allyBlue, bool goldenCollector = false)
         {
-            if (boardRoot && hasBoardRest && boardRoot != board) boardRoot.localPosition = boardRestLocalPos;
+            if (CanRestoreBoardRest() && boardRoot != board) boardRoot.localPosition = boardRestLocalPos;
             boardRoot = board;
             boardRestLocalPos = board.localPosition;
-            hasBoardRest = true;
+            boardRestScaleX = board.lossyScale.x;
+            hasBoardRest = board.lossyScale.x <= 10f;
             lastAllyBlue = allyBlue;
 
             if (allyBlue && goldenCollector)

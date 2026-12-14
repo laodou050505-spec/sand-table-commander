@@ -91,6 +91,10 @@ namespace WarTable.Game
         /// <summary>当前光标落于沙盘的模拟坐标（用于箭塔射程警戒阈值判定）与分路空降预览(-1西/+1东/0无)。</summary>
         public P2? cursorPoint;
         public int previewLane;
+        /// <summary>亲临 2.0 开关：收缩普通贴地圈线宽与透明度，去掉 10m 大荧光黄圈糊地感。</summary>
+        public bool immersive;
+        /// <summary>房间级 4m MR 巨台开关：适度收细普通圈与箭头，像精致桌面战棋桌游般克制。</summary>
+        public bool roomTable;
 
         float denyT = -9f;
         /// <summary>这一下不行（没选部队就点敌军、布阵时冲敌）：被看着的那支部队光环闪一下暗红。</summary>
@@ -132,7 +136,7 @@ namespace WarTable.Game
         }
 
         /// <summary>每帧（模拟步进之后）。cmd = null 时全部藏起来（封面、结算）。</summary>
-        public void Tick(BattleCommand cmd, bool deploying, Transform standard)
+        public void Tick(BattleCommand cmd, bool deploying, Transform standard, Battle expedition = null)
         {
             if (cmd == null || !board || !view) { HideAll(); return; }
             Init();
@@ -166,7 +170,7 @@ namespace WarTable.Game
                         Arrow("a" + key, ux, uz, -(float)it.Value.x, (float)it.Value.z, r, ic, it.Value.kind == "aim" ? (f.selected ? 0.8f : 0.5f) : f.selected ? 0.95f : 0.72f, t);
                     }
                     float a = f.selected ? 0.8f + 0.12f * Mathf.Sin(t * 4f) : f.hover ? 0.6f : focused ? 0.45f + 0.3f * Mathf.Sin(t * 4f) : 0.22f;
-                    Ring(key, ux, uz, r, f.selected ? 0.9f : 0.6f, f.selected ? Gold : Bone, a);
+                    Ring(key, ux, uz, r, f.selected ? 0.9f : 0.6f, f.selected ? Gold : Bone, a, keepAlpha: f.selected || focused);
                     if (pulses.TryGetValue(f.group, out var pl))
                     {
                         float k = (t - pl.t) / 0.6f;
@@ -190,6 +194,14 @@ namespace WarTable.Game
                     float flash = f.hover ? Mathf.Clamp01(1f - (t - denyT) / 0.35f) : 0f;   // 拒绝：闷一下暗红闪光
                     Ring(key, ux, uz, r * (1f + 0.15f * flash), f.hover ? 0.9f + 0.6f * flash : 0.5f, Blood, f.hover ? Mathf.Max(anySel ? 0.9f : 0.45f, flash) : 0.2f);
                 }
+            }
+            if (!deploying && expedition?.Boss is { Alive: true } boss && expedition.Exposed)
+            {
+                float x = -(float)boss.X, z = (float)boss.Z;
+                float remaining = Mathf.Clamp01((float)(expedition.BossPulse - expedition.Time) / Battle.WindupSeconds);
+                Color edge = expedition.ExpeditionChapter == 0 ? new Color(1, 0.28f, 0.07f) : new Color(1, 0.54f, 0.12f);
+                Ring("windupArea", x, z, Battle.PulseRadius, 0.60f, edge, 0.85f, important: true);
+                Ring("windupTimer", x, z, Battle.PulseRadius - 0.65f, 0.29f, Bone, 0.95f, remaining, important: true);
             }
             // 轻 RTS 战略资源据点地面归属高亮圈 + 巨神预警圈 + 敌塔射程圈
             if (cmd.Moba != null)
@@ -215,8 +227,8 @@ namespace WarTable.Game
                     float cz = (float)moba.ColossusTargetZ;
                     float r = (float)moba.ColossusRadius;
                     float pulse = 0.65f + 0.35f * Mathf.Sin(t * 11f);
-                    Ring("colossusWarnOuter", cx, cz, r, 0.82f, new Color(1.0f, 0.18f, 0.10f), 0.85f * pulse);
-                    Ring("colossusWarnInner", cx, cz, Mathf.Max(1.2f, r * (1f - u * 0.88f)), 0.72f, new Color(1.0f, 0.58f, 0.12f), 0.92f);
+                    Ring("colossusWarnOuter", cx, cz, r, 0.82f, new Color(1.0f, 0.18f, 0.10f), 0.85f * pulse, important: true);
+                    Ring("colossusWarnInner", cx, cz, Mathf.Max(1.2f, r * (1f - u * 0.88f)), 0.72f, new Color(1.0f, 0.58f, 0.12f), 0.92f, important: true);
                 }
 
                 // 敌方箭塔射程警戒圈（仅在己方接近或悬停拖兵意图靠近时浮现，避免满屏画圈花哨）
@@ -259,8 +271,8 @@ namespace WarTable.Game
                 float dux = -(float)deckAim.x, duz = (float)deckAim.z;
                 if (deckAim.isUlt)
                 {
-                    Ring("deckUltOuter", dux, duz, 12.5f, 1.35f, Gold, 0.85f + 0.12f * Mathf.Sin(t * 7f));
-                    Ring("deckUltInner", dux, duz, 5.8f + 0.6f * Mathf.Sin(t * 6f), 1.0f, Blood, 0.88f);
+                    Ring("deckUltOuter", dux, duz, 12.5f, 1.35f, Gold, 0.85f + 0.12f * Mathf.Sin(t * 7f), important: true);
+                    Ring("deckUltInner", dux, duz, 5.8f + 0.6f * Mathf.Sin(t * 6f), 1.0f, Blood, 0.88f, important: true);
                 }
                 else if (deckAim.isSquad)
                 {
@@ -380,8 +392,20 @@ namespace WarTable.Game
             return true;
         }
 
-        void Ring(string key, float ux, float uz, float r, float w, Color c, float a, float frac = 1f)
+        void Ring(string key, float ux, float uz, float r, float w, Color c, float a, float frac = 1f, bool important = false, bool keepAlpha = false)
         {
+            if (immersive)
+            {
+                w *= important ? 0.80f : 0.55f;
+                if (!important && key != "std" && key != "dragFoe" && key != "dragMoba" && key != "dragEnd" && !key.StartsWith("tut") && !key.StartsWith("deckSquad"))
+                    a *= keepAlpha ? 0.78f : 0.35f;
+            }
+            else if (roomTable)
+            {
+                w *= important ? 0.88f : 0.72f;
+                if (!important && !keepAlpha && key != "std" && key != "dragFoe" && key != "dragMoba" && key != "dragEnd" && !key.StartsWith("tut") && !key.StartsWith("deckSquad"))
+                    a *= 0.55f;
+            }
             if (SameGeom(key, 1, ux, uz, r, w, frac, c, a)) return;
             vs.Clear(); us.Clear();
             for (int i = 0; i <= Seg; i++)
@@ -454,8 +478,11 @@ namespace WarTable.Game
         {
             var p0 = new Vector2(x0, z0); var p1 = new Vector2(x1, z1); var d = p1 - p0; float len = d.magnitude;
             if (len < startGap + 6f) return;
-            float pulseA = a * (0.85f + 0.15f * Mathf.Sin(t * 5f));
-            if (SameGeom(key, 2, x0, z0, x1, z1, startGap, c, pulseA)) return;
+            float alpha = a * (immersive ? 0.78f : roomTable ? 0.88f : 1f);
+            float pulseA = alpha * (0.85f + 0.15f * Mathf.Sin(t * 5f));
+            float geomTag = startGap + (immersive ? 1000f : roomTable ? 500f : 0f);
+            if (SameGeom(key, 2, x0, z0, x1, z1, geomTag, c, pulseA)) return;
+            float wk = immersive ? 0.55f : roomTable ? 0.72f : 1f;
             d /= len; var side = new Vector2(-d.y, d.x);
             var s0 = p0 + d * startGap; var tip = p1 - d * 2f; var neck = tip - d * 3.2f;
             float shaft = (neck - s0).magnitude; int n = Mathf.Max(2, Mathf.CeilToInt(shaft / 2.5f));
@@ -463,13 +490,13 @@ namespace WarTable.Game
             for (int i = 0; i <= n; i++)
             {
                 var m = Vector2.Lerp(s0, neck, (float)i / n);
-                for (int j = 0; j < 2; j++) { var q = m + side * (j == 0 ? -0.9f : 0.9f); vs.Add(OnGround(q.x, q.y)); us.Add(new Vector2(j, 0.5f)); }
+                for (int j = 0; j < 2; j++) { var q = m + side * ((j == 0 ? -0.9f : 0.9f) * wk); vs.Add(OnGround(q.x, q.y)); us.Add(new Vector2(j, 0.5f)); }
             }
             Strip(n);
             int bi = vs.Count;
-            foreach (var q in new[] { tip, neck + side * 2.8f, neck - side * 2.8f }) { vs.Add(OnGround(q.x, q.y)); us.Add(new Vector2(0.5f, 0.5f)); }
+            foreach (var q in new[] { tip, neck + side * (2.8f * wk), neck - side * (2.8f * wk) }) { vs.Add(OnGround(q.x, q.y)); us.Add(new Vector2(0.5f, 0.5f)); }
             ts.AddRange(new[] { bi, bi + 1, bi + 2 });
-            Commit(key, c, pulseA, 2, x0, z0, x1, z1, startGap);
+            Commit(key, c, pulseA, 2, x0, z0, x1, z1, geomTag);
         }
 
         void Strip(int seg)

@@ -26,9 +26,11 @@ namespace WarTable.EditorTools
             var board = GameObject.Find(BoardBuilder.Root);
             if (!board) { Debug.LogError("[1209] 找不到沙盘根节点"); return; }
 
-            // 1 + 2：地形按新的布景平台原地重算
+            // 1 + 2：地形按新布局与自然丘陵重算，同步重建精简后的 MOBA 墙塔草与静态兵阵高度
             BoardMap.Pads = PropBuilder.ComputePads();
             RegenTerrain(board.transform);
+            MobaArenaBuilder.Build(board.transform);
+            ArmyPreview.Build();
             // 布景（PropBuilder.Build 自己只删除重建 Props，并重建 Ambient 飞鸟 / 粒子）
             PropBuilder.Build();
             // 3：草簇
@@ -75,6 +77,18 @@ namespace WarTable.EditorTools
             Vector3 L(float x, float y, float z) => board.TransformPoint(new Vector3(x, y, z) * BoardMap.Yard);
             var bg = new Color(0.36f, 0.36f, 0.38f);
             float H(float x, float z) => BoardMap.Height(x, z);
+            // 临时摆放战争机器（帝国重型蒸汽坦克）供全景与特写抓图，不保存进场景
+            GameObject previewTankHolder = null;
+            var tankPf = AssetDatabase.LoadAssetAtPath<GameObject>($"{WTArt.PrefabDir}/Imperial_SteamTank.prefab");
+            if (tankPf)
+            {
+                previewTankHolder = new GameObject("__TmpSteamTankShot");
+                var st = previewTankHolder.AddComponent<WarTable.Game.SteamTankController>();
+                st.ForcePreviewPose(board, tankPf);
+                float gyT = H(-5.5f, 34.0f);
+                WTCapture.Shot($"{dir}/g_steam_tank_close.png", L(-12.5f, gyT + 6.8f, 22.0f), L(-5.5f, gyT + 2.4f, 34.0f), 42f, 1600, 1000, bg);
+                WTCapture.Shot($"{dir}/g_steam_tank_side.png", L(5.5f, gyT + 3.8f, 31.5f), L(-5.5f, gyT + 2.2f, 34.0f), 40f, 1600, 1000, bg);
+            }
             // 风车
             WTCapture.Shot($"{dir}/a_windmill.png", L(-52f, H(-71f, 45f) + 16f, 30f), L(-71f, H(-71f, 45f) + 4f, 45f), 40f, 1600, 1000, bg);
             WTCapture.Shot($"{dir}/a_windmill_side.png", L(-60f, H(-71f, 45f) + 9f, 62f), L(-71f, H(-71f, 45f) + 4f, 45f), 44f, 1600, 1000, bg);
@@ -115,6 +129,9 @@ namespace WarTable.EditorTools
                 WTCapture.Shot($"{dir}/c_bird_close.png", bp + board.TransformDirection(new Vector3(0.03f, 0.015f, 0.05f)), bp, 40f, 1600, 1000, bg);
                 WTCapture.Shot($"{dir}/c_birds_mid.png", bp + board.TransformDirection(new Vector3(0.12f, 0.06f, 0.22f)), bp - board.up * 0.06f, 50f, 1600, 1000, bg);
             }
+            var tmpTankNode = board.Find("WarMachine_ImperialSteamTank");
+            if (tmpTankNode) Object.DestroyImmediate(tmpTankNode.gameObject);
+            if (previewTankHolder) Object.DestroyImmediate(previewTankHolder);
             Debug.Log($"[1209] 近景对照图 → {dir}（飞鸟群 {flocks.Length}）");
         }
 
@@ -188,7 +205,7 @@ namespace WarTable.EditorTools
     public static class BoardLightBaker
     {
         public const string TexPath = "Assets/_WarTable/Art/Generated/BoardLight.png";
-        const int W = 1024, H = 1024, TerrainLayer = 30, CasterLayer = 31;
+        const int TerrainLayer = 30, CasterLayer = 31;
         const float SunLen = 0.9f, AoLen = 0.04f, Lift = 0.0008f, SunSpreadDeg = 2.0f;
         static readonly string[] Skip = { "Armies", "Preview", "Water", "River", "Scatter", "Ambient", "Bird", "Smoke", "Flame", "Fire", "Cloud", "Mist", "Foam", "Decal", "Ember", "Ash", "Leaves", "Spark", "Burst", "Glow", "Halo", "Ring", "Shadow", "Fx", "FX", "HpBar", "Label", "Sign", "Badge",
             "IntactGroup", "RubbleGroup", "StructHpBar", "BallistaTurret", "SupplyProps", "AltarBannerPivot", "Waterfall", "Fall" };
@@ -204,19 +221,45 @@ namespace WarTable.EditorTools
             EditorSceneManager.SaveScene(board.scene);
         }
 
-        static bool Skipped(Transform t, Transform board)
+        [MenuItem("WarTable/地形/烘焙五时代光影")]
+        public static void BakeAll() => BakeEras(0);
+
+        [MenuItem("WarTable/海外风格工具/烘焙哥特至深空地面光影")]
+        public static void BakeOtherEras() => BakeEras(1);
+
+        static void BakeEras(int first)
+        {
+            if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            EditorSceneManager.OpenScene("Assets/_WarTable/Scenes/Board.unity", OpenSceneMode.Single);
+            var board = GameObject.Find(BoardBuilder.Root).transform;
+            var look = board.GetComponentInChildren<WarTable.Game.EraLook>(true);
+            var original = Settings.Era;
+            try
+            {
+                for (int era = first; era < Settings.Eras; era++)
+                {
+                    look.PreviewEra(era);
+                    Bake(board, era);
+                }
+            }
+            finally { look.PreviewEra(original); }
+        }
+
+        static bool Skipped(Transform t, Transform board, int era)
         {
             for (var c = t; c && c != board; c = c.parent)
             {
                 foreach (var k in Skip) if (c.name.IndexOf(k, System.StringComparison.Ordinal) >= 0) return true;
                 var eo = c.GetComponent<WarTable.Game.EraOnly>();
-                if (eo && !eo.ActiveIn(0)) return true;
+                if (eo && !eo.ActiveIn(era)) return true;
             }
             return false;
         }
 
-        public static void Bake(Transform board)
+        public static void Bake(Transform board, int era = 0)
         {
+            int W = era == 0 ? 1024 : 768, H = W;
+            string output = era == 0 ? TexPath : $"Assets/_WarTable/Resources/BoardLight_{era}.png";
             var sunGo = GameObject.Find("Sun");
             var sun = sunGo ? sunGo.GetComponent<Light>() : null;
             if (!sun) { Debug.LogError("[BoardLight] 没有主光 Sun"); return; }
@@ -242,8 +285,9 @@ namespace WarTable.EditorTools
                     if (!mr.enabled || !mr.gameObject.activeInHierarchy || lodSkip.Contains(mr)) continue;
                     var mf = mr.GetComponent<MeshFilter>();
                     if (!mf || !mf.sharedMesh || mf.sharedMesh.vertexCount < 3) continue;
-                    bool isTerrain = mr.transform == terrainTr;
-                    if (!isTerrain && Skipped(mr.transform, board)) continue;
+                    bool isTerrain = mr.transform == terrainTr ||
+                        (mr.transform.IsChildOf(terrainTr) && mf.sharedMesh.name.StartsWith("TerrainRidge_"));
+                    if (!isTerrain && Skipped(mr.transform, board, era)) continue;
                     var mat = mr.sharedMaterial;
                     if (!isTerrain && mat && (mat.renderQueue >= 2450 && !mat.name.Contains("Bush") || mat.name.Contains("Tuft") || mat.name.Contains("Water"))) continue;   // 透明件、草片不挡光（草丛叶团是裁切材质，照样挡）
                     var go = new GameObject("c") { layer = isTerrain ? TerrainLayer : CasterLayer };
@@ -311,11 +355,11 @@ namespace WarTable.EditorTools
                 var px = new Color32[W * H];
                 for (int k = 0; k < px.Length; k++) px[k] = new Color32((byte)Mathf.RoundToInt(Mathf.Clamp01(sunL[k]) * 255), (byte)Mathf.RoundToInt(Mathf.Clamp01(aoL[k]) * 255), 0, 255);
                 tex.SetPixels32(px); tex.Apply();
-                System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(TexPath));
-                System.IO.File.WriteAllBytes(TexPath, tex.EncodeToPNG());
+                System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(output));
+                System.IO.File.WriteAllBytes(output, tex.EncodeToPNG());
                 Object.DestroyImmediate(tex);
-                AssetDatabase.ImportAsset(TexPath);
-                var ti = (TextureImporter)AssetImporter.GetAtPath(TexPath);
+                AssetDatabase.ImportAsset(output);
+                var ti = (TextureImporter)AssetImporter.GetAtPath(output);
                 ti.sRGBTexture = false; ti.mipmapEnabled = true; ti.wrapMode = TextureWrapMode.Clamp; ti.filterMode = FilterMode.Bilinear;
                 ti.textureCompression = TextureImporterCompression.Compressed; ti.maxTextureSize = 1024;
                 var android = ti.GetPlatformTextureSettings("Android");
@@ -323,15 +367,18 @@ namespace WarTable.EditorTools
                 ti.SetPlatformTextureSettings(android);
                 ti.SaveAndReimport();
 
-                var blm = board.GetComponent<BoardLightMap>();
-                if (!blm) blm = board.gameObject.AddComponent<BoardLightMap>();
-                blm.map = AssetDatabase.LoadAssetAtPath<Texture2D>(TexPath);
-                // 地形本地坐标 = 沙盘本地（米）
-                blm.rect = new Vector4(x0 * Y, z0 * Y, 1f / (2f * BoardMap.HalfX * Y), 1f / (2f * BoardMap.HalfZ * Y));
-                blm.Push();
-                EditorUtility.SetDirty(blm);
+                if (era == 0)
+                {
+                    var blm = board.GetComponent<BoardLightMap>();
+                    if (!blm) blm = board.gameObject.AddComponent<BoardLightMap>();
+                    blm.map = AssetDatabase.LoadAssetAtPath<Texture2D>(output);
+                    // 地形本地坐标 = 沙盘本地（米）
+                    blm.rect = new Vector4(x0 * Y, z0 * Y, 1f / (2f * BoardMap.HalfX * Y), 1f / (2f * BoardMap.HalfZ * Y));
+                    blm.Push();
+                    EditorUtility.SetDirty(blm);
+                }
                 float avgSun = 0, avgAo = 0; foreach (var f in sunL) avgSun += f; foreach (var f in aoL) avgAo += f;
-                Debug.Log($"[BoardLight] 烘焙完成 {W}×{H}，挡光网格 {casters} 个，没打到地面 {noGround} 像素，用时 {(System.DateTime.Now - t0).TotalSeconds:0} 秒；平均受光 {avgSun / sunL.Length:0.00}，平均 AO {avgAo / aoL.Length:0.00} → {TexPath}");
+                Debug.Log($"[BoardLight] 烘焙完成 {W}×{H}，挡光网格 {casters} 个，没打到地面 {noGround} 像素，用时 {(System.DateTime.Now - t0).TotalSeconds:0} 秒；平均受光 {avgSun / sunL.Length:0.00}，平均 AO {avgAo / aoL.Length:0.00} → {output}");
             }
             finally
             {

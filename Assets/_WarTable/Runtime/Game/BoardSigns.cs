@@ -193,7 +193,16 @@ namespace WarTable.Game
                     var tex = isMobaBoard
                         ? GetMobaTileTex(f.team, gi, hot)
                         : (hot && hotSet != null && hotSet[ix] ? hotSet[ix] : (zh ? tilesZh : tilesEn)[ix]);
-                    var at = g.SimToWorld(f.x, g.Battle.Terrain!.Height(f.x, f.z) + 6.0, f.z);
+                    // 按棋子外观放大倍率自适配抬高旗牌挂点（原 1.75x 基线对应 6.0），避免 2.45x 骑兵头盔穿模
+                    float figMul = g.view ? g.view.CurrentFigureMul : BattleView.TableFigureMul;
+                    double flagLift = 6.0 * Mathf.Max(1f, figMul / 1.75f);
+                    if (f.team == BattleCommand.Foe && g.Battle?.Boss is { Alive: true } boss)
+                    {
+                        double dx = boss.X - f.x, dz = boss.Z - f.z;
+                        if (dx * dx + dz * dz < 18 * 18)
+                            flagLift = System.Math.Max(flagLift, g.Battle.Siege ? 11 : 17);
+                    }
+                    var at = g.SimToWorld(f.x, g.Battle.Terrain!.Height(f.x, f.z) + flagLift, f.z);
                     // 11-08 用户：直接用手把这支部队的旗牌拖到地方 → 捏住时旗牌跟着手的落点走，松手部队就开过去
                     var held = cmd.Pinch.Holding;
                     bool dragged = f.team == BattleCommand.Me && held.HasValue && held.Value.unit.kind == TargetKind.Own && GroupName(held.Value.unit.group) == f.group;
@@ -207,8 +216,9 @@ namespace WarTable.Game
                     float dist = Vector3.Distance(eye.position, at);
                     float pop = f.selected ? 1.12f + 0.03f * Mathf.Sin(t * 4f) : hot ? 1.06f : 1f;   // 主要靠换图，只轻轻放大
                     float scaleK = board.lossyScale.x / BoardMap.BoardScale;
-                    if (tray && tray.Immersive) scaleK = Mathf.Pow(scaleK, 0.62f);   // 11-16 沉浸：旗牌不跟着等比放大，否则近处的一块半米大
-                    float nearK = (tray && tray.Immersive) ? 1f : Mathf.Lerp(0.46f, 1f, Mathf.InverseLerp(0.18f, 0.72f, dist));
+                    bool expandedScale = tray && (tray.Immersive || tray.RoomTable);
+                    if (expandedScale) scaleK = Mathf.Pow(scaleK, 0.62f);   // 4m 巨台 / 1:1 沉浸：旗牌不跟着等比放大，否则近处的一块半米大
+                    float nearK = expandedScale ? 1f : Mathf.Lerp(0.46f, 1f, Mathf.InverseLerp(0.18f, 0.72f, dist));
                     // 11-08 用户：攻击看着像打不中 → 这支部队死了人，旗牌抖一下、闪一下（敌人掉人闪金、我军掉人闪红），远处也看得到
                     if (lastCount.TryGetValue(key, out int lc) && f.count < lc) lossT[key] = t;
                     lastCount[key] = f.count;
@@ -222,7 +232,7 @@ namespace WarTable.Game
                     tr.localScale = new Vector3(h * UiAspect.Of(tex, 0.78f), h, 1f);
                     // 没选中时敌军略淡；桌面近景未选中非悬停棋牌柔和半隐以免遮挡士兵动作
                     float baseA = f.team == BattleCommand.Me ? 1f : cmd.Selected.Count > 0 || f.hover ? 1f : 0.82f;
-                    float nearFade = (!f.selected && !hot && !dragged && !(tray && tray.Immersive) && dist < 0.38f)
+                    float nearFade = (!f.selected && !hot && !dragged && !expandedScale && dist < 0.38f)
                         ? Mathf.Lerp(0.66f, 1f, Mathf.InverseLerp(0.18f, 0.38f, dist)) : 1f;
                     float a = baseA * nearFade;
                     var c = f.selected ? new Color(1f, 0.93f, 0.7f, a) : new Color(1f, 1f, 1f, a);
@@ -281,8 +291,8 @@ namespace WarTable.Game
                 }
                 else
                 {
-                    // 桌面非 XR 预览及 1:1 沉浸模式下默认不悬空摆“操作·兵法”小签（防止穿帮挡视线），按 [I] 可随时展开完整卷轴
-                    if (DesktopPreview || (tray && tray.Immersive))
+                    // 桌面非 XR 预览、4m MR 巨台及 1:1 沉浸模式下默认不悬空摆“操作·兵法”小签（防止穿帮挡视线），按 [I] 可随时展开完整卷轴
+                    if (DesktopPreview || (tray && (tray.Immersive || tray.RoomTable)))
                     {
                         Show(legendTab, false);
                         Show(legend, false);
@@ -301,7 +311,7 @@ namespace WarTable.Game
             }
             else { Show(legend, false); Show(legendTab, false); }
 
-            if (!DesktopPreview && tray && tray.Placed && handleTex && !tray.Immersive)
+            if (!DesktopPreview && tray && tray.Placed && handleTex && !(tray.Immersive || tray.RoomTable))
             {
                 for (int i = 0; i < 2; i++)
                 {
@@ -323,7 +333,7 @@ namespace WarTable.Game
                 }
             }
             else { Show(handleL, false); Show(handleR, false); }
-            if (tray && tray.Immersive) { Show(handleL, false); Show(handleR, false); }   // 沉浸模式没有把手（双手在空中捏住就是抓战场）
+            if (tray && (tray.Immersive || tray.RoomTable)) { Show(handleL, false); Show(handleR, false); }   // 4m 巨台与沉浸模式不显近手把手
             ReadyButton(eye, tray, hz);
         }
 
@@ -341,11 +351,15 @@ namespace WarTable.Game
                              || (a != null && g.Battle.Moba.Fog.IsAgentVisibleTo(BattleCommand.Me, a, g.Battle));
                 if (a == null || !a.Alive || a.Gone || !fogOk) { Show(r, false); continue; }
                 float k = board.lossyScale.x / BoardMap.BoardScale;
-                if (g.tray && g.tray.Immersive) k = Mathf.Pow(k, 0.62f);
+                bool expandedScale = g.tray && (g.tray.Immersive || g.tray.RoomTable);
+                if (expandedScale) k = Mathf.Pow(k, 0.62f);
                 bool mounted = a.Mount != null && a.Mount.Alive;
-                var at = g.SimToWorld(a.X, a.Y + (mounted ? 5.2 : 4.0), a.Z) + Vector3.up * (0.003f * Mathf.Sin(t * 2.2f + team));
+                // 按当前棋子缩放倍数同步抬高主将“帅”字牌（原 1.75x 基线），防止大号骑将穿头
+                float figMul = g.view ? g.view.CurrentFigureMul : BattleView.TableFigureMul;
+                double genLift = (mounted ? 5.2 : 4.0) * Mathf.Max(1f, figMul / 1.75f);
+                var at = g.SimToWorld(a.X, a.Y + genLift, a.Z) + Vector3.up * (0.003f * Mathf.Sin(t * 2.2f + team));
                 float dist = Vector3.Distance(eye.position, at);
-                float nearK = (g.tray && g.tray.Immersive) ? 1f : Mathf.Lerp(0.48f, 1f, Mathf.InverseLerp(0.18f, 0.72f, dist));
+                float nearK = expandedScale ? 1f : Mathf.Lerp(0.48f, 1f, Mathf.InverseLerp(0.18f, 0.72f, dist));
                 var tr = r.transform; tr.SetPositionAndRotation(at, Quaternion.LookRotation(at - eye.position, Vector3.up));
                 float sz = 0.032f * k * nearK; tr.localScale = new Vector3(sz, sz, 1f);
                 r.GetPropertyBlock(mpb); mpb.SetTexture(MapId, tex); mpb.SetColor(ColorId, Color.white); r.SetPropertyBlock(mpb);

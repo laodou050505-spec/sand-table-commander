@@ -95,7 +95,7 @@ namespace WarTable.Game
         void BuildSparkLayer()
         {
             if (sparkPs) return;
-            sparkTex = new Texture2D(128, 128, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "HitSparkTex128" };
+            sparkTex = new Texture2D(128, 128, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "HitSparkTex128" };
             for (int y = 0; y < 128; y++)
             {
                 float ny = (y - 63.5f) / 63.5f;
@@ -144,7 +144,7 @@ namespace WarTable.Game
         void BuildFlareLayer()
         {
             if (flarePs) return;
-            flareTex = new Texture2D(128, 128, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "HitFlareTex128" };
+            flareTex = new Texture2D(128, 128, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "HitFlareTex128" };
             for (int y = 0; y < 128; y++)
             {
                 float ny = (y - 63.5f) / 63.5f;
@@ -159,6 +159,9 @@ namespace WarTable.Game
                     float vRay = Mathf.Exp(-Mathf.Abs(nx) * 14f) * Mathf.Clamp01(1f - Mathf.Abs(ny));
                     float diagRays = (Mathf.Exp(-Mathf.Abs(d1) * 18f) + Mathf.Exp(-Mathf.Abs(d2) * 18f)) * Mathf.Clamp01(1f - r * 1.1f) * 0.62f;
                     float a = Mathf.Clamp01(core * 0.92f + (hRay + vRay) * 0.78f + diagRays);
+                    // 保留亮芯，收短对角星芒，让外围光晕自然过渡到队色。
+                    float glow = Mathf.Exp(-r * r * 6f);
+                    a = Mathf.Lerp(a, Mathf.Clamp01(core + glow * 0.32f + hRay * 0.68f + vRay * 0.38f + diagRays * 0.24f), BoardLook.GrimLevel);
                     flareTex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
                 }
             }
@@ -178,8 +181,9 @@ namespace WarTable.Game
             var sh = flarePs.shape; sh.enabled = false;
             var col = flarePs.colorOverLifetime; col.enabled = true;
             var g = new Gradient();
-            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                      new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.14f), new GradientAlphaKey(0f, 1f) });
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(0.86f, 0.82f, 0.78f), 1f) },
+                      new[] { new GradientAlphaKey(0.55f, 0f), new GradientAlphaKey(1f, 0.09f),
+                              new GradientAlphaKey(0.28f, 0.46f), new GradientAlphaKey(0f, 1f) });
             col.color = g;
             var sz = flarePs.sizeOverLifetime; sz.enabled = true;
             sz.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.35f), new Keyframe(0.22f, 1.15f), new Keyframe(1f, 0.45f)));
@@ -194,7 +198,7 @@ namespace WarTable.Game
         void BuildEmberLayer()
         {
             if (emberPs) return;
-            emberTex = new Texture2D(128, 128, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "HitEmberTex128" };
+            emberTex = new Texture2D(128, 128, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "HitEmberTex128" };
             for (int y = 0; y < 128; y++)
             {
                 float ny = (y - 63.5f) / 63.5f;
@@ -249,7 +253,7 @@ namespace WarTable.Game
         {
             if (dustPs) return;
             // 128×128 多层柔散岩尘云雾团贴图：Alpha-Blend 压实接地体量感，彻底破除日光下全叠加过曝惨白
-            dustTex = new Texture2D(128, 128, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "HitDustTex128" };
+            dustTex = new Texture2D(128, 128, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "HitDustTex128" };
             for (int y = 0; y < 128; y++)
             {
                 float ny = (y - 63.5f) / 63.5f;
@@ -340,6 +344,14 @@ namespace WarTable.Game
         {
             if (!flarePs) BuildFlareLayer();
             if (!flarePs.isPlaying) flarePs.Play();
+            // 保留阵营色，按时代调整闪光的白热程度和衰减速度。
+            switch (Settings.Era)
+            {
+                case 1: life *= 1.22f; size *= 0.90f; break;
+                case 2: life *= 0.58f; size *= 0.76f; c = Color.Lerp(c, Color.white, 0.32f); break;
+                case 3: life *= 0.72f; c = Color.Lerp(c, new Color(0.73f, 0.95f, 1f), 0.25f); break;
+                case 4: size *= 0.85f; life *= 0.78f; break;
+            }
             var ep = new ParticleSystem.EmitParams
             {
                 startColor = c,
@@ -377,6 +389,16 @@ namespace WarTable.Game
             if (!ps) Build();
             if (!dustPs) BuildDustLayer();
             if (!dustPs.isPlaying) dustPs.Play();
+            Color soil = Settings.Era switch
+            {
+                1 => new Color(0.22f, 0.20f, 0.22f, col.a),
+                2 => new Color(0.54f, 0.43f, 0.31f, col.a),
+                3 => new Color(0.44f, 0.47f, 0.52f, col.a),
+                4 => new Color(0.31f, 0.20f, 0.15f, col.a),
+                _ => col
+            };
+            col = Color.Lerp(col, soil, 0.48f);
+            if (Settings.Era >= 3) { life *= 0.54f; size *= 0.72f; }
             var ep = new ParticleSystem.EmitParams { applyShapeToPosition = false };
             for (int i = 0; i < n; i++)
             {
@@ -432,7 +454,7 @@ namespace WarTable.Game
             decalQuad.RecalculateNormals();
 
             // 256×256 精密地面裂纹纹理：放射锯齿裂隙 + 焦土外晕 + 灼热中心余烬环
-            decalTex = new Texture2D(256, 256, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "HitDecalTex256" };
+            decalTex = new Texture2D(256, 256, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "HitDecalTex256" };
             for (int y = 0; y < 256; y++)
             {
                 for (int x = 0; x < 256; x++)
@@ -440,12 +462,16 @@ namespace WarTable.Game
                     float nx = (x - 127.5f) / 127.5f, ny = (y - 127.5f) / 127.5f;
                     float r = Mathf.Sqrt(nx * nx + ny * ny);
                     float ang = Mathf.Atan2(ny, nx);
-                    float crack = Mathf.Pow(Mathf.Abs(Mathf.Sin(ang * 7f + r * 6f)), 14f) * Mathf.Clamp01(1f - r * 1.05f);
-                    float crack2 = Mathf.Pow(Mathf.Abs(Mathf.Cos(ang * 11f - r * 4f)), 18f) * Mathf.Clamp01(1f - r * 1.25f) * 0.7f;
-                    float outerSoot = Mathf.Pow(Mathf.Clamp01(1f - r), 2.1f) * 0.78f;
-                    float emberRing = Mathf.Exp(-Mathf.Pow((r - 0.58f) * 10f, 2f)) * 0.52f;
-                    float a = Mathf.Clamp01(outerSoot + (crack + crack2) * 0.55f + emberRing);
-                    float lum = Mathf.Clamp01(0.75f + (crack + emberRing) * 0.35f);
+                    // 扭曲裂隙与焦边共用同一片噪声，避免贴花呈规则螺旋。
+                    float grain = Mathf.PerlinNoise(13f + nx * 8f, 21f + ny * 8f);
+                    float warp = Mathf.PerlinNoise(5f + nx * 3f, 9f + ny * 3f) - 0.5f;
+                    float radius = r + warp * 0.24f + (grain - 0.5f) * 0.09f;
+                    float fissure = Mathf.Abs(Mathf.Sin(ang * 6f + warp * 3f + grain));
+                    float crack = Mathf.Clamp01(1f - fissure * 5f) * Mathf.Clamp01(1.4f - r * 1.5f);
+                    float soot = Mathf.Clamp01(1f - radius * 1.35f);
+                    float rim = Mathf.Clamp01(1f - Mathf.Abs(radius - 0.51f) * 12f) * grain;
+                    float a = Mathf.Clamp01(soot * (0.6f + grain) + crack + rim * 0.72f) * Mathf.Clamp01((1f - r) * 6f);
+                    float lum = Mathf.Clamp01(0.82f + rim * 0.35f - crack * 0.52f);
                     decalTex.SetPixel(x, y, new Color(lum, lum * 0.96f, lum * 0.90f, a));
                 }
             }
@@ -557,7 +583,10 @@ namespace WarTable.Game
         {
             var mr = decals[i]; if (!mr) return;
             float fade = Mathf.Clamp01(1f - u * u);
-            var c = decalCol[i]; c.a *= fade;
+            var c = decalCol[i];
+            float heat = Mathf.Clamp01(1f - u * 5f);
+            c = Color.Lerp(c, c.b > c.r ? new Color(0.19f, 0.61f, 0.86f, c.a) : new Color(0.95f, 0.32f, 0.055f, c.a), heat * heat);
+            c.a *= fade;
             float pop = u < 0.1f ? Mathf.Lerp(0.45f, 1f, u / 0.1f) : Mathf.Lerp(1f, 0.85f, u);
             mr.transform.localScale = new Vector3(decalScale[i] * pop, 1f, decalScale[i] * pop);
             decalMpb.Clear();

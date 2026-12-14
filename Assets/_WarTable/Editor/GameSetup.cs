@@ -78,6 +78,8 @@ namespace WarTable.EditorTools
             if (!terrain.TryGetComponent<MeshCollider>(out var col)) col = terrain.AddComponent<MeshCollider>();
             col.sharedMesh = terrain.GetComponent<MeshFilter>().sharedMesh;
             view.terrainCollider = col;
+            SiegeWallBuilder.Build(board);
+            CampaignSceneryBuilder.Bind(go);
             view.gateView = board.GetComponentInChildren<SiegeGateView>(true);
             view.mobaView = board.GetComponentInChildren<MobaArenaView>(true);
             // 11-11：时代的场景差异（哥特 = 焦灰荒原、布景压暗偏冷）
@@ -308,6 +310,12 @@ namespace WarTable.EditorTools
                 var ps = pgo.AddComponent<PhotoStudioController>();
                 ps.game = game;
                 game.photoStudio = ps;
+
+                // 实战战争机器：帝国重型蒸汽坦克预制体绑定（确保随场景直接打入 Android/PICO 包体）
+                var stGo = new GameObject("SteamTankController"); stGo.transform.SetParent(go.transform, false);
+                var st = stGo.AddComponent<WarTable.Game.SteamTankController>();
+                st.tankPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{WTArt.PrefabDir}/Imperial_SteamTank.prefab");
+                game.steamTank = st;
             }
             // 11-16 用户：交互要“一看就会”→ 指挥台：正中大按钮（放好了 / 开战）、左边五个风格小人、最左沉浸开关；只认手，不靠眼睛
             {
@@ -435,7 +443,16 @@ namespace WarTable.EditorTools
             var pxr = origin.gameObject.AddComponent<ByteDance.PICO.XR.PXR_Manager>();
             pxr.eyeTracking = true;
             var pc = ByteDance.PICO.XR.PXR_ProjectSetting.GetProjectConfig();
-            if (pc != null) { pc.handTracking = true; pc.eyeTracking = true; pc.videoSeeThrough = true; EditorUtility.SetDirty(pc); }
+            if (pc != null)
+            {
+                // Match the loader settings when recreating the XR origin during packaging.
+                pxr.sharpeningMode = pc.qualitySharpening ? ByteDance.PICO.XR.SharpeningMode.Quality :
+                    pc.normalSharpening ? ByteDance.PICO.XR.SharpeningMode.Normal : ByteDance.PICO.XR.SharpeningMode.None;
+                pc.handTracking = true;
+                pc.eyeTracking = true;
+                pc.videoSeeThrough = true;
+                EditorUtility.SetDirty(pc);
+            }
             origin.gameObject.AddComponent<MRRig>().cam = cam;
             return cam;
         }

@@ -24,6 +24,8 @@ namespace WarTable
 
         PlayableGraph graph;
         Dictionary<string, AnimationClip> byName;
+        // Unity names generated .anim assets after their file, e.g. s_kd_footman_Walk.
+        static readonly string[] locomotion = { "Walk", "Run", "Walkbackwards", "Tripo_run", "Tripo_walk" };
 
         public AnimationClip Get(string name)
         {
@@ -34,7 +36,11 @@ namespace WarTable
                 {
                     if (!c) continue;
                     int bar = c.name.LastIndexOf('|');
-                    byName[bar >= 0 ? c.name.Substring(bar + 1) : c.name] = c;
+                    string key = bar >= 0 ? c.name.Substring(bar + 1) : c.name;
+                    byName[key] = c;
+                    if (bar < 0)
+                        foreach (string gait in locomotion)
+                            if (key.EndsWith("_" + gait, System.StringComparison.Ordinal)) byName.TryAdd(gait, c);
                 }
             }
             return byName.TryGetValue(name, out var clip) ? clip : null;

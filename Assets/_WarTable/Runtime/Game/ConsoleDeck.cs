@@ -52,7 +52,7 @@ namespace WarTable.Game
         /// <summary>MOBA 模式开关：启用左侧 4 主力军团棋座 + 正中天剑 + 右侧全时段 35 功援军星门台。</summary>
         [System.NonSerialized] public bool mobaMode;
 
-        public event System.Action OnReady, OnFight, OnMode;
+        public event System.Action OnReady, OnFight, OnMode, OnViewHeight;
         public event System.Action<int> OnEra, OnOrder;
         /// <summary>在小战场图上点了一处（模拟层坐标，码）。</summary>
         public event System.Action<double, double> OnMapPick;
@@ -69,6 +69,9 @@ namespace WarTable.Game
         public Vector3 MainTop => mainCap ? mainCap.position : transform.position;
         /// <summary>指挥台正中原点（用于防穿模位置校验）。</summary>
         public Vector3 DeckOrigin => frame.origin;
+        /// <summary>亲临 2.0：登城 4m / 贴地 1.7m 视角切换按钮位置与小战场图中心。</summary>
+        public Vector3 ViewHeightTop => viewCap ? viewCap.position : frame.origin;
+        public Vector3 MapCenterWorld => mapT ? mapT.position : frame.origin;
         /// <summary>MOBA 王牌天剑大钮帽顶位置。</summary>
         public Vector3 UltButtonTop => mainCap ? mainCap.position : frame.origin;
         /// <summary>轻 RTS 科技升本按钮帽顶位置。</summary>
@@ -132,6 +135,7 @@ namespace WarTable.Game
                 => cap && cap.gameObject.activeInHierarchy && Vector3.Cross(r.direction, cap.position - r.origin).magnitude < rad;
 
             if (HitCap(ray, mainCap, MainR * 1.48f)) return true;
+            if (HitCap(ray, viewCap, ModeR * 1.48f)) return true;
             if (HitCap(ray, mobaStanceCap, 0.019f * 1.48f)) return true;
             if (HitCap(ray, mobaTechCap, 0.019f * 1.48f)) return true;
             if (HitCap(ray, mobaLaneCap, OrderR * 1.48f)) return true;
@@ -148,8 +152,8 @@ namespace WarTable.Game
         const float LeftX = 0.175f, RightX = 0.145f;
         const float LeftShellCenterX = -0.084f, RightShellCenterX = 0.114f;
         const float MobaAuxOffsetX = 0.066f;
-        // MOBA 布阵期：左台前缘一条 5 时代小人横排（居中于 LeftShellCenterX，退到军团棋座前 3.4cm 免得压模）
-        const float EraMobaX0 = LeftShellCenterX - 2f * 0.038f, EraMobaStep = 0.038f, EraMobaZ = -0.034f;
+        // MOBA 布阵期：左台前缘一条 5 时代风格转换横排（居中于 LeftShellCenterX，前移至 z=-0.044f 让出军团图标圆盘免得压模）
+        const float EraMobaX0 = LeftShellCenterX - 2f * 0.038f, EraMobaStep = 0.038f, EraMobaZ = -0.044f;
         // 桌面隐藏 1:1 键时 4 座军团钮与右翼 4 枚征兵钮呈世界坐标严格镜像对称；XR 启用 ModeCap 时 5 钮等距居中于左翼石台内
         static readonly float[] SquadXsDesktop = { -0.162f, -0.110f, -0.058f, -0.006f };
         static readonly float[] SquadXsXr = { -0.132f, -0.084f, -0.036f, 0.012f };
@@ -157,11 +161,12 @@ namespace WarTable.Game
         float[] CurrentSquadXs => (mr && mr.Active) ? SquadXsXr : SquadXsDesktop;
         const float LipY = -0.0118f, LipZ = -0.046f, LipTilt = 53f;
         const float FollowDist = 0.50f, FollowDrop = 0.36f, FollowMove = 0.45f, FollowTurn = 70f, FloatTilt = 22f;
-        const float MapW = 0.22f, MapH = MapW * BoardMap.HalfZ / BoardMap.HalfX, MapTilt = 50f;
+        const float FollowDistImm = 0.52f, FollowDropImm = 0.44f, FloatTiltImm = 26f, ImmDeckScale = 0.82f;
+        const float MapW = 0.22f, MapH = MapW * BoardMap.HalfZ / BoardMap.HalfX, MapTilt = 50f, MapTiltImm = 38f;
 
-        Transform root, mainPod, mainCap, leftPod, rightPod, modeCap, mobaLaneCap, mobaStanceCap, mobaTechCap, mobaStanceBase, mobaTechBase, mapT, pin, dragOrb, ultCrystalSpire;
-        Renderer mainLabel, modeLabel, mapR, dragOrbR, dragOrbRingR, dragOrbFlareR, mobaLaneIconR, mobaStanceIconR, mobaTechIconR, ultCrystalR, modeIconR;
-        Renderer[] ultCrystalRs;
+        Transform root, mainPod, mainCap, leftPod, rightPod, modeCap, mobaLaneCap, mobaStanceCap, mobaTechCap, mobaStanceBase, mobaTechBase, mapT, pin, dragOrb, ultCrystalSpire, viewCap;
+        Renderer mainLabel, modeLabel, mapR, dragOrbR, dragOrbRingR, dragOrbFlareR, mobaLaneIconR, mobaStanceIconR, mobaTechIconR, ultCrystalR, modeIconR, viewIconR;
+        Renderer[] ultCrystalRs, viewCapR;
         LineRenderer dragBeam;
         Mesh dragCrystalMesh;
         Material dragFlareMat;
@@ -172,8 +177,8 @@ namespace WarTable.Game
         readonly Renderer[][] eraRends = new Renderer[Settings.Eras][], pedRends = new Renderer[Settings.Eras][], orderRends = new Renderer[3][];
         Renderer[] mainCapR, modeCapR, mobaLaneR, mobaStanceR, mobaTechR;
 
-        // MOBA 左侧 4 座主力军团微缩棋座（0=攻城, 1=远程, 2=奇兵, 3=枪阵）
-        readonly Transform[] squadPed = new Transform[4], squadCapT = new Transform[4], squadFig = new Transform[4];
+        // MOBA 左侧 4 座主力军团纹章托盘棋座（0=攻城, 1=远程, 2=奇兵, 3=枪阵；清爽纯图标圆盘，不放立柱兵模）
+        readonly Transform[] squadPed = new Transform[4], squadCapT = new Transform[4];
         readonly Renderer[] squadEmblem = new Renderer[4];
         readonly Renderer[][] squadRends = new Renderer[4][];
         readonly float[] squadPress = new float[4], squadFlash = { -9f, -9f, -9f, -9f };
@@ -197,13 +202,13 @@ namespace WarTable.Game
         static Sprite badgeBgSprite, badgeBorderSprite;
         Mesh ornateRimMesh, domedCapMesh, hexRimMesh, hexCapMesh, hexStoneBaseMesh;
 
-        readonly PokeButton mainBtn = new(), modeBtn = new();
+        readonly PokeButton mainBtn = new(), modeBtn = new(), viewBtn = new();
         readonly PokeButton[] eraBtn = new PokeButton[Settings.Eras], orderBtn = new PokeButton[3];
         readonly float[] eraPop = new float[Settings.Eras], orderPress = new float[3], orderFlash = { -9f, -9f, -9f };
         readonly List<Renderer> dots = new();
         MaterialPropertyBlock mpb;
         bool built, mapTouchWas;
-        float mainShownT = -1f, mainPress, modePress, mapAwayT = 9f, mapPickT = -9f;
+        float mainShownT = -1f, mainPress, modePress, viewPress, mapAwayT = 9f, mapPickT = -9f;
         Main mainWas;
         Vector3 followPos; Vector3 followFwd = Vector3.forward; bool followSet;
         int hoverWas = -99;
@@ -231,7 +236,7 @@ namespace WarTable.Game
         // 0=天剑/开战(main), 1..3=步锤/枪阵/奇兵, 4=弓弩, 5..8=左4主力军团棋座, 9=1:1亲临开关, 10=三态姿态钮, 11=科技升本钮,
         // 12..16=左台前缘 5 个时代小人名牌（转换战场，仅布阵期）, 17=预留
         readonly BadgeCard[] mobaBadges = new BadgeCard[18];
-        BadgeCard leftSectionBadge, rightSectionBadge;
+        BadgeCard leftSectionBadge, rightSectionBadge, viewBadge;
         readonly float[] mobaAway = { 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f };
         readonly float[] mobaCooldown = { -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f, -9f };
         readonly bool[] mobaTouchWas = new bool[18];
@@ -251,7 +256,7 @@ namespace WarTable.Game
 
         enum RemoteSlot
         {
-            None, Main, Mode, Stance, Tech, Ult,
+            None, Main, Mode, ViewHeight, Stance, Tech, Ult,
             Squad0, Squad1, Squad2, Squad3,
             Summon0, Summon1, Summon2, Summon3,
             Era0, Era1, Era2, Era3, Era4,
@@ -290,6 +295,8 @@ namespace WarTable.Game
             }
         }
         bool Immersive => game.tray && game.tray.Immersive;
+        bool RoomTable => game.tray && game.tray.RoomTable;
+        bool FloatingDeck => Immersive || RoomTable;
 
         // ------------------------------------------------------------ 搭建
 
@@ -850,6 +857,7 @@ namespace WarTable.Game
             {
                 var ped = Part("Era_" + i, leftPod, pedestalPrefab, EraR * 2f, 0.009f, pedestalMat ? pedestalMat : matStone, PedScale);
                 eraPed[i] = ped; pedRends[i] = ped.GetComponentsInChildren<Renderer>();
+                ped.gameObject.SetActive(false); // 默认关闭，避免未激活的切换排闪回遮挡 leftPod
                 var hit = Node("Hit", ped); hit.localPosition = new Vector3(0f, FigTop, 0f);
                 eraBtn[i] = new PokeButton { t = hit, radius = EraR * 1.2f };
                 eraLabel[i] = Plate("EraLabel_" + i, leftPod, new Vector3(-((Settings.Eras - 1 - i) * EraStep), LipY, LipZ));
@@ -934,38 +942,7 @@ namespace WarTable.Game
                 emb.sharedMaterial = emblemUnlitMat;
                 squadEmblem[i] = emb;
 
-                // 远侧微缩兵模作棋座识别点缀（站于棋座靠后石缘，端正立定不斜插）
-                var pf = game && game.view ? game.view.PrefabFor(0, SquadTroopIds[i]) : null;
-                if (pf)
-                {
-                    var holder = Node("SquadFig", cap);
-                    holder.localPosition = new Vector3(0f, 0.0024f, -0.0125f);
-                    holder.localScale = Vector3.one * 1.15f;
-                    holder.localRotation = Quaternion.Euler(0f, 180f, 0f);
-                    var f = Instantiate(pf, holder, false);
-                    foreach (var lg in f.GetComponentsInChildren<LODGroup>()) lg.ForceLOD(1);
-                    foreach (var r in f.GetComponentsInChildren<Renderer>(true)) { r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = false; }
-                    var rig = f.GetComponent<FigureRig>();
-                    if (rig)
-                    {
-                        if (rig.mount) rig.mount.gameObject.SetActive(false);
-                        rig.rider.Init();
-                        if (WeaponsData.Troops.TryGetValue(SquadTroopIds[i], out var tr) && tr.Weapons.Length > 0 && WeaponsData.Weapons.TryGetValue(tr.Weapons[0], out var wp))
-                        {
-                            var set = Defs.GetClipSet(tr.Model, wp.Cls, wp.OneHandedPolearm);
-                            rig.ShowWeapon(0);
-                            rig.ShowShield(tr.Shield != null);
-                            rig.rider.Upper.Play(set.Ready, fade: 0f);
-                            rig.rider.Lower.Play(set.Ready, fade: 0f);
-                            rig.rider.Tick(0.02f);
-                        }
-                    }
-                    squadFig[i] = holder;
-                }
-                else
-                {
-                    AddPodPrim(cap, "SquadToken", PrimitiveType.Capsule, new Vector3(0f, 0.012f, -0.010f), new Vector3(0.012f, 0.010f, 0.012f), matGold);
-                }
+                // 保持左台 4 座军团按钮为干净清晰的纯图标圆盘（与右台 4 征兵按钮严格对称，不再放置立柱兵模小人）
                 sq.gameObject.SetActive(false);
             }
 
@@ -1004,6 +981,7 @@ namespace WarTable.Game
             {
                 mobaBadges[12 + i] = MakeBadge("EraBadge_" + i, leftPod, 72f, 32f, 16, uiFont, uiMat);
                 eraTagHit[i] = Node("EraTagHit_" + i, leftPod);
+                eraTagHit[i].gameObject.SetActive(false); // 时代切换入口已下线，创建后默认隐藏
                 eraTagBtn[i] = new PokeButton { t = eraTagHit[i], radius = EraTagR };
             }
             leftSectionBadge = MakeBadge("LeftSectionBadge", leftPod, 190f, 30f, 16, uiFont, uiMat);
@@ -1057,10 +1035,40 @@ namespace WarTable.Game
             dragBeam.shadowCastingMode = ShadowCastingMode.Off; dragBeam.receiveShadows = false;
             dragBeam.enabled = false;
 
-            // 小战场图（放大模式）
+            // 小战场图（亲临 2.0：暗青铜立体战盘边框 + 登城 4m / 贴地 1.7m 视角切换圆钮）
             mapT = Node("Map", root);
             mapR = Flat("MapFace", mapT, mapMat); mapR.transform.localScale = new Vector3(MapW, MapH, 1f);
+
+            var bezelGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Destroy(bezelGo.GetComponent<Collider>());
+            bezelGo.name = "MapBezel"; bezelGo.transform.SetParent(mapT, false);
+            bezelGo.transform.localPosition = new Vector3(0f, 0f, 0.0032f);
+            bezelGo.transform.localScale = new Vector3(MapW + 0.018f, MapH + 0.018f, 0.0045f);
+            var bezelMr = bezelGo.GetComponent<MeshRenderer>();
+            bezelMr.sharedMaterial = matGold ? matGold : matStone;
+            bezelMr.shadowCastingMode = ShadowCastingMode.Off; bezelMr.receiveShadows = false;
+
+            var innerRimGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Destroy(innerRimGo.GetComponent<Collider>());
+            innerRimGo.name = "MapInnerRim"; innerRimGo.transform.SetParent(mapT, false);
+            innerRimGo.transform.localPosition = new Vector3(0f, 0f, 0.0014f);
+            innerRimGo.transform.localScale = new Vector3(MapW + 0.006f, MapH + 0.006f, 0.0024f);
+            var innerRimMr = innerRimGo.GetComponent<MeshRenderer>();
+            innerRimMr.sharedMaterial = matStone;
+            innerRimMr.shadowCastingMode = ShadowCastingMode.Off; innerRimMr.receiveShadows = false;
+
             pin = Flat("Pin", mapT, pinMat).transform; pin.localPosition = new Vector3(0f, 0f, -0.001f);
+
+            // 亲临视角高度切换圆钮（挂在地图右侧外沿，局部 +Y 旋转 -90° 使按钮正面朝向玩家）
+            viewCap = Part("ViewHeightCap", mapT, leverPrefab ? leverPrefab : capPrefab, ModeR * 2f, 0.012f, switchMat ? switchMat : matCrystal, ModeR / 0.0235f);
+            viewCap.localPosition = new Vector3(MapW * 0.5f + 0.038f, -0.024f, -0.003f);
+            viewCap.localRotation = Quaternion.Euler(-90f, 0f, 0f);
+            viewCapR = BuildOrnateCapVisual(viewCap, ModeR, 0.011f, hex: true);
+            viewIconR = Label("ViewEmblem", viewCap, ModeR * 1.32f, 0.0048f);
+            viewIconR.sharedMaterial = emblemUnlitMat;
+            viewBtn.t = viewCap; viewBtn.radius = ModeR;
+            viewBadge = MakeBadge("ViewHeightBadge", mapT, 86f, 40f, 18, uiFont, uiMat);
+            viewCap.gameObject.SetActive(false);
         }
 
         void Idle(int i, float dt)
@@ -1097,7 +1105,7 @@ namespace WarTable.Game
         Frame Where(Transform eye)
         {
             var board = game.board;
-            if (!Immersive)
+            if (!FloatingDeck)
             {
                 followSet = false; following = false;
                 var away = -board.forward; away.y = 0; away = away.sqrMagnitude < 1e-4f ? Vector3.forward : away.normalized;
@@ -1107,12 +1115,13 @@ namespace WarTable.Game
                 return new Frame { origin = o, right = right, away = away, tilt = 0f };
             }
             var h = eye.position; var f = eye.forward; f.y = 0; f = f.sqrMagnitude < 1e-4f ? followFwd : f.normalized;
-            var want = new Vector3(h.x, h.y - FollowDrop, h.z) + f * FollowDist;
+            // 亲临 2.0：控制台略微下沉外推并压陡倾角，让正前方 1:1 视野彻底通透
+            var want = new Vector3(h.x, h.y - FollowDropImm, h.z) + f * FollowDistImm;
             if (!followSet) { followPos = want; followFwd = f; followSet = true; }
             else
             {
                 var cur = followPos - new Vector3(h.x, followPos.y, h.z); cur.y = 0;
-                bool far = Mathf.Abs(cur.magnitude - FollowDist) > FollowMove || Vector3.Angle(cur, f) > FollowTurn || Mathf.Abs(followPos.y - want.y) > 0.25f;
+                bool far = Mathf.Abs(cur.magnitude - FollowDistImm) > FollowMove || Vector3.Angle(cur, f) > FollowTurn || Mathf.Abs(followPos.y - want.y) > 0.25f;
                 farT = far && !following ? farT + Time.deltaTime : 0f;
                 if (farT > 0.7f) { following = true; hopT = Time.time; farT = 0f; jumped = false; }
                 if (following)
@@ -1122,7 +1131,7 @@ namespace WarTable.Game
                     if (u >= 0.32f) following = false;
                 }
             }
-            return new Frame { origin = followPos, right = Vector3.Cross(Vector3.up, followFwd).normalized, away = followFwd, tilt = FloatTilt };
+            return new Frame { origin = followPos, right = Vector3.Cross(Vector3.up, followFwd).normalized, away = followFwd, tilt = FloatTiltImm };
         }
 
         static Quaternion DeckRot(in Frame f)
@@ -1169,7 +1178,7 @@ namespace WarTable.Game
                         return;
                     }
                     bool NearSlot(Transform cap) => cap && cap.gameObject.activeInHierarchy && Vector3.Distance(ptr, cap.position) < 0.14f;
-                    if (NearSlot(mainCap) || NearSlot(modeCap) || NearSlot(mobaStanceCap) || NearSlot(mobaTechCap) || NearSlot(mobaLaneCap))
+                    if (NearSlot(mainCap) || NearSlot(modeCap) || NearSlot(viewCap) || NearSlot(mobaStanceCap) || NearSlot(mobaTechCap) || NearSlot(mobaLaneCap))
                     {
                         remoteWinner = RemoteSlot.None;
                         prevRemoteWinner = RemoteSlot.None;
@@ -1190,6 +1199,22 @@ namespace WarTable.Game
                             return;
                         }
                     }
+                    // 仅当时代入口启用时检查前排时代底座与铭牌的近手屏蔽
+                    if (!hideEras)
+                    {
+                        for (int i = 0; i < Settings.Eras; i++)
+                        {
+                            if (NearSlot(eraPed[i]) || NearSlot(eraTagHit[i]))
+                            {
+                                remoteWinner = RemoteSlot.None;
+                                prevRemoteWinner = RemoteSlot.None;
+                                remoteHoldUntil = 0f;
+                                lastDeckPlaneWorld = null;
+                                modeGazeDwell = 0f;
+                                return;
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1199,6 +1224,7 @@ namespace WarTable.Game
             bool mobaOn = mobaMode && moba != null;
             bool mobaFight = mobaOn && orderLive;
             bool imm = Immersive;
+            bool floating = FloatingDeck;
 
             RemoteSlot winner = RemoteSlot.None;
             float bestNorm = 1.0f;
@@ -1226,10 +1252,10 @@ namespace WarTable.Game
                     if (mProj > 0.12f && mProj < 2.2f)
                     {
                         float mPerp = Vector3.Cross(primary.direction, mc - primary.origin).magnitude;
-                        if (mPerp < (imm ? 0.024f * 1.65f : 0.019f * 1.20f)) hitModeRaw = true;
+                        if (mPerp < (floating ? 0.024f * 1.65f : 0.019f * 1.20f)) hitModeRaw = true;
                     }
                 }
-                if (imm) modeGazeDwell = hitModeRaw ? 1f : 0f;
+                if (floating) modeGazeDwell = hitModeRaw ? 1f : 0f;
                 else if (hitModeRaw) modeGazeDwell += Time.unscaledDeltaTime;
                 else modeGazeDwell = 0f;
 
@@ -1249,21 +1275,27 @@ namespace WarTable.Game
                         for (int i = 0; i < 4; i++) EvalSlot(ray, RemoteSlot.Squad0 + i, squadCapT[i], 0.022f * 1.75f);
                         for (int i = 0; i < 3; i++) EvalSlot(ray, RemoteSlot.Summon0 + i, orderCapT[i], OrderR * 1.75f);
                         EvalSlot(ray, RemoteSlot.Summon3, mobaLaneCap, OrderR * 1.75f);
-                        for (int i = 0; i < Settings.Eras; i++)
+                        if (!hideEras)
                         {
-                            EvalSlot(ray, RemoteSlot.Era0 + i, eraPed[i], 0.022f * 1.75f);
-                            // 铭牌（小人前面那块“中古 / 哥特 …”）也算同一个 Era 槽位：远距射线抬眼就看得到它
-                            if (eraPed[i] && eraPed[i].gameObject.activeInHierarchy) EvalSlot(ray, RemoteSlot.Era0 + i, eraTagHit[i], EraTagR * 1.6f);
+                            for (int i = 0; i < Settings.Eras; i++)
+                            {
+                                EvalSlot(ray, RemoteSlot.Era0 + i, eraPed[i], 0.022f * 1.75f);
+                                // 铭牌（小人前面那块“中古 / 哥特 …”）也算同一个 Era 槽位：远距射线抬眼就看得到它
+                                if (eraPed[i] && eraPed[i].gameObject.activeInHierarchy) EvalSlot(ray, RemoteSlot.Era0 + i, eraTagHit[i], EraTagR * 1.6f);
+                            }
                         }
                     }
                     else
                     {
-                        for (int i = 0; i < Settings.Eras; i++) EvalSlot(ray, RemoteSlot.Era0 + i, eraPed[i], 0.022f * 1.75f);
+                        if (!hideEras)
+                            for (int i = 0; i < Settings.Eras; i++) EvalSlot(ray, RemoteSlot.Era0 + i, eraPed[i], 0.022f * 1.75f);
                         for (int i = 0; i < 3; i++) EvalSlot(ray, RemoteSlot.Order0 + i, orderCapT[i], OrderR * 1.75f);
                     }
-                    // 桌面模式下「1:1 亲临」需凝视 >= 0.20s 才参与竞争；1:1 下「返回沙盘」零延迟秒切
-                    if (imm || modeGazeDwell >= 0.20f)
-                        EvalSlot(ray, RemoteSlot.Mode, modeCap, imm ? 0.024f * 1.65f : 0.019f * 1.20f);
+                    // 桌面模式下「4m MR巨台」需凝视 >= 0.20s 才参与竞争；在 4m 巨台与 1:1 亲临下切下一档零延迟秒切
+                    if (floating || modeGazeDwell >= 0.20f)
+                        EvalSlot(ray, RemoteSlot.Mode, modeCap, floating ? 0.024f * 1.65f : 0.019f * 1.20f);
+                    if (imm && viewCap && viewCap.gameObject.activeInHierarchy)
+                        EvalSlot(ray, RemoteSlot.ViewHeight, viewCap, 0.024f * 1.65f);
 
                     if (winner != RemoteSlot.None) break;
                 }
@@ -1321,17 +1353,17 @@ namespace WarTable.Game
             PinchConsumedThisFrame = false;
             if (!on)
             {
-                mainBtn.Reset(); modeBtn.Reset(); foreach (var b in eraBtn) b?.Reset(); foreach (var b in orderBtn) b?.Reset();
+                mainBtn.Reset(); modeBtn.Reset(); viewBtn.Reset(); foreach (var b in eraBtn) b?.Reset(); foreach (var b in orderBtn) b?.Reset();
                 ClearDrag(); HideMobaBadges();
                 remoteWinner = RemoteSlot.None; prevRemoteWinner = RemoteSlot.None; remoteHoldUntil = 0f; lastDeckPlaneWorld = null; modeGazeDwell = 0f;
                 mainShownT = -1f; mapTouchWas = false; ultReadyWas = false; return;
             }
             bool zh = Loc.Current == Loc.Lang.Zh;
             float dt = Time.deltaTime, t = Time.time;
+            bool imm = Immersive, room = RoomTable, floating = FloatingDeck, grabbing = game.tray && game.tray.Grabbing;
             frame = Where(eye);
-            root.localScale = Vector3.one * Mathf.Max(0.001f, HopScale);
+            root.localScale = Vector3.one * (Mathf.Max(0.001f, HopScale) * (imm ? ImmDeckScale : room ? 0.85f : 1f));
             var rot = DeckRot(frame);
-            bool imm = Immersive, grabbing = game.tray && game.tray.Grabbing;
             var moba = game.Battle?.Moba;
             bool mobaOn = mobaMode && moba != null;
             bool mobaFight = mobaOn && orderLive;
@@ -1342,7 +1374,7 @@ namespace WarTable.Game
             bool showLeft = mobaOn || (!hideEras && !BoardMap.MobaEnabled) || (mr && mr.Active && !BoardMap.MobaEnabled);
             if (leftPod.gameObject.activeSelf != showLeft) leftPod.gameObject.SetActive(showLeft);
             leftPod.SetPositionAndRotation(frame.origin - rot * new Vector3(LeftX, 0f, 0f), rot);
-            bool showRight = mobaOn || !BoardMap.MobaEnabled;
+            bool showRight = mobaOn || (hideEras && main != Main.Ready) || !BoardMap.MobaEnabled;
             if (rightPod.gameObject.activeSelf != showRight) rightPod.gameObject.SetActive(showRight);
             rightPod.SetPositionAndRotation(frame.origin + rot * new Vector3(RightX, 0f, 0f), rot);
             EvaluateRemoteFocus();
@@ -1375,7 +1407,7 @@ namespace WarTable.Game
             {
                 if (main != mainWas || mainShownT < 0f) mainShownT = t;
                 mainPod.SetPositionAndRotation(frame.origin, rot);
-                bool live = t - mainShownT > 0.8f && !grabbing;
+                bool live = t - mainShownT > (hideEras && main == Main.Fight ? 0.25f : 0.8f) && !grabbing;
                 mainBtn.Tick(mr, live, editorCam, remoteWinner == RemoteSlot.Main, false);
                 if (mainBtn.LastRayPoint.HasValue) { ActiveRayHitWorld = mainBtn.LastRayPoint; ActiveRayHand = mainBtn.Hand; }
                 mainPress = Mathf.MoveTowards(mainPress, mainBtn.Down || mainBtn.Pressed ? 1f : 0f, dt * 12f);
@@ -1472,7 +1504,7 @@ namespace WarTable.Game
                     if (modeBtn.LastRayPoint.HasValue) { ActiveRayHitWorld = modeBtn.LastRayPoint; ActiveRayHand = modeBtn.Hand; }
                     modePress = Mathf.MoveTowards(modePress, modeBtn.Down || modeBtn.Pressed ? 1f : 0f, dt * 12f);
                     modeCap.localPosition = new Vector3(hideEras ? 0f : -(Settings.Eras * EraStep + 0.006f), 0.012f - 0.005f * modePress, 0f);
-                    var c = imm ? new Color(0.85f, 0.6f, 0.2f) : new Color(0.25f, 0.5f, 0.85f);
+                    var c = imm ? new Color(0.85f, 0.6f, 0.2f) : room ? new Color(0.22f, 0.72f, 0.56f) : new Color(0.25f, 0.5f, 0.85f);
                     Tint(modeCapR, c * (modeLive ? 1f : 0.45f), c * (modeBtn.Hover && modeLive ? 0.8f : 0.2f));
                     var tex = imm ? (zh ? tableZh : tableEn) : (zh ? immerseZh : immerseEn);
                     if (modeLabel) { modeLabel.gameObject.SetActive(tex); if (tex) SetLab(modeLabel, tex, Color.white); }
@@ -1531,7 +1563,7 @@ namespace WarTable.Game
                     if (!hh.tracked) continue;
                     var ptr = hh.pinch ? hh.pinchPoint : hh.indexTip;
                     var lp = invRot * (ptr - frame.origin);
-                    if (Mathf.Abs(lp.x) <= 0.44f && lp.z >= -0.09f && lp.z <= 0.09f && lp.y >= -0.06f && lp.y <= 0.12f)
+                    if (Mathf.Abs(lp.x) <= 0.44f && lp.z >= -0.11f && lp.z <= 0.09f && lp.y >= -0.06f && lp.y <= 0.12f)
                     {
                         Captures = true;
                         break;
@@ -1539,17 +1571,67 @@ namespace WarTable.Game
                 }
             }
 
-            MapTick(imm, rot);
+            // 亲临 2.0 / 4m 巨台：关闭左右区冗长横幅铭牌，保持下方视野干净
+            if (floating)
+            {
+                if (leftSectionBadge != null && leftSectionBadge.root && leftSectionBadge.root.activeSelf) leftSectionBadge.root.SetActive(false);
+                if (rightSectionBadge != null && rightSectionBadge.root && rightSectionBadge.root.activeSelf) rightSectionBadge.root.SetActive(false);
+            }
+
+            MapTick(imm, rot, badgeRot, dt, t, zh, grabbing);
         }
 
-        void MapTick(bool imm, Quaternion rot)
+        void MapTick(bool imm, Quaternion rot, Quaternion badgeRot, float dt, float t, bool zh, bool grabbing)
         {
             if (mapT.gameObject.activeSelf != imm) mapT.gameObject.SetActive(imm);
-            if (!imm) { mapTouchWas = false; return; }
-            var mrot = rot * Quaternion.Euler(90f - MapTilt, 0f, 0f);
-            mapT.SetPositionAndRotation(frame.origin + rot * new Vector3(0f, MapH * 0.5f * Mathf.Sin(MapTilt * Mathf.Deg2Rad) + 0.040f, 0.115f), mrot);
+            if (!imm)
+            {
+                mapTouchWas = false;
+                viewBtn.Reset();
+                if (viewCap && viewCap.gameObject.activeSelf) viewCap.gameObject.SetActive(false);
+                if (viewBadge != null && viewBadge.root && viewBadge.root.activeSelf) viewBadge.root.SetActive(false);
+                return;
+            }
+            var mrot = rot * Quaternion.Euler(90f - MapTiltImm, 0f, 0f);
+            mapT.SetPositionAndRotation(frame.origin + rot * new Vector3(0f, MapH * 0.5f * Mathf.Sin(MapTiltImm * Mathf.Deg2Rad) + 0.024f, 0.092f), mrot);
             var tex = maps != null && Settings.Era < maps.Length ? maps[Settings.Era] : null;
             mapR.GetPropertyBlock(mpb); if (tex) mpb.SetTexture(MapId, tex); mpb.SetColor(ColorId, Color.white); mapR.SetPropertyBlock(mpb);
+
+            if (viewCap)
+            {
+                if (!viewCap.gameObject.activeSelf) viewCap.gameObject.SetActive(true);
+                bool overlook = !game || !game.tray || game.tray.Overlook;
+                viewBtn.Tick(mr, modeLive && !grabbing && dragKind == null, editorCam, remoteWinner == RemoteSlot.ViewHeight, false);
+                if (viewBtn.LastRayPoint.HasValue) { ActiveRayHitWorld = viewBtn.LastRayPoint; ActiveRayHand = viewBtn.Hand; }
+                viewPress = Mathf.MoveTowards(viewPress, viewBtn.Down || viewBtn.Pressed ? 1f : 0f, dt * 12f);
+                viewCap.localPosition = new Vector3(MapW * 0.5f + 0.038f, -0.024f, -0.003f - (viewBtn.Hover && modeLive ? 0.0025f : 0f) + 0.005f * viewPress);
+                viewCap.localScale = Vector3.Lerp(viewCap.localScale, Vector3.one * (viewBtn.Hover && modeLive ? 1.10f : 1f), Mathf.Min(1f, dt * 16f));
+                var vc = overlook ? new Color(0.82f, 0.58f, 0.22f) : new Color(0.22f, 0.56f, 0.78f);
+                Tint(viewCapR, vc * (modeLive ? 1f : 0.45f), vc * (viewBtn.Hover && modeLive ? 0.75f : 0.20f));
+                if (viewIconR)
+                {
+                    if (!viewIconR.gameObject.activeSelf) viewIconR.gameObject.SetActive(true);
+                    viewIconR.GetPropertyBlock(mpb);
+                    mpb.SetTexture(MainTexId, GetMobaEmblem(7));
+                    mpb.SetColor(LegacyColorId, modeLive ? new Color(1f, 0.95f, 0.78f, 0.96f) : new Color(0.8f, 0.78f, 0.72f, 0.6f));
+                    viewIconR.SetPropertyBlock(mpb);
+                }
+                if (viewBtn.Pressed)
+                {
+                    PinchConsumedThisFrame = true;
+                    if (game.sound) game.sound.Cue("stamp");
+                    Debug.Log("[WT-IN] deck-view-height");
+                    OnViewHeight?.Invoke();
+                }
+                if (viewBtn.Hover)
+                    HoverTipText = overlook
+                        ? (zh ? "【城头高点 · 视角切换】点击降下至贴地随军视角" : "[Battlement] Tap to drop to 1.7m ground view")
+                        : (zh ? "【贴地平视 · 视角切换】点击登上城头高点俯瞰全盘" : "[Ground 1.7m] Tap to rise to castle battlement");
+                Captures |= viewBtn.Hover;
+                SetBadge(viewBadge, mapT, new Vector3(MapW * 0.5f + 0.038f, 0.016f, -0.015f), badgeRot,
+                    overlook ? (zh ? "城头俯瞰\n切贴地" : "BATTLEMENT\nGROUND") : (zh ? "贴地随军\n登城头" : "GROUND\nWALL"),
+                    new Color(0.08f, 0.13f, 0.23f, 0.95f), Color.Lerp(vc, new Color(0.89f, 0.74f, 0.44f), 0.55f));
+            }
 
             Vector3 OnMap(double x, double z, float lift) => new Vector3((float)(x / BoardMap.HalfX) * MapW * 0.5f, (float)(-z / BoardMap.HalfZ) * MapH * 0.5f, -lift);
 
@@ -1585,7 +1667,7 @@ namespace WarTable.Game
                         var dr = dots[n++]; dr.gameObject.SetActive(true);
                         dr.transform.localPosition = OnMap(cp.Cx, cp.Cz, 0.0008f);
                         dr.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
-                        float capPulse = System.Math.Abs(cp.Progress) > 0.08 && cp.Owner < 0 ? 1f + 0.16f * Mathf.Sin(Time.time * 5f) : 1f;
+                        float capPulse = System.Math.Abs(cp.Progress) > 0.08 && cp.Owner < 0 ? 1f + 0.16f * Mathf.Sin(t * 5f) : 1f;
                         dr.transform.localScale = Vector3.one * ((cp.Id == "center_spring" ? 0.0098f : 0.0080f) * capPulse);
                         var ac = cp.Owner == 0 ? new Color(0.28f, 0.88f, 1f)
                                : cp.Owner == 1 ? new Color(1f, 0.28f, 0.22f)
@@ -1602,22 +1684,61 @@ namespace WarTable.Game
             var lf = board.InverseTransformDirection(eye.forward); lf.y = 0;
             pin.localPosition = OnMap(Mathf.Clamp(-lp.x, -BoardMap.HalfX, BoardMap.HalfX), Mathf.Clamp(lp.z, -BoardMap.HalfZ, BoardMap.HalfZ), 0.0012f);
             pin.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(lf.x, -lf.z) * Mathf.Rad2Deg);
-            float pulse = 1f + 0.12f * Mathf.Sin(Time.time * 4f);
+            float pulse = 1f + 0.12f * Mathf.Sin(t * 4f);
             pin.localScale = new Vector3(0.012f, 0.02f, 1f) * pulse;
             var pr = pin.GetComponent<Renderer>(); pr.GetPropertyBlock(mpb); mpb.SetTexture(MapId, Texture2D.whiteTexture); mpb.SetColor(ColorId, new Color(1f, 0.82f, 0.35f)); pr.SetPropertyBlock(mpb);
 
             bool touch = false; Vector2 at = default;
+            bool nearMapHand = false;
             if (mr && mr.Active)
+            {
                 for (int i = 0; i < 2; i++)
                 {
                     var h = i == 0 ? mr.Left : mr.Right;
                     if (!h.tracked) continue;
                     var p = mapT.InverseTransformPoint(h.pinch ? h.pinchPoint : h.indexTip);
+                    if (Mathf.Abs(p.x) < MapW * 0.5f + 0.04f && Mathf.Abs(p.y) < MapH * 0.5f + 0.04f && Mathf.Abs(p.z) < 0.12f)
+                        nearMapHand = true;
                     bool inside = Mathf.Abs(p.x) < MapW * 0.5f && Mathf.Abs(p.y) < MapH * 0.5f;
                     if (inside && Mathf.Abs(p.z) < 0.05f) Captures = true;
                     bool hit = inside && (h.pinch ? (i == 0 ? mr.PinchDownL : mr.PinchDownR) && Mathf.Abs(p.z) < 0.03f : p.z > -0.012f && p.z < 0.03f);
                     if (hit) { touch = true; at = new Vector2(p.x, p.y); }
                 }
+                // 接入眼动 / 手柄激光 / 远距射线点击小地图（无近手占图或处于手柄模式时生效）
+                if (!touch && (mr.ControllerMode || !nearMapHand) && remoteWinner == RemoteSlot.None)
+                {
+                    mr.Pointers(remoteRays);
+                    foreach (var ray in remoteRays)
+                    {
+                        var o = mapT.InverseTransformPoint(ray.origin);
+                        var v = mapT.InverseTransformDirection(ray.direction);
+                        if (Mathf.Abs(v.z) <= 1e-5f) continue;
+                        float k = -o.z / v.z;
+                        if (k <= 0f) continue;
+                        var p = o + v * k;
+                        if (Mathf.Abs(p.x) >= MapW * 0.5f || Mathf.Abs(p.y) >= MapH * 0.5f) continue;
+                        Vector3 hitWorld = mapT.TransformPoint(new Vector3(p.x, p.y, -0.002f));
+                        float worldDist = Vector3.Distance(ray.origin, hitWorld);
+                        if (worldDist <= 0.10f || worldDist >= 2.5f) continue;
+                        Captures = true;
+                        if (!ActiveRayHitWorld.HasValue)
+                        {
+                            ActiveRayHitWorld = hitWorld;
+                            ActiveRayHand = mr.ControllerMode ? (mr.LastPointerHand >= 0 ? mr.LastPointerHand : 1) : -1;
+                        }
+                        if (mr.PinchDown)
+                        {
+                            int ph = mr.PinchDownR ? 1 : (mr.PinchDownL ? 0 : (mr.LastPointerHand >= 0 ? mr.LastPointerHand : 1));
+                            if (mr.ControllerMode) mr.Haptic(ph, 0.18f, 0.03f);
+                            touch = true;
+                            at = new Vector2(p.x, p.y);
+                            mapAwayT = 9f;
+                            PinchConsumedThisFrame = true;
+                        }
+                        break;
+                    }
+                }
+            }
             else if (editorCam && UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.wasPressedThisFrame)
             {
                 var ray = FlyCam.View(editorCam).ScreenPointToRay(UnityEngine.InputSystem.Mouse.current.position.ReadValue());
@@ -1748,6 +1869,8 @@ namespace WarTable.Game
                 leftSectionBadge.root.SetActive(false);
             if (rightSectionBadge != null && rightSectionBadge.root && rightSectionBadge.root.activeSelf)
                 rightSectionBadge.root.SetActive(false);
+            if (viewBadge != null && viewBadge.root && viewBadge.root.activeSelf)
+                viewBadge.root.SetActive(false);
         }
 
         void ClearDrag()
@@ -1772,7 +1895,7 @@ namespace WarTable.Game
                 modePress = Mathf.MoveTowards(modePress, modeBtn.Down || modeBtn.Pressed ? 1f : 0f, dt * 12f);
                 modeCap.localPosition = new Vector3(MobaModeX, 0.012f + (modeBtn.Hover && modeLive ? 0.0025f : 0f) - 0.005f * modePress, 0f);
                 modeCap.localScale = Vector3.Lerp(modeCap.localScale, Vector3.one * (modeBtn.Hover && modeLive ? 1.10f : 1f), Mathf.Min(1f, dt * 16f));
-                var c = imm ? new Color(0.78f, 0.56f, 0.18f) : new Color(0.20f, 0.46f, 0.76f);
+                var c = imm ? new Color(0.78f, 0.56f, 0.18f) : RoomTable ? new Color(0.20f, 0.68f, 0.54f) : new Color(0.20f, 0.46f, 0.76f);
                 Tint(modeCapR, c * (modeLive ? 1f : 0.45f), c * (modeBtn.Hover && modeLive ? 0.75f : 0.18f));
                 if (modeIconR)
                 {
@@ -1784,9 +1907,18 @@ namespace WarTable.Game
                 }
                 if (modeLabel) modeLabel.gameObject.SetActive(false);
                 if (modeBtn.Pressed) { PinchConsumedThisFrame = true; if (game.sound) game.sound.Cue("stamp"); Debug.Log("[WT-IN] deck-mode"); OnMode?.Invoke(); }
+                if (modeBtn.Hover && modeLive)
+                    HoverTipText = imm
+                        ? (zh ? "【返回桌面】缩小回案头微缩沙盘（MR 透视）" : "[Table Scale] Shrink back to tabletop diorama")
+                        : RoomTable
+                        ? (zh ? "【1:1 全沉浸】进入战锤暮色苍穹 + 城头/贴地双视角" : "[1:1 Immersive] Enter full-scale Warhammer battlefield")
+                        : (zh ? "【4m MR巨台】铺满真实房间地板的大型战锤实体地台" : "[4m Floor Diorama] Expand onto the real room floor");
                 Captures |= modeBtn.Hover;
+                string modeBadgeTxt = imm ? (zh ? "返回\n桌面" : "TABLE\nSCALE")
+                                    : RoomTable ? (zh ? "1:1\n全沉浸" : "1:1\nSCALE")
+                                    : (zh ? "4m巨台\nMR地板" : "4M MR\nFLOOR");
                 SetBadge(mobaBadges[9], leftPod, new Vector3(MobaModeX, 0.044f, 0.024f), badgeRot,
-                    imm ? (zh ? "返回\n沙盘" : "TABLE") : (zh ? "1:1\n亲临" : "1:1\nSCALE"),
+                    modeBadgeTxt,
                     new Color(0.08f, 0.13f, 0.23f, 0.95f), new Color(0.89f, 0.74f, 0.44f, 0.96f));
             }
             else if (mobaBadges[9] != null && mobaBadges[9].root && mobaBadges[9].root.activeSelf)
@@ -1905,9 +2037,9 @@ namespace WarTable.Game
                     : (alive ? Color.Lerp(sc, new Color(0.89f, 0.74f, 0.44f), 0.5f) : new Color(0.45f, 0.46f, 0.50f, 0.8f));
                 SetBadge(mobaBadges[5 + i], leftPod, new Vector3(squadXs[i], 0.074f, 0.006f), badgeRot, txt, badgeBg, badgeBorder);
             }
-            bool eraRow = !mobaFight && !hideEras;   // 布阵期左台前缘多一排「转换战场」小人
+            bool eraRow = !mobaFight && !hideEras;   // 布阵期左台前缘保留「转换战场」5 时代风格切换排
             if (eraRow)
-                SetBadge(leftSectionBadge, leftPod, new Vector3(LeftShellCenterX, 0.002f, -0.076f), badgeRot,
+                SetBadge(leftSectionBadge, leftPod, new Vector3(LeftShellCenterX, 0.002f, -0.086f), badgeRot,
                     zh ? "⚔ 转换战场 · 点小人或铭牌（开战前）" : "⚔ SWITCH ERA · TAP FIGURE OR TAG",
                     new Color(0.16f, 0.11f, 0.04f, 0.94f), new Color(0.92f, 0.76f, 0.36f, 0.95f));
             else
@@ -1930,6 +2062,7 @@ namespace WarTable.Game
                         mobaBadges[12 + i].root.SetActive(false);
                     if (eraTagHit[i] && eraTagHit[i].gameObject.activeSelf) eraTagHit[i].gameObject.SetActive(false);
                     if (eraTagBtn[i] != null) eraTagBtn[i].Reset();
+                    if (eraBtn[i] != null) eraBtn[i].Reset();
                 }
                 return;
             }
@@ -1937,7 +2070,7 @@ namespace WarTable.Game
             bool live = eraLive && !grabbing && dragKind == null;
             int armNow = eraArm >= 0 && t - eraArmT < EraArmWindow ? eraArm : -1;   // 已点亮、等第二下
             if (armNow >= 0)
-                SetBadge(leftSectionBadge, leftPod, new Vector3(LeftShellCenterX, 0.002f, -0.076f), badgeRot,
+                SetBadge(leftSectionBadge, leftPod, new Vector3(LeftShellCenterX, 0.002f, -0.086f), badgeRot,
                     zh ? $"⚔ 再点一次「{EraShortZh[armNow]}」确认转换" : $"⚔ TAP 「{EraShortEn[armNow]}」AGAIN TO CONFIRM",
                     new Color(0.34f, 0.14f, 0.03f, 0.96f), new Color(1f, 0.70f, 0.26f, 1f));
             int hoverNow = -1;

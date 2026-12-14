@@ -43,9 +43,17 @@ namespace WarTable.Game
         Transform board;
         /// <summary>12-09：己方兵进草丛时那丛灌木网点半透明（MOBA 棋盘才有）。</summary>
         public BushVeil Bushes { get; private set; }
-        /// <summary>12-09 领导反馈“棋子太小”：桌面模式棋子外观放大倍数（模拟层碰撞不变）；放大（真人比例）模式回到 1，兵和真人一样高。</summary>
-        public const float TableFigureMul = 1.75f;
+        /// <summary>桌面与 4m MR 巨台模式棋子外观放大倍数（模拟层碰撞不变，仅放大渲染尺度以增强棋子辨识度与压迫感）。</summary>
+        public const float TableFigureMul = 2.45f;
+        // Expedition formations use tighter ranks than the lane battles.
+        const float CampaignFigureMul = 1.90f;
+        /// <summary>1:1 全沉浸战场模式棋子外观倍数：适度放大至 1.35x 增强战场压迫感，同时保留真人比例体量感。</summary>
+        public const float ImmersiveFigureMul = 1.35f;
         float sizeMul = TableFigureMul;
+        float FigureScale(Agent agent) =>
+            battle.IsExpedition && agent != battle.Boss ? Mathf.Min(sizeMul, CampaignFigureMul) : sizeMul;
+        /// <summary>当前生效的棋子外观缩放倍数，供部队旗牌与主将牌自适应抬高挂点。</summary>
+        public float CurrentFigureMul => sizeMul;
         const int GridW = 165, GridH = 141;
         float[] groundY;
         Vector3[] groundN;
@@ -114,10 +122,26 @@ namespace WarTable.Game
             Clear();
             battle = b;
             board = boardRoot;
+            if (TryGetComponent<Campaign.CampaignScenery>(out var scenery))
+            {
+                var surface = b.IsExpedition ? (b.Siege ? scenery.siege : scenery.field) : scenery.arena;
+                if (surface && terrainCollider.sharedMesh != surface)
+                {
+                    terrainCollider.GetComponent<MeshFilter>().sharedMesh = surface;
+                    terrainCollider.sharedMesh = surface;
+                    groundBaked = false;
+                }
+            }
             if (!gateView && boardRoot) gateView = boardRoot.GetComponentInChildren<SiegeGateView>(true);
-            if (gateView) gateView.ResetGate();
+            var fort = boardRoot.Find("SiegeFortress");
+            if (fort) fort.gameObject.SetActive(b.Siege);
+            if (gateView && b.Siege) gateView.ResetGate();
             if (!mobaView && boardRoot) mobaView = boardRoot.GetComponentInChildren<MobaArenaView>(true);
-            if (mobaView) mobaView.ResetArena();
+            if (mobaView)
+            {
+                mobaView.gameObject.SetActive(b.Moba != null);
+                if (b.Moba != null) mobaView.ResetArena();
+            }
             Bushes = b.Moba != null ? BushVeil.Build(boardRoot) : null;
             byTroop.Clear();
             foreach (var p in prefabs) byTroop[p.troop] = p.prefab;
@@ -152,6 +176,7 @@ namespace WarTable.Game
 
         public void Clear()
         {
+            if (TryGetComponent<Campaign.CampaignScenery>(out var scenery)) scenery.Clear();
             foreach (var v in views.Values) v.Destroy();
             views.Clear();
             arrowPool.Clear(); javelinPool.Clear(); boltPool.Clear(); boltR.Clear(); boltTeam.Clear();
@@ -173,6 +198,10 @@ namespace WarTable.Game
                 collector = battle.Moba.Loadouts != null && battle.Moba.Loadouts.Length > 0 && battle.Moba.Loadouts[0].HasCollectorSkinForSlot(slotKind);
             }
             GameObject pf = null;
+            if (a.Rebel)
+                pf = PrefabFor(0, a.Troop.Id == "cl_hunter" ? "kd_archer" : a.Troop.Id == "cl_guardian" ? "kd_guard" : "kd_footman");
+            else if (a.Team == 1 && battle.ExpeditionChapter > 0)
+                pf = PrefabFor(battle.ExpeditionChapter == 1 ? 1 : 4, a.Troop.Model);
             if (collector)
                 pf = PrefabFor(1, a.Troop.Id) ?? PrefabFor(1, a.Troop.Model);
             if (!pf && (!byTroop.TryGetValue(a.Troop.Id, out pf) || !pf) && (!byTroop.TryGetValue(a.Troop.Model, out pf) || !pf))
@@ -181,10 +210,12 @@ namespace WarTable.Game
             var v = new FigureView(a, pf, armies, Ground);
             views[a.Id] = v;
             if (a.Troop.ViewScale != 1) v.Root.transform.localScale *= (float)a.Troop.ViewScale;
+            if (a == battle.Boss) v.Root.transform.localScale *= battle.ExpeditionChapter == 1 ? 1.65f : 2.35f;
+            else if (a.SquadLeader) v.Root.transform.localScale *= 1.12f;
             v.RebaseScale();
-            v.SetSizeMul(sizeMul);
+            v.SetSizeMul(FigureScale(a));
 
-            if (collector && v.Root)
+            if ((collector || a.SquadLeader) && v.Root)
             {
                 // 典藏鎏金底座（v.Root 为 1m 米制棋盘坐标，与 ContactShadow 0.015~0.032m 同尺度）
                 float ringDia = a.Mount != null ? 0.028f : 0.019f;
@@ -202,7 +233,13 @@ namespace WarTable.Game
                     if (collectorRingMat.HasProperty("_EmissionColor")) collectorRingMat.SetColor("_EmissionColor", new Color(0.36f, 0.26f, 0.06f, 1f));
                 }
                 var mr = ringGo.GetComponent<MeshRenderer>();
-                mr.sharedMaterial = collectorRingMat;
+                if (a.SquadLeader && TryGetComponent<Campaign.CampaignScenery>(out var scenery) && scenery.brass)
+                {
+                    ringGo.transform.localScale *= 0.76f;
+                    ringGo.transform.localPosition = new Vector3(0, 0.0006f, 0);
+                    mr.sharedMaterial = scenery.brass;
+                }
+                else mr.sharedMaterial = collectorRingMat;
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 mr.receiveShadows = false;
             }
@@ -368,12 +405,13 @@ namespace WarTable.Game
             Bushes?.Tick(battle, dt);
             if (fogView) fogView.Sync(dt);
             bool hasFog = battle.Moba != null && !battle.Winner.HasValue;
-            float wantMul = board && board.lossyScale.x > 3f ? 1f : TableFigureMul;
+            // 桌面与 4m MR 巨台使用 TableFigureMul(2.45x)，1:1 全沉浸战场使用 ImmersiveFigureMul(1.35x)
+            float wantMul = board && board.lossyScale.x > 3f ? ImmersiveFigureMul : TableFigureMul;
             bool resize = !Mathf.Approximately(wantMul, sizeMul);
             sizeMul = wantMul;
             foreach (var v in views.Values)
             {
-                if (resize) v.SetSizeMul(sizeMul);
+                if (resize) v.SetSizeMul(FigureScale(v.Agent));
                 if (hasFog)
                 {
                     bool vis = v.Agent.Alive

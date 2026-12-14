@@ -23,20 +23,40 @@ Material:
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
+    - _DirtNorm:
+        m_Texture: {fileID: 2800000, guid: 4c716327bb0ff4de68af860e88b79158, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _DirtTex:
         m_Texture: {fileID: 2800000, guid: b555355d43c8640cba2931f0243a16eb, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _DryNorm:
+        m_Texture: {fileID: 2800000, guid: e7fb5c8495312427eb25fff545f07ab5, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _DryTex:
         m_Texture: {fileID: 2800000, guid: a5e7f43d50736468ea4368abe788c7a7, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _GrassNorm:
+        m_Texture: {fileID: 2800000, guid: c0e1c70a5dc7e415e8b549257bd3b301, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _GrassTex:
         m_Texture: {fileID: 2800000, guid: 723b8b28346c3438695a09f29b7a3ede, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _RockNorm:
+        m_Texture: {fileID: 2800000, guid: cf0934b1762f6437e8743a3831e3933d, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _RockTex:
         m_Texture: {fileID: 2800000, guid: 3f2e92c39fb804332a3d65637a0dac24, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SandNorm:
+        m_Texture: {fileID: 2800000, guid: baef5d02e8ab14ddca2f2e0667efd36f, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _SandTex:
@@ -50,6 +70,7 @@ Material:
     - _Debug: 0
     - _NoiseAmount: 0.45
     - _NoiseScale: 18
+    - _NormalStrength: 1.15
     - _RockTile: 8.2
     - _ShadeSoft: 0.6
     - _Tile: 6.8

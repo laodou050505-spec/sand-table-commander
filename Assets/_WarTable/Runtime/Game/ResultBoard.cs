@@ -71,7 +71,7 @@ namespace WarTable.Game
         public event System.Action<Action> OnPick;
         readonly LazyFollow follow = new() { yTol = 0.04f };
 
-        float t0, press = -1f; int pressed = -1; bool wasPinch;
+        float t0, press = -1f; int pressed = -1; bool wasPinch, continueOnly;
         int survivors, total, routed, foeTotal, starsWon;
         Vector3 charRest, ghostRest;
         MaterialPropertyBlock mpb;
@@ -180,13 +180,15 @@ namespace WarTable.Game
             int sec = Mathf.Max(0, Mathf.FloorToInt(fightSec));
             bool zh = Loc.Current == Loc.Lang.Zh;
             int tier0 = Mathf.Max(s0?.TechTierReached ?? 1, eco0?.TechTier ?? 1);
+            int totalMyTowers = Mathf.Max(1, moba.TotalTowers(0));
+            int totalFoeTowers = Mathf.Max(1, moba.TotalTowers(1));
             string rank;
             if (won)
-                rank = (keptTowers >= 3 && (bossInterrupts >= 1 || fightSec <= 600f)) ? "S+"
-                     : (keptTowers >= 3 || (keptTowers >= 2 && (bossInterrupts >= 1 || tier0 >= 3))) ? "S"
-                     : keptTowers >= 2 ? "A" : "B";
+                rank = (keptTowers >= totalMyTowers && (bossInterrupts >= 1 || fightSec <= 600f)) ? "S+"
+                     : (keptTowers >= totalMyTowers || (keptTowers >= Mathf.Max(1, totalMyTowers - 1) && (bossInterrupts >= 1 || tier0 >= 3))) ? "S"
+                     : keptTowers >= 1 ? "A" : "B";
             else
-                rank = (brokenTowers >= 2 || bossInterrupts >= 1) ? "B" : "C";
+                rank = (brokenTowers >= 1 || bossInterrupts >= 1) ? "B" : "C";
 
             int k0 = s0?.Kills ?? 0, k1 = s1?.Kills ?? 0;
             int cp0 = s0?.CapturePointsTaken ?? 0, cp1 = s1?.CapturePointsTaken ?? 0;
@@ -195,8 +197,8 @@ namespace WarTable.Game
             int u0 = s0?.UltimatesCast ?? 0;
 
             string l1 = zh
-                ? $"<color=#ffd65a><b>战局评级 [{rank}]</b></color> · 守塔 {keptTowers}/4 · 破塔 {brokenTowers}/4 · 科技 T{tier0} · 断巨神 {bossInterrupts}次 · {sec / 60:00}:{sec % 60:00}"
-                : $"<color=#ffd65a><b>RANK [{rank}]</b></color> · Kept {keptTowers}/4 · Broken {brokenTowers}/4 · Tech T{tier0} · Stun {bossInterrupts} · {sec / 60:00}:{sec % 60:00}";
+                ? $"<color=#ffd65a><b>战局评级 [{rank}]</b></color> · 守塔 {keptTowers}/{totalMyTowers} · 破塔 {brokenTowers}/{totalFoeTowers} · 科技 T{tier0} · 断巨神 {bossInterrupts}次 · {sec / 60:00}:{sec % 60:00}"
+                : $"<color=#ffd65a><b>RANK [{rank}]</b></color> · Kept {keptTowers}/{totalMyTowers} · Broken {brokenTowers}/{totalFoeTowers} · Tech T{tier0} · Stun {bossInterrupts} · {sec / 60:00}:{sec % 60:00}";
             string coinTag = soulCoinsEarned > 0 ? (zh ? $" ｜ 战魂币 <color=#ffd65a>+{soulCoinsEarned}</color>" : $" | Coins +{soulCoinsEarned}") : "";
             string l2 = zh
                 ? $"击杀 蓝{k0} vs 红{k1} ｜ 夺据点 {cp0}:{cp1} ｜ 自主造兵 {trained0}次 ｜ 累计军费 {earned0} ｜ 天剑 {u0}次{coinTag}"
@@ -233,6 +235,7 @@ namespace WarTable.Game
         /// <summary>打完一局：摆到玩家眼前，播入场。</summary>
         public void Show(bool won, int stars, int survivors, int total, int routed, int foeTotal, bool alt = false)
         {
+            continueOnly = alt;
             if (mobaSummaryGo) mobaSummaryGo.gameObject.SetActive(false);
             this.survivors = survivors; this.total = total; this.routed = routed; this.foeTotal = foeTotal; starsWon = stars;
             gameObject.SetActive(true);
@@ -241,6 +244,7 @@ namespace WarTable.Game
             for (int i = 0; i < bigs.Length; i++) { if (bigs[i]) bigs[i].SetActive(i == pick); if (ghosts[i]) ghosts[i].SetActive(i == pick); }
             foreach (var it in items)
             {
+                if (it.root) it.root.gameObject.SetActive(!alt || it.action != Action.Again);
                 bool useAlt = alt && it.zhAlt && it.enAlt;
                 if (it.zh) it.zh.SetActive(zh && !useAlt); if (it.en) it.en.SetActive(!zh && !useAlt);
                 if (it.zhAlt) it.zhAlt.SetActive(zh && useAlt); if (it.enAlt) it.enAlt.SetActive(!zh && useAlt);
@@ -347,27 +351,34 @@ namespace WarTable.Game
                 {
                     float best = float.MaxValue;
                     for (int i = 0; i < items.Length; i++)
-                        if (Hit(items[i], ray, out float d) && d < best) { best = d; hover = i; }
+                        if (items[i].root.gameObject.activeSelf && Hit(items[i], ray, out float d) && d < best) { best = d; hover = i; }
                     if (hover >= 0) break;
                 }
             }
             if (ready && press < 0f)
-                for (int i = 0; i < items.Length; i++) if (WarTable.XR.Poke.Near(items[i].root, items[i].hit, mr)) { hover = i; break; }
-            bool tap = mr && mr.Active ? mr.PinchDown : pinch && !wasPinch;   // 11-06：头显上用每只手各自的按下沿 wasPinch = pinch;
+                for (int i = 0; i < items.Length; i++) if (items[i].root.gameObject.activeSelf && WarTable.XR.Poke.Near(items[i].root, items[i].hit, mr)) { hover = i; break; }
+            bool tap = mr && mr.Active ? mr.PinchDown : pinch && !wasPinch;
+            wasPinch = pinch;
             if (tap && !ready) t0 = Time.time - 10f;   // 入场中捏一下 = 跳过
             else if (tap && hover >= 0) { pressed = hover; press = 0f; if (sound) sound.Cue("press"); }
             // 食指直接点（11-06 用户：手够得着的键直接用手点）
             int touch = -1;
             if (ready && press < 0f)
-                for (int i = 0; i < items.Length; i++) if (WarTable.XR.Poke.Touch(items[i].root, items[i].hit, mr)) { touch = i; break; }
+                for (int i = 0; i < items.Length; i++) if (items[i].root.gameObject.activeSelf && WarTable.XR.Poke.Touch(items[i].root, items[i].hit, mr)) { touch = i; break; }
             if (touch >= 0 && touch != lastTouch && press < 0f) { pressed = touch; press = 0f; if (sound) sound.Cue("press"); }
             lastTouch = touch;
             if (hover >= 0 && hover != lastHover && sound) sound.Cue("hover");
             lastHover = hover;
             if (ready && press < 0f && Keyboard.current != null)
             {
-                if (Keyboard.current.enterKey.wasPressedThisFrame) { pressed = 0; press = 0f; }
-                if (Keyboard.current.escapeKey.wasPressedThisFrame) { pressed = 1; press = 0f; }
+                bool enter = Keyboard.current.enterKey.wasPressedThisFrame;
+                bool escape = Keyboard.current.escapeKey.wasPressedThisFrame;
+                if (enter || escape)
+                {
+                    var action = continueOnly || escape ? Action.Camp : Action.Again;
+                    pressed = System.Array.FindIndex(items, it => it.action == action && it.root && it.root.gameObject.activeSelf);
+                    if (pressed >= 0) press = 0f;
+                }
             }
             float down = 0f;
             if (press >= 0f)
@@ -380,6 +391,7 @@ namespace WarTable.Game
             for (int i = 0; i < items.Length; i++)
             {
                 var it = items[i]; if (!it.root) continue;
+                if (continueOnly && it.action == Action.Again) continue;
                 float k = Mathf.Clamp01((x - MenuAt - MenuGap * i) / 0.18f);
                 it.root.gameObject.SetActive(k > 0f);
                 it.root.localScale = it.restScale * Mathf.Max(0.001f, Mathf.SmoothStep(0f, 1f, k));

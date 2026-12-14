@@ -56,6 +56,8 @@ namespace WarTable.EditorTools
             {
                 "Assets/_WarTable/Shaders/WarTableMagicVfx.shader",
                 "Assets/_WarTable/Shaders/SkybladeVfx.shader",
+                "Assets/_WarTable/Shaders/CartoonSky.shader",
+                "Assets/_WarTable/Shaders/SoftParticle.shader",
             };
 
             foreach (var sp in shaderPaths)
