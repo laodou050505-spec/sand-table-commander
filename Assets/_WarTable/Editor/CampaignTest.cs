@@ -6,7 +6,7 @@ using WarTable.Sim;
 namespace WarTable.EditorTools
 {
     /// <summary>
-    /// 战役自动试玩（不出画面）：生成一轮，用“原地待敌、接战再反冲”这套中等打法一路打到 Boss，
+    /// 战役自动试玩（不出画面）：生成一轮，用游戏中的双边自动战斗一路打到 Boss，
     /// 每场打输了就重打（最多 3 次），看兵力消耗、胜率和星晶是不是落在设计曲线上（Docs/玩法版设计_v1.md 第 8 节）。
     /// 用法：cs.py 'result.Log(WarTable.EditorTools.CampaignTest.Run(1));'
     /// </summary>
@@ -20,6 +20,9 @@ namespace WarTable.EditorTools
             shield.Guarding = true;
             Check(Battle.FormationFactor(shield, 1) == 0.3 && Battle.FormationFactor(shield, 0) == 1.25 && Battle.FormationFactor(shield, -1) == 1.5);
             var run = CampaignRules.NewRun(42);
+            var trial = run.Clone();
+            trial.skills.AddRange(new[] { "rally", "rush" });
+            Fight(trial, trial.Reachable().First(), CampaignRules.DefaultMuster(trial), 0, verifySkills: true);
             int fights = 0;
             for (int i = 0; i < 36; i++)
             {
@@ -34,6 +37,7 @@ namespace WarTable.EditorTools
                 if (n.kind is NodeKind.Boss or NodeKind.Siege || i == 0)
                 {
                     var result = Fight(run, n, m, 0);
+                    Check(result.t < 180);
                     UnityEngine.Debug.Log($"[V2] C{run.chapter + 1} {n.kind} win={result.won} time={result.t}");
                 }
                 CampaignRules.Commit(run, n, m, win);
@@ -44,21 +48,8 @@ namespace WarTable.EditorTools
             UnityEngine.Debug.Log("[V2] Trial " + Run(1));
         }
 
-        static (double x, double z)? Cent(Battle b, string g)
-        {
-            var a = b.Alive(0).Where(x => Groups.GroupOf(x.Troop.Role) == g).ToList();
-            if (a.Count == 0) return null;
-            return (a.Average(x => x.X), a.Average(x => x.Z));
-        }
-        static bool Contact(Battle b, double d)
-        {
-            var me = b.Alive(0); var foe = b.Alive(1);
-            foreach (var a in me) foreach (var f in foe) if ((a.X - f.X) * (a.X - f.X) + (a.Z - f.Z) * (a.Z - f.Z) < d * d) return true;
-            return false;
-        }
-
         /// <summary>打一仗（自动），返回 (赢了吗, 各兵种活着几个, 用时)。</summary>
-        public static (bool won, Dictionary<string, int> alive, double t) Fight(RunState run, MapNode node, List<TroopCount> muster, int attempt)
+        public static (bool won, Dictionary<string, int> alive, double t) Fight(RunState run, MapNode node, List<TroopCount> muster, int attempt, bool verifySkills = false)
         {
             var me = Expedition.Army(run, muster); var foe = CampaignRules.EnemyArmy(run, node);
             var terrain = new BoardTerrain(BoardMap.Half, true, Expedition.Siege(run, node));
@@ -67,15 +58,28 @@ namespace WarTable.EditorTools
             CampaignRules.ApplyBonuses(b, run, node);
             if (b.Moba != null || b.Agents.Count > 50 || b.Siege != Expedition.Siege(run, node))
                 throw new System.Exception("Invalid campaign battle");
-            b.Deploying = false;
-            var ai = new AI(b); double t = 0; bool held = false, charged = false;
-            var all = Groups.All.ToList();
+            b.Deploying = true;
+            var ai = new AI(b);
+            var command = new Command.BattleCommand(b, ai, plan.Blocks, () => b.Deploying = false, automatic: true);
+            command.Exec("fight");
+            command.Exec("hold");
+            if (ai.OrdersMap[0].Values.Any(o=>o.Order != Orders.Auto) || !command.Observing)
+                throw new System.Exception("Manual order changed an auto battle");
+            if (verifySkills) b.Alive(0)[0].Morale = 20;
+            int rallies = 0, rushes = 0;
+            double t = 0;
             while (!b.Winner.HasValue && t < 180)
             {
-                if (!held) { held = true; foreach (var g in all) { var c = Cent(b, g); if (c != null) ai.SetOrder(0, new List<string> { g }, Orders.Hold, c.Value.x, c.Value.z, 0); } }
-                if (!charged && (Contact(b, 6) || t > 8)) { charged = true; ai.SetOrder(0, all, Orders.Charge, 0, 0, 0); }
-                WarTable.Sim.Run.RunSteps(b, ai, null, 30, 1.0 / 60, null); t += 0.5;
+                var step = WarTable.Sim.Run.RunSteps(b, ai, null, 30, 1.0 / 60, null);
+                t += 0.5;
+                if (verifySkills)
+                {
+                    rallies += step.Events.Count(e => e is AutoRallyEvent);
+                    rushes += step.Events.Count(e => e is AutoRushEvent);
+                }
             }
+            if (verifySkills && (rallies != 1 || rushes != 1 || b.RallyReady || b.RushReady))
+                throw new System.Exception($"Expected one automatic use per skill, got rally={rallies}, rush={rushes}");
             if (!b.Winner.HasValue) throw new System.Exception("Missing time limit");
             if (b.Winner == 0) Expedition.Record(run, b);
             var alive = new Dictionary<string, int>();

@@ -233,7 +233,7 @@ Shader "WarTable/MiniLit"
                 half3 specCol = main.color * spec * (1.0h - gm);
                 if (gm > 0.001h)
                 {
-                    specCol += main.color * f0 * GrimSpec(n, main.direction, v, rough) * saturate(ndlRaw) * main.shadowAttenuation * 0.52h * gm;
+                    specCol += main.color * f0 * GrimSpec(n, main.direction, v, rough) * saturate(ndlRaw) * main.shadowAttenuation * 0.36h * gm;
                     float3 rVec = reflect(-v, n);
                     half envWeight = lerp(0.16h, 1.0h, metal) + smoothstep(0.55h, 0.15h, rough) * 0.25h;
                     specCol += GrimEnvIBL(rVec, rough) * F * saturate(envWeight) * wash * (0.45h + 0.55h * main.shadowAttenuation) * gm;

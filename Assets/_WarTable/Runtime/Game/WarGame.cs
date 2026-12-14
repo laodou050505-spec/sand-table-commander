@@ -9,7 +9,7 @@ using WarTable.XR;
 namespace WarTable.Game
 {
     /// <summary>
-    /// 一局游戏的主控：封面 → 布阵（时间不走）→ 交战（敌军 AI 指挥官全权指挥，我军不下令就站着）→ 结算。
+    /// 一局游戏的主控：封面 → 布阵（时间不走）→ 交战（双方自动作战）→ 结算。
     /// 模拟按原型的节奏推进：每步 1/60 秒，战斗整体放慢到 0.6 倍（原速一局不到一分钟，来不及指挥），另有慢动作和暂停。
     /// 电脑上的试玩操作（鼠标当视线 + 捏合、键盘快捷键）和屏幕上的临时文字只为在编辑器里测玩法，不是头显界面（UI 阶段重做）。
     /// </summary>
@@ -215,7 +215,7 @@ namespace WarTable.Game
                     tray.SetOverlook(nextHigh);
                 };
                 // 11-17：令牌换成按钮——按哪个就是对全军下哪道令；放大模式里点小战场图 = 站到那里去
-                deck.OnOrder += i => OnOrderToken((OrderRack.Order)i);
+
                 // 12-09/12-11：点在自己的兵身上 = 自动降落 1.7m 第三人称跟随这个兵（UnitFollow）；点空地 = 站过去并停止跟随
                 deck.OnMapPick += (x, z) =>
                 {
@@ -476,7 +476,7 @@ namespace WarTable.Game
             if (camp) Campaign.Expedition.Restore(campaign.Run, plan.Blocks, terrain);
             var (b, _) = Scenario.SetupBattle(armies, null, seed, deployDist, double.PositiveInfinity, "open", "xs", plan, terrain);
             if (camp) campaign.AfterSetup(b);
-            if (b.Moba != null && tutorial && !Tutorial.Done && !tutorial.Active) tutorial.Begin(mr && mr.Active);   // 战役或 MOBA 首局默认开启 5 步实战引导
+            if (tutorial) tutorial.Stop();   // 摆放教学结束，布阵与观战提示由 HUD 显示。
             b.Deploying = true;
             if (b.Moba != null)
             {
@@ -485,7 +485,15 @@ namespace WarTable.Game
             }
             Battle = b;
             Brain = new AI(b);
-            Command = new BattleCommand(b, Brain, plan.Blocks, () => { if (camp) campaign.StartClock(plan.Blocks); Battle.Deploying = false; Now = Phase.Fight; fightTime = 0; if (sound) sound.Cue("boom"); });
+            Command = new BattleCommand(b, Brain, plan.Blocks, () =>
+            {
+                if (camp) campaign.StartClock(plan.Blocks);
+                Battle.Deploying = false;
+                Now = Phase.Fight;
+                fightTime = 0;
+                if (field) field.Clear();
+                if (sound) sound.Cue("boom");
+            }, automatic: true);
             if (signs) signs.SyncLegend();
             if (field) { field.Clear(); Command.Ordered += field.OnOrder; }
             if (sound) { sound.StopBattle(); Command.Ordered += (c, _) => sound.Order(c); }
@@ -580,25 +588,32 @@ namespace WarTable.Game
                 bool isMoba = Battle?.Moba != null;
                 bool inGame = Now == Phase.Deploy || Now == Phase.Fight || (Now == Phase.Over && !isMoba);
                 deck.show = !Paused && !armoryOpen && (inGame || SetupPending);
-                deck.mobaMode = isMoba && (Now == Phase.Deploy || Now == Phase.Fight);
+                deck.mobaMode = isMoba && Now == Phase.Deploy;
                 deck.main = SetupPending ? ConsoleDeck.Main.Ready : Now == Phase.Deploy && !switching && (CampaignMode || !tutorial || tutorial.AllowFight) ? ConsoleDeck.Main.Fight : ConsoleDeck.Main.None;
                 deck.eraLive = !switching && !CampaignMode && (SetupPending || Now == Phase.Deploy || Now == Phase.Over);   // 战役固定中古；保留 5 时代风格切换
-                deck.hideEras = CampaignMode;
+                deck.hideEras = CampaignMode || Now == Phase.Fight;
                 deck.modeLive = inGame && !(stage && stage.Switching);
-                deck.orderLive = Now == Phase.Fight;
-                deck.nudgeOrders = Now == Phase.Fight && Command != null && Command.AllOwnIdle && fightTime > 2.0f;
+                deck.orderLive = false;
+                deck.nudgeOrders = false;
             }
             if (tray) tray.Blocked = armoryOpen || (orders && orders.Captures) || Command != null && Command.Pinch.Holding.HasValue || deck && deck.Captures;
             // 11-06 自查：暂停菜单打开时旗牌、去向箭头、说明牌还在后面亮着，画面乱 → 暂停时一并收起（把手照常显示）
             if (signs)
             {
                 long tSigns = System.Diagnostics.Stopwatch.GetTimestamp();
-                signs.Tick(armoryOpen || Now == Phase.Over || Now == Phase.Cover || Now == Phase.Place || Now == Phase.Camp || Paused ? null : Command, this, tray, (Now == Phase.Deploy || Now == Phase.Fight) && !Paused && !armoryOpen);
+                signs.Tick(armoryOpen || Now == Phase.Over || Now == Phase.Cover || Now == Phase.Place || Now == Phase.Camp || Paused ? null : Command, this, tray, false);
                 AccProf(ref ProfSignsMs, tSigns);
             }
             // 暂停键 / 暂停菜单 / 军械库打开时，不交给战场（不会误选部队、误划线）
             bool blocked = armoryOpen || (pause && (pause.Captures || pause.Open));
             if (blocked) { if (Command != null) Command.Pinch.Cancel(); }
+            else if (Now == Phase.Fight && Command.Observing)
+            {
+                Command.Update(dt, null, false, null);
+                if (fingerCue) fingerCue.Tick(false, -1, this);
+                if (Pressed(Key.P) && !pause) Paused = !Paused;
+                if (Pressed(Key.T)) Slow = !Slow;
+            }
             else if (mr && mr.Active) HeadsetInput(); else PreviewInput();
             // 调试/演示三大破界巨物奇观：F9/F10/F11 或 persistentDataPath/trigger_{meteor,blade,colossus}.flag（XR 与桌面通用）
             if ((Now == Phase.Deploy || Now == Phase.Fight) && board)
@@ -634,11 +649,8 @@ namespace WarTable.Game
                     megalithSpectacles.TriggerColossusTitan(board, Vector3.zero, mr && mr.Active);
                 }
             }
-            // 11-10 用户：手势识别不好、常误触 → 去掉所有指挥手势，改成右侧令架上的三支令牌（OrderRack），扔到沙盘上 = 对全军下令。
-            // 放在输入分支外：编辑器预览也显示令架，暂停键拿走这一捏时令牌也照常归位（拿令牌只在交战中、没在抓沙盘时）
             PokeTroops();
-            if (orders && !ordersHooked) { orders.OnOrder += OnOrderToken; ordersHooked = true; }
-            if (orders) orders.Tick((Now == Phase.Deploy || Now == Phase.Fight) && !Paused, Now == Phase.Fight && !blocked && !(tray && tray.Grabbing));
+            if (orders) orders.Tick(false, false);
             if (Battle == null) return;
             if (CampaignMode && !Paused && campaign.Pending) campaign.TickClock(Time.unscaledDeltaTime);
             frameEvents.Clear();
@@ -662,18 +674,7 @@ namespace WarTable.Game
                     ProfAiMs = ProfAiMs <= 0f ? aiMs : ProfAiMs * 0.9f + aiMs * 0.1f;
                     ProfPhysMs = ProfPhysMs <= 0f ? physMs : ProfPhysMs * 0.9f + physMs * 0.1f;
                 }
-                if (Now == Phase.Fight)
-                {
-                    fightTime += steps * Step;
-                    if (Battle?.Moba != null && !Battle.Winner.HasValue && tutorial && tutorial.IsMobaTutorialActive)
-                    {
-                        var mobaTut = Battle.Moba;
-                        if (tutorial.CurrentMobaStep == Tutorial.MobaStep.SummonReinforce && mobaTut.Economy[0].Gold < 60.0)
-                            mobaTut.Economy[0].Gold += dt * 4.0;
-                        else if (tutorial.CurrentMobaStep == Tutorial.MobaStep.CastSkyblade && mobaTut.Merit[0] < MobaState.UltimateCost)
-                            mobaTut.AddMerit(0, dt * 4.5);
-                    }
-                }
+                if (Now == Phase.Fight) fightTime += steps * Step;
             }
             if (!CampaignMode && steamTank && board && !Paused && (Now == Phase.Deploy || Now == Phase.Fight || Now == Phase.Over))
                 steamTank.Tick(dt * TimeScale);
@@ -854,7 +855,7 @@ namespace WarTable.Game
                 long tField = System.Diagnostics.Stopwatch.GetTimestamp();
                 field.immersive = tray && tray.Immersive;
                 field.roomTable = tray && tray.RoomTable;
-                field.Tick(Now == Phase.Over ? null : Command, Now == Phase.Deploy, standard, Battle);
+                field.Tick(Now == Phase.Over || Command.Observing ? null : Command, Now == Phase.Deploy, standard, Battle);
                 AccProf(ref ProfFieldMs, tField);
             }
             if (Battle.Winner.HasValue && Now == Phase.Fight)   // 11-10：没有练习局了，第一局就分胜负
@@ -1493,21 +1494,6 @@ namespace WarTable.Game
 
         void SetImmersive(bool on, bool instant = false) => SetScaleMode(on ? TrayRig.ScaleMode.Immersive : TrayRig.ScaleMode.Table, instant);
 
-        /// <summary>令牌落地：对全军下这道令（临时全选，用完还原），眼前弹“全军 · 冲锋”。</summary>
-        void OnOrderToken(OrderRack.Order o)
-        {
-            if (Command == null || Now != Phase.Fight) return;
-            var before = Command.Selected.ToList();
-            Command.SelectAll();
-            Command.Exec(o == OrderRack.Order.Hold ? "hold" : o == OrderRack.Order.Retreat ? "retreat" : "charge");
-            Command.Selected.Clear(); Command.Selected.AddRange(before);
-            if (CampaignMode) campaign.CommandSkill(o);
-            var g = o == OrderRack.Order.Hold ? Gesture.Hold : o == OrderRack.Order.Retreat ? Gesture.Retreat : Gesture.Charge;
-            LastGesture = (g, Time.time);
-            if (gestureFlash) gestureFlash.Show(g, true, "all");
-            Debug.Log($"[WT-IN] order {o}");
-        }
-
         /// <summary>某点正下方落在沙盘地形上的位置（没落在沙盘上返回 null）。令牌扔出去时用。</summary>
         public Vector3? DropOnBoard(Vector3 p)
         {
@@ -1525,7 +1511,6 @@ namespace WarTable.Game
         }
 
         [Tooltip("右侧令架（11-10：代替指挥手势）")] public OrderRack orders;
-        bool ordersHooked;
         bool rawPinchWas, rimPinch, diagPinchWas;
         bool pinchGate; float pinchSince = -1f, lockUntil;
         string rimWhy = "-";
@@ -1704,9 +1689,10 @@ namespace WarTable.Game
             if (Pressed(Key.Digit3)) Command.Exec("sel:cav");
             if (Pressed(Key.Digit4)) Command.Exec("sel:ha");
             if (Pressed(Key.Digit0)) Command.Exec("all");
-            if (Pressed(Key.Space)) StartFight();
+            if (Pressed(Key.Space)) { StartFight(); return; }
             if (Pressed(Key.N) && deck && !switching && (Now == Phase.Deploy || Now == Phase.Over))   // 编辑器：N 换下一种风格
             { int k = Settings.Era; do k = (k + 1) % Settings.Eras; while (!Settings.Ready(k)); StartCoroutine(SwitchEra(k)); }
+            if (Command.Automatic) return;
             if (Pressed(Key.C)) Command.Exec("charge");
             if (Pressed(Key.V)) Command.Exec("hold");
             if (Pressed(Key.F)) Command.Exec("follow");
@@ -1818,7 +1804,7 @@ namespace WarTable.Game
                 int cp0 = 0;
                 foreach (var cp in Battle.Moba.CapturePoints) if (cp.Owner == 0) cp0++;
                 int ultPct = Mathf.Clamp(Mathf.FloorToInt((float)(Battle.Moba.Merit[0] * 100.0 / MobaState.UltimateCost)), 0, 100);
-                string ultStr = ultPct >= 100 ? "天剑★[G]" : $"天剑{ultPct}%";
+                string ultStr = ultPct >= 100 ? "天剑就绪" : $"天剑{ultPct}%";
                 mobaInfo = $"   |   T{eco0.TechTier} 军费{(int)eco0.Gold}   据点{cp0}/3   塔 {bt}:{rt}   {ultStr}";
             }
             GUI.Label(new Rect(0, 10, Screen.width, 26), $"<color=#7fb2ff>{Loc.T("team.0")} {me}</color>   vs   <color=#ff7a6a>{foe} {Loc.T("team.1")}</color>{mobaInfo}   {phase}{(Paused ? "  ‖" : "")}{(Slow ? "  ×0.3" : "")}", top);

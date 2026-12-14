@@ -55,6 +55,8 @@ Shader "WarTable/TerrainSplat"
         TEXTURE2D(_WTBoardLight); SAMPLER(sampler_WTBoardLight);
         TEXTURE2D(_WTFieldSurface); SAMPLER(sampler_WTFieldSurface);
         half _WTFieldSurfaceOn;
+        TEXTURE2D(_WTRainGround);
+        half _WTRainOn;
         float4 _WTBoardLightRect; half _WTBoardLightOn;
         #include "WarTableGrim.hlsl"
         CBUFFER_START(UnityPerMaterial)
@@ -183,6 +185,22 @@ Shader "WarTable/TerrainSplat"
                 float nStr = _NormalStrength * gm;
                 bool alternate = _SurfaceEra > 0.5;
                 bool plated = _SurfaceEra > 2.5;
+                // Water settles in the old wheel tracks. Campaign roads have their own bends.
+                half pooled = 0, wet = 0, wheel = 0, weather = 1;
+                UNITY_BRANCH
+                if (!alternate && _WTRainOn > .5h && gm > .001h)
+                {
+                    half4 rain = SAMPLE_TEXTURE2D(_WTRainGround, sampler_WTFieldSurface, boardUV);
+                    half level = smoothstep(.938h, .995h, i.normalOS.y) * saturate(1 - w.b - w.a) * gm;
+                    half lane = saturate(w.g * invSum);
+                    wheel = lerp(rain.r, rut, field) * level;
+                    half pocket = smoothstep(.80h, .95h, rain.b) * smoothstep(.35h, .78h, n2);
+                    half collected = lerp(rain.g, max(pocket, rut * smoothstep(.29h, .65h, rain.b)), field);
+                    pooled = collected * level * saturate(.42h + lane + wheel);
+                    wet = saturate(.65h * rain.b + .28h * wheel + .23h * lane) * level;
+                    weather = lerp(.84h, 1.57h, rain.a);
+                    normOff *= 1 - pooled * .95h;
+                }
 
                 if (g > 0.005h)
                 {
@@ -313,17 +331,25 @@ Shader "WarTable/TerrainSplat"
                 float3 nrm = normalize(TransformObjectToWorldNormal(perturbedOS) + rockWorldOff);
 
                 Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
-                half2 baked = half2(1.0h, 1.0h);
+                half3 baked = half3(1,1,0);
                 if (_WTBoardLightOn > 0.5h)
-                    baked = SAMPLE_TEXTURE2D(_WTBoardLight, sampler_WTBoardLight, boardUV).rg;
+                    baked = SAMPLE_TEXTURE2D(_WTBoardLight, sampler_WTBoardLight, boardUV).rgb;
                 // Tower shadows are baked for the RTS. Leave only the perimeter bake in campaign.
-                baked = lerp(baked, half2(1, 1), field);
+                baked = lerp(baked, half3(1,1,0), field);
                 // Keep forest AO separate from the old castle bake. Diffuse skylight
                 // is occluded beneath branches even where realtime sun shadows fade.
-                baked.g *= 1.0h - 0.70h * undergrowth;
+                baked.g *= 1.0h - 0.51h * undergrowth;
                 baked.r = min(baked.r, 1.0h - 0.48h * undergrowth);
-                alb *= 1 - rut * 0.28h - apron * 0.18h - undergrowth * 0.15h;
-                main.shadowAttenuation = min(main.shadowAttenuation, baked.r);
+                alb *= 1 - max(rut, wheel) * 0.28h - apron * 0.18h - undergrowth * 0.15h;
+                if (!alternate && _WTRainOn > .5h)
+                {
+                    half turf = saturate((g + w.r) * invSum);
+                    // Drier grasses catch the light, wet peat and exposed gravel stay dark.
+                    alb *= lerp(half3(1,1,1), half3(1.15h,1.24h, .88h), turf * gm);
+                    alb *= 1.0h - .36h * wet;
+                    alb *= lerp(half3(1,1,1), half3(1.15h,1.18h,1.18h), saturate(w.g * invSum) * gm);
+                }
+                main.shadowAttenuation = min(main.shadowAttenuation, lerp(0.16h, 1.0h, baked.r));
                 half ndlRaw = dot(nrm, main.direction);
                 half wrap = saturate(ndlRaw * 0.5 + 0.5);
                 half cartoonLit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap) * lerp(0.18h, 1.0h, main.shadowAttenuation);
@@ -338,9 +364,19 @@ Shader "WarTable/TerrainSplat"
                 // 写实物理照明：直接暖太阳光与间接冷蓝天光物理分离，暗部呈现自然冷清环境散射
                 half directVis = saturate((ndlRaw + 0.06h) * 0.94h) * main.shadowAttenuation;
                 half3 skyHemi = SampleSH(nrm) * _Ambient * baked.g;
+                skyHemi += half3(.110h,.096h,.077h) * baked.b;
                 half3 shadowBounce = _GrimWash.rgb * (0.24h + 0.76h * baked.g) * (0.65h + 0.35h * saturate(nrm.y * 0.5h + 0.5h));
-                half3 grimCol = alb * (main.color * directVis + skyHemi + shadowBounce);
-                grimCol *= lerp(1.0h, baked.g, 0.36h);
+                half3 grimCol = alb * (main.color * directVis * weather + skyHemi + shadowBounce);
+                grimCol *= lerp(1.0h, baked.g, 0.18h);
+                // Shallow pools reflect the sky at grazing angles; use the flat surface
+                // normal so the reflection is stable when the player leans in.
+                if (!alternate && _WTRainOn > .5h)
+                {
+                    half facing = saturate(dot(normalize(GetWorldSpaceViewDir(i.positionWS)), i.normalWS));
+                    half sheen = (.088h + .11h * (1 - facing)) * (.62h + .38h * main.shadowAttenuation);
+                    half3 sky = half3(.82h, .91h, 1.0h) * sheen * baked.g;
+                    grimCol += sky * (pooled * (.74h + .52h * soil.a) + wet * wet * .075h);
+                }
 
                 // 写实物理微表面高光 + 微量 IBL 天光反射（草地/泥土极其哑光，湿润河床石面泛自然微光）
                 // Skip environment lookup and GGX on matte turf and dry dirt.

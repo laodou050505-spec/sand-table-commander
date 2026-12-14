@@ -98,10 +98,13 @@ namespace WarTable.Command
         double messageT;
 
         public bool Deploying => battle.Deploying;
+        public bool Automatic { get; }
+        public bool Observing => Automatic && !Deploying;
         public int? Winner => battle.Winner;
 
-        public BattleCommand(Battle battle, AI ai, List<BlockPlan> plan, Action startFight)
+        public BattleCommand(Battle battle, AI ai, List<BlockPlan> plan, Action startFight, bool automatic = false)
         {
+            Automatic = automatic || battle.IsExpedition;
             this.battle = battle; this.ai = ai; this.plan = plan; this.startFight = startFight;
             RefreshGroups();
             foreach (var team in new[] { Me, Foe })
@@ -207,6 +210,12 @@ namespace WarTable.Command
         public void Update(double dt, PinchTarget? hover, bool pinching, P2? point)
         {
             RefreshGroups();
+            if (Observing)
+            {
+                // Retain live counts and event messages without running the order interpreter.
+                if ((messageT -= dt) <= 0) Message = "";
+                return;
+            }
             if (Winner != null && Pinch.Start != null) Pinch.Cancel();
             HoverTarget = Winner == null && hover is { } h && (h.kind == TargetKind.Standard || groupsNow[h.kind == TargetKind.Own ? Me : Foe][FromGrp(h.group)].Count > 0) ? hover : null;
             Hover = HoverTarget is { kind: TargetKind.Own } ho ? FromGrp(ho.group) : null;
@@ -236,6 +245,12 @@ namespace WarTable.Command
             {
                 switch (e)
                 {
+                    case AutoRallyEvent:
+                        Say(Loc.Current == Loc.Lang.Zh ? "重整 · 全军士气恢复" : "Rally · Morale restored");
+                        break;
+                    case AutoRushEvent:
+                        Say(Loc.Current == Loc.Lang.Zh ? "强攻 · 8 秒内伤害提高 30%" : "Assault · +30% damage for 8s");
+                        break;
                     case CommanderEvent c:
                         Say(Loc.T(c.Team == Me ? "say.ourGeneralDown" : "say.theirGeneralDown"), true);
                         break;
@@ -498,6 +513,7 @@ namespace WarTable.Command
         /// <summary>执行或预定单支部队的 MOBA 战略点指指令。</summary>
         public void ExecMobaOrder(string g, MobaPickTarget mt)
         {
+            if (Automatic) return;
             if (groupsNow[Me][g].Count == 0) return;
             string label = GroupLabel(g);
             AnyPlayerCommand = true;
@@ -542,6 +558,7 @@ namespace WarTable.Command
         /// <summary>轻 RTS 核心造兵：花费军费按当前科技阶训练并部署至指定分路（-1=西路, +1=东路）。</summary>
         public bool TrainUnit(string kind, int lane)
         {
+            if (Automatic) return false;
             var moba = battle.Moba;
             if (moba == null || Winner != null || Deploying)
             {
@@ -612,6 +629,7 @@ namespace WarTable.Command
         /// <summary>轻 RTS 科技升本（T1→T2→T3）：消耗军费开启研究并在结束后解锁高阶精锐兵种。</summary>
         public bool UpgradeTech()
         {
+            if (Automatic) return false;
             var moba = battle.Moba;
             if (moba == null || Winner != null || Deploying)
             {
@@ -694,6 +712,7 @@ namespace WarTable.Command
         /// <summary>为指定或当前选中编组设定明确的交战姿态。</summary>
         public bool SetSelectedStance(UnitStance stance, List<string>? explicitGroups = null)
         {
+            if (Automatic) return false;
             if (Winner != null) return false;
             RefreshGroups();
             var targets = explicitGroups ?? Selected.Where(g => groupsNow[Me][g].Count > 0).ToList();
@@ -748,6 +767,7 @@ namespace WarTable.Command
         /// <summary>主动释放指挥官军功技：天剑破界大招（传入坐标时精准手选轰击，未传则锁密集敌群）。</summary>
         public bool CastUltimate(double? tx = null, double? tz = null)
         {
+            if (Automatic) return false;
             var moba = battle.Moba;
             if (moba == null || Winner != null || Deploying)
             {
@@ -825,6 +845,7 @@ namespace WarTable.Command
         /// <summary>单选指定我方主力军团（从 3D 指挥台左侧快捷编组棋座拍按触发）。</summary>
         public bool SelectOnly(string g)
         {
+            if (Observing) return false;
             RefreshGroups();
             if (!groupsNow[Me].TryGetValue(g, out var list) || list.Count == 0) return false;
             Selected.Clear();
@@ -840,6 +861,7 @@ namespace WarTable.Command
         /// <summary>将指定我方主力军团直接派往沙盘目标点（从 3D 指挥台左侧棋座捏拖直派）。</summary>
         public bool OrderSquadTo(string g, double x, double z)
         {
+            if (Observing) return false;
             RefreshGroups();
             if (!groupsNow[Me].TryGetValue(g, out var list) || list.Count == 0) return false;
             var at = new P2(x, z);
@@ -862,6 +884,7 @@ namespace WarTable.Command
         /// </summary>
         public bool SmartOrderSelectedTo(double x, double z)
         {
+            if (Observing) return false;
             if (Winner != null) return false;
             RefreshGroups();
             var groups = Selected.Where(g => groupsNow[Me][g].Count > 0).ToList();
@@ -993,6 +1016,7 @@ namespace WarTable.Command
         /// <summary>布阵时给选中的部队预定开战后的进攻目标；选中的都已经瞄着它了就取消（再拖 / 再捏一次同一支 = 取消）。</summary>
         void Queue(string foe)
         {
+            if (Automatic) return;
             var sel = Selected.ToList();
             if (sel.Count == 0) return;
             if (sel.All(x => queued.TryGetValue(x, out var f) && f == foe))
@@ -1093,7 +1117,7 @@ namespace WarTable.Command
         /// </summary>
         public void Exec(string cmd)
         {
-            if (Winner != null) return;
+            if (Winner != null || Observing) return;
             if (cmd == "fight") { Fight(); return; }
             if (!Deploying && cmd != "all" && !cmd.StartsWith("sel:")) AnyPlayerCommand = true;
             if (cmd.StartsWith("sel:"))
@@ -1257,6 +1281,7 @@ namespace WarTable.Command
         /// <summary>全军选中（不切换：已经全选就保持）。</summary>
         public void SelectAll()
         {
+            if (Observing) return;
             foreach (var g in AllGroups) if (groupsNow[Me][g].Count > 0 && !Selected.Contains(g)) Selected.Add(g);
         }
 
@@ -1325,6 +1350,25 @@ namespace WarTable.Command
         {
             if (!Deploying) return;
             startFight();
+            if (Automatic)
+            {
+                Pinch.Cancel();
+                HoverTarget = null;
+                Hover = null;
+                Selected.Clear();
+                queued.Clear();
+                queuedMoba.Clear();
+                following.Clear();
+                attacking.Clear();
+                holdGround.Clear();
+                falling.Clear();
+                var groups = AllGroups.ToList();
+                ai.SetOrder(Me, groups, Orders.Auto, 0, 0, 0);
+                ai.SetStance(Me, groups, UnitStance.Aggressive);
+                ai.AutoMacroTeam0 = battle.Moba != null;
+                Say(Loc.Current == Loc.Lang.Zh ? "自动战斗中" : "Auto battle");
+                return;
+            }
             var enemy = Centroid(Foe, null);
             foreach (var g in AllGroups)
             {

@@ -167,12 +167,10 @@ namespace WarTable.Campaign
         public bool IsSiege => Expedition.Siege(Run, node);
         public float Remaining { get; private set; }
         public MapNode Current => node;
-        bool rallied, rushed;
         public void AfterSetup(Battle b)
         {
             CampaignRules.ApplyBonuses(b, Run, node);
             Remaining = 60;
-            rallied = rushed = false;
         }
         public void StartClock(List<BlockPlan> blocks)
         {
@@ -187,21 +185,6 @@ namespace WarTable.Campaign
             if (Remaining > 0) return;
             if (game.Now == WarGame.Phase.Deploy) game.StartFight();
             else game.Battle.ResolveTimeout();
-        }
-        public void CommandSkill(OrderRack.Order order)
-        {
-            var b = game.Battle;
-            if (!rallied && order == OrderRack.Order.Hold && Run.skills.Contains("rally"))
-            {
-                rallied = true;
-                foreach (var a in b.Alive(0)) { a.Morale = System.Math.Max(80, a.Morale); a.Routed = false; }
-                game.Command.Say(Zh ? "重整 · 全军恢复士气" : "Rally · Morale restored");
-            }
-            if (!rushed && order == OrderRack.Order.Charge && Run.skills.Contains("rush"))
-            {
-                rushed = true; b.RushUntil = b.Time + 8;
-                game.Command.Say(Zh ? "强攻 · 8 秒内伤害提高" : "Assault · +30% for 8s");
-            }
         }
         static bool Zh => Loc.Current == Loc.Lang.Zh;
 
@@ -269,9 +252,9 @@ namespace WarTable.Campaign
                     case RewardKind.Relic: d.header = "relic"; d.icon = "badge_" + r.relic; d.name = CampaignArt.L("relic_" + r.relic); d.desc = CampaignArt.D("relic_" + r.relic); break;
                     case RewardKind.Skill:
                         bool rally = r.relic == "rally";
-                        d.title = Zh ? "指挥技" : "SKILL"; d.icon = "badge_resolve";
+                        d.title = Zh ? "自动技能" : "PASSIVE"; d.icon = "badge_resolve";
                         d.caption = rally ? (Zh ? "重整" : "Rally") : (Zh ? "强攻" : "Assault");
-                        d.detail = rally ? (Zh ? "首次坚守恢复士气" : "First hold restores morale") : (Zh ? "首次冲锋增伤 8 秒" : "First charge +30% for 8s");
+                        d.detail = rally ? (Zh ? "首次士气低于 30 时全军恢复士气" : "Restore morale when an ally drops below 30") : (Zh ? "首次命中后增伤 30%，持续 8 秒" : "First hit grants +30% damage for 8s");
                         break;
                     case RewardKind.Captain:
                         var captain = Run.captains.Find(c => c.group == r.troop);

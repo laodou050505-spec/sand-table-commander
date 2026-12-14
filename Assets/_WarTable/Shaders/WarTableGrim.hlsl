@@ -91,7 +91,9 @@ half3 GrimTonemapACES(half3 col)
     if (_GrimMini <= 0.5h || _WTAcesOn <= 0.5h) return col;
     half exp = _WTExposure > 0.01h ? _WTExposure : 1.12h;
     half3 x = max(col * exp, 0.0h);
-    return saturate((x * (2.51h * x + 0.03h)) / (x * (2.43h * x + 0.59h) + 0.14h));
+    // Keep a finite slope near black and a soft shoulder on sunlit metal.
+    // Zero input remains black, including the passthrough background.
+    return saturate((x * (2.13h * x + 0.132h)) / (x * (2.43h * x + 0.62h) + 0.14h));
 }
 
 // Grade after the film curve so dark ochres and deep greens retain shadow colour.
@@ -99,8 +101,13 @@ half3 GrimTonemapACES(half3 col)
 half3 FieldGrade(half3 c, half amount)
 {
     half l = dot(c,half3(.2126h,.7152h,.0722h));
-    half3 grade = lerp(c,l.xxx,amount);
-    grade = grade * half3(.96h,.99h,1.025h) + half3(.005h,.007h,.009h) * saturate(1.0h-2.0h*l);
+    // Separate earth, foliage and stone around the field's mid-grey (linear 0.07).
+    // Scale RGB together. Keep shadow detail and roll the gain off before highlights.
+    half gain = lerp(.86h, 1.12h, smoothstep(.018h, .126h, l));
+    gain = lerp(gain, 1.0h, smoothstep(.16h, .48h, l));
+    half3 grade = lerp(c,l.xxx,amount * .76h);
+    grade *= half3(.97h,.995h,1.02h) * gain;
+    grade += half3(.004h,.005h,.007h) * saturate(1.0h-5.0h*l);
     return lerp(c,grade,_GrimMini);
 }
 

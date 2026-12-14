@@ -206,7 +206,7 @@ namespace WarTable.EditorTools
     {
         public const string TexPath = "Assets/_WarTable/Art/Generated/BoardLight.png";
         const int TerrainLayer = 30, CasterLayer = 31;
-        const float SunLen = 0.9f, AoLen = 0.04f, Lift = 0.0008f, SunSpreadDeg = 2.0f;
+        const float SunLen = 0.9f, AoLen = 0.04f, Lift = 0.0008f, SunSpreadDeg = 3.8f;
         static readonly string[] Skip = { "Armies", "Preview", "Water", "River", "Scatter", "Ambient", "Bird", "Smoke", "Flame", "Fire", "Cloud", "Mist", "Foam", "Decal", "Ember", "Ash", "Leaves", "Spark", "Burst", "Glow", "Halo", "Ring", "Shadow", "Fx", "FX", "HpBar", "Label", "Sign", "Badge",
             "IntactGroup", "RubbleGroup", "StructHpBar", "BallistaTurret", "SupplyProps", "AltarBannerPivot", "Waterfall", "Fall" };
 
@@ -304,6 +304,7 @@ namespace WarTable.EditorTools
                 float Y = BoardMap.Yard, x0 = -BoardMap.HalfX, z0 = -BoardMap.HalfZ, sx = 2f * BoardMap.HalfX / W, sz = 2f * BoardMap.HalfZ / H;
                 var sunL = new float[W * H];
                 var aoL = new float[W * H];
+            var bounce = new float[W * H];
                 // 太阳射线：中心 + 四个微偏方向（太阳盘软边）
                 var tan = Vector3.Cross(toSun, Vector3.up).normalized; var bit = Vector3.Cross(toSun, tan);
                 float sp = Mathf.Tan(SunSpreadDeg * Mathf.Deg2Rad);
@@ -337,23 +338,29 @@ namespace WarTable.EditorTools
                         sunL[j * W + i] = vis / (float)sunDirs.Length;
                         var tx = Vector3.Cross(n, Mathf.Abs(Vector3.Dot(n, board.right)) < 0.9f ? board.right : board.forward).normalized; var ty = Vector3.Cross(n, tx);
                         float rot = (((i * 73856093) ^ (j * 19349663)) & 1023) / 1024f * 6.2832f, cr = Mathf.Cos(rot), srt = Mathf.Sin(rot);
-                        float occ = 0f;
+                        float occ = 0f, indirect = 0f;
                         foreach (var hd in hemi)
                         {
                             float hx = hd.x * cr - hd.y * srt, hy = hd.x * srt + hd.y * cr;
                             var dl = tx * hx + ty * hy + n * hd.z;
-                            if (Physics.Raycast(p, dl, out var hit, AoLen, maskAll, QI)) occ += 1f - hit.distance / AoLen;
+                            if (!Physics.Raycast(p, dl, out var hit, 0.13f, maskAll, QI)) continue;
+                            occ += Mathf.Max(0, 1f - hit.distance / AoLen);
+                            // One diffuse bounce from nearby sun-facing surfaces.
+                            float light = Vector3.Dot(hit.normal, sunDirs[0]);
+                            if (light > 0 && !Physics.Raycast(hit.point + hit.normal * Lift, sunDirs[0], SunLen, maskAll, QI))
+                                indirect += light * (1f - hit.distance / 0.13f);
                         }
-                        aoL[j * W + i] = 1f - Mathf.Clamp01(occ / HN * 1.7f) * 0.8f;
+                        aoL[j * W + i] = 1f - Mathf.Clamp01(occ / HN * 1.45f) * 0.54f;
+                        bounce[j * W + i] = Mathf.Clamp01(4f * indirect / HN);
                     }
                 }
                 EditorUtility.ClearProgressBar();
                 // [1 2 1] 模糊：受光 1 遍（保留影子边缘），AO 3 遍（去噪点）
                 Blur(sunL, W, H);
-                for (int pass = 0; pass < 3; pass++) Blur(aoL, W, H);
+                for (int pass = 0; pass < 3; pass++) { Blur(aoL, W, H); Blur(bounce, W, H); }
                 var tex = new Texture2D(W, H, TextureFormat.RGBA32, false, true);
                 var px = new Color32[W * H];
-                for (int k = 0; k < px.Length; k++) px[k] = new Color32((byte)Mathf.RoundToInt(Mathf.Clamp01(sunL[k]) * 255), (byte)Mathf.RoundToInt(Mathf.Clamp01(aoL[k]) * 255), 0, 255);
+                for (int k = 0; k < px.Length; k++) px[k] = new Color32((byte)Mathf.RoundToInt(Mathf.Clamp01(sunL[k]) * 255), (byte)Mathf.RoundToInt(Mathf.Clamp01(aoL[k]) * 255), (byte)Mathf.RoundToInt(bounce[k] * 255), 255);
                 tex.SetPixels32(px); tex.Apply();
                 System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(output));
                 System.IO.File.WriteAllBytes(output, tex.EncodeToPNG());

@@ -117,7 +117,7 @@ namespace WarTable.EditorTools
             var tris = new List<int>();
             void Slab(float x,float y,float z,float w,float h,float d,float angle=0)
             {
-                int sides = w>1.6f ? 12 : 8;
+                int sides = z > -30f && w < .55f ? 5 : w>1.6f ? 12 : 8;
                 int offset=points.Count;
                 float phase=R(0,6.28f), tilt=R(-.22f,.03f), dip=R(.10f,.30f);
                 float patina=R(.56f,.98f);
@@ -195,6 +195,23 @@ namespace WarTable.EditorTools
             Slab(63.6f,-.83f,-41.28f,.8f,.58f,.77f);
             Slab(59.18f,-.96f,-40.7f,1.21f,.81f,.86f);
             Slab(62.8f,-1.08f,-39.78f,.46f,.49f,.67f);
+            // Clusters follow the waterline. Leave clear gaps at the bridge and the jetty.
+            for (int side = -1; side <= 1; side += 2)
+            for (float bend = -30; bend < 68; bend += R(2.15f,6.3f))
+            {
+                int count = rng.Next(4,10);
+                for (int k=0; k<count; k++)
+                {
+                    float z = bend + R(-1.9f,1.9f);
+                    if (Abs(z-8)<3 || (side<0 && Abs(z-36)<3) || z>68) continue;
+                    float x = RiverX(z) + side * R(3.15f,5.45f);
+                    float w = k==0 ? R(.52f,1.02f) : R(.14f,.5f);
+                    if (x - w*1.6f < Half || x + w*1.6f > HalfX) continue;
+                    float y = Height(x,z);
+                    if (y < WaterLevel - .68f) continue;
+                    Slab(x,y-.12f*w,z,w,R(.45f,.90f)*w,w*R(.72f,1.46f),R(-65,65));
+                }
+            }
             var mesh=new Mesh{name=Shelf};
             mesh.SetVertices(points);mesh.SetColors(colors);mesh.SetTriangles(tris,0);
             mesh.RecalculateNormals();mesh.RecalculateBounds();
@@ -228,15 +245,21 @@ namespace WarTable.EditorTools
             t.GetComponent<MeshRenderer>().sharedMaterial=AssetDatabase.LoadAssetAtPath<Material>(Art+"Materials/M_Gorge.mat");
         }
 
+        public static void BakeBank()
+        {
+            var old=Pads;
+            try { Pads=null; Store(Bedrock()); }
+            finally { Pads=old; }
+            AssetDatabase.SaveAssetIfDirty(AssetDatabase.LoadAssetAtPath<Mesh>(Art+"Generated/"+Shelf+".asset"));
+        }
+
         [MenuItem("WarTable/地形/重建山泉与层岩")]
         public static void Bake()
         {
             Store(Stream(true)); Store(Stream(false));
             var scatter=AssetDatabase.LoadAssetAtPath<Mesh>(Art+"Generated/Scatter_3.asset");
             ScatterBuilder.TrimReeds(scatter);
-            var old=Pads;
-            try { Pads=null; Store(Bedrock()); }
-            finally { Pads=old; }
+            BakeBank();
             var material=BoardBuilder.Mat("M_Gorge","WarTable/Gorge");
             material.SetTexture("_Stone",AssetDatabase.LoadAssetAtPath<Texture2D>(Art+"Textures/rock_face.png"));
             material.SetTexture("_Grain",AssetDatabase.LoadAssetAtPath<Texture2D>(Art+"Textures/Grim/rock_face_n.png"));

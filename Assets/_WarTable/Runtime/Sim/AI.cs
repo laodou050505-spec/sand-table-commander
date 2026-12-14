@@ -612,13 +612,15 @@ namespace WarTable.Sim
                     continue;
                 }
 
-                // 攻城分支（siege 始终 false，以下代码不执行）
+                // 战役攻城。远程小队失去前排或大多数成员耗尽弹药后也要继续推进。
                 if (_battle.Siege)
                 {
                     var sw = _battle.Terrain.Wall!;
                     if (team == 0)
                     {
-                        if ((g == Groups.Arch || g == Groups.Ha) && members.Any(m => m.Arrows > 0))
+                        if ((g == Groups.Arch || g == Groups.Ha)
+                            && members.Count(m => m.Arrows > 0) * 2 >= members.Count
+                            && mine.Any(m => !m.Routed && Groups.GroupOf(m, false) == Groups.Inf))
                         {
                             var (cx0, cz0) = Centroid(members);
                             if (eff.Order != Orders.Hold)

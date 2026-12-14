@@ -20,9 +20,9 @@ RenderSettings:
   m_FogDensity: 0.01
   m_LinearFogStart: 0
   m_LinearFogEnd: 300
-  m_AmbientSkyColor: {r: 0.44, g: 0.515, b: 0.61, a: 1}
-  m_AmbientEquatorColor: {r: 0.385, g: 0.38, b: 0.36, a: 1}
-  m_AmbientGroundColor: {r: 0.13, g: 0.12, b: 0.1, a: 1}
+  m_AmbientSkyColor: {r: 0.55, g: 0.60, b: 0.67, a: 1}
+  m_AmbientEquatorColor: {r: 0.47, g: 0.47, b: 0.46, a: 1}
+  m_AmbientGroundColor: {r: 0.32, g: 0.295, b: 0.26, a: 1}
   m_AmbientIntensity: 1
   m_AmbientMode: 1
   m_SubtractiveShadowColor: {r: 0.42, g: 0.478, b: 0.627, a: 1}
@@ -11422,7 +11422,7 @@ MonoBehaviour:
   grimMini: 1
   washColor: {r: 0.14, g: 0.165, b: 0.21, a: 1}
   edgeWear: 0.06
-  washDepth: 0.34
+  washDepth: 0.24
   grimOnly:
   - {fileID: 728535757}
   - {fileID: 101317277}
@@ -11440,14 +11440,14 @@ MonoBehaviour:
   stylizedCartoon: 0
   dryBrush: 0
   rim: 0.06
-  ambient: 0.42
+  ambient: 0.53
   saturation: 0.88
   brightness: 1
-  textureContrast: 1.05
+  textureContrast: 1
   envCubemap: {fileID: 8900000, guid: 9b02b81aec51a41ffbf88206db1ace44, type: 3}
-  envIntensity: 1.05
+  envIntensity: 0.78
   acesOn: 1
-  exposure: 1.02
+  exposure: 0.96
 --- !u!4 &18591332
 Transform:
   m_ObjectHideFlags: 0
@@ -221756,7 +221756,7 @@ Light:
   serializedVersion: 13
   m_Type: 1
   m_Color: {r: 1, g: 0.945, b: 0.865, a: 1}
-  m_Intensity: 1.83
+  m_Intensity: 1.51
   m_Range: 10
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.802082
@@ -221765,7 +221765,7 @@ Light:
     m_Type: 2
     m_Resolution: -1
     m_CustomResolution: -1
-    m_Strength: 0.9
+    m_Strength: 0.84
     m_Bias: 0.0025
     m_NormalBias: 0.012
     m_NearPlane: 0.2

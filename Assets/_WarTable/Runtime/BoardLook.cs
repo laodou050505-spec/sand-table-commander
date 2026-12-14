@@ -19,7 +19,7 @@ namespace WarTable
         [Tooltip("金属棱边磨损（屏幕空间曲率，克制点缀）")]
         [Range(0, 1)] public float edgeWear = 0.06f;
         [Tooltip("墨洗凹槽压暗：贴图里暗部接缝沉下去的深度")]
-        [Range(0, 1)] public float washDepth = 0.34f;
+        [Range(0, 1)] public float washDepth = 0.24f;
         [Tooltip("只在写实画风下显示（实体木石底座、余烬…）")]
         public GameObject[] grimOnly;
         [Tooltip("只在卡通画风下显示（白云、卫星浮岛、悬崖晶簇、岛外飞瀑…）")]
@@ -31,17 +31,17 @@ namespace WarTable
 
         [Header("全局光影与色阶")]
         [Range(0, 1)] public float rim = 0.06f;
-        [Range(0, 1.5f)] public float ambient = 0.42f;
+        [Range(0, 1.5f)] public float ambient = 0.53f;
         [Range(0.5f, 1.5f)] public float saturation = 0.88f;
         [Range(0.5f, 1.5f)] public float brightness = 1.0f;
-        [Range(0.8f, 1.5f)] public float textureContrast = 1.05f;
+        [Range(0.8f, 1.5f)] public float textureContrast = 1.0f;
 
         [Header("写实环境反射与 ACES 电影调色")]
         [Tooltip("写实破云战地全景立方图（驱动金属/水体 IBL 反射与沉浸天穹）")]
         public Cubemap envCubemap;
-        [Range(0f, 2f)] public float envIntensity = 1.05f;
+        [Range(0f, 2f)] public float envIntensity = 0.78f;
         [Range(0f, 1f)] public float acesOn = 1.0f;
-        [Range(0.6f, 1.8f)] public float exposure = 1.02f;
+        [Range(0.6f, 1.8f)] public float exposure = 0.96f;
 
         /// <summary>当前是否写实微缩画风（运行时代码按它挑配色：控制台、主堡晶核…）。沙盘还没启用过时按默认写实处理。</summary>
         public static bool Grim => GrimLevel > 0.5f;
@@ -59,10 +59,10 @@ namespace WarTable
             Shader.SetGlobalFloat(GrimId, GrimLevel);
             Shader.SetGlobalColor(WashId, new Color(0.14f, 0.165f, 0.21f, 1f));
             Shader.SetGlobalFloat(EdgeId, 0.06f);
-            Shader.SetGlobalFloat(WashDepthId, 0.34f);
+            Shader.SetGlobalFloat(WashDepthId, 0.24f);
             Shader.SetGlobalFloat(EnvIntId, 0f);
             Shader.SetGlobalFloat(AcesId, 1f);
-            Shader.SetGlobalFloat(ExpId, 1.02f);
+            Shader.SetGlobalFloat(ExpId, 0.96f);
         }
 
         void OnEnable() => Apply();

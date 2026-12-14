@@ -160,6 +160,8 @@ namespace WarTable.EditorTools
             }
             Debug.Log($"[Hands] moved {moved.Count}/{orig.Count}, bones {changed.Count}/{bones.Count}, peak particles {peak}, clips {string.Join(",",motions)}");
             Check(motions.Any(m=>m!=null && (m=="Walk" || m=="Run" || m=="Tripo_run" || m=="Tripo_walk" || m=="Mixamo_ShieldRun")), "locomotion clips played");
+            Check(g.view.Views.Values.Any(v=>v.Agent.Team==0 && moved.Contains(v.Agent.Id)), "friendly movement");
+            Check(!g.Command.AnyPlayerCommand, "no manual order throughout battle");
             Check(peak>0 && moved.Count>0 && changed.Count>0 && motions.Count>3,"FX and character animation");
         }
 
@@ -204,10 +206,9 @@ namespace WarTable.EditorTools
             yield return Tap(g.deck.MainTop);
             Check(g.Now == WarGame.Phase.Fight,"first tap accepted");
             yield return Until(() => g.Now == WarGame.Phase.Fight, "start battle");
-            yield return Tap(g.deck.OrderTop(1));
-            Check(g.LastGesture.g.ToString()=="Hold","hold");
-            yield return Tap(g.deck.OrderTop(0));
-            Check(g.LastGesture.g.ToString()=="Charge","charge");
+            Check(g.Command.Observing && !g.deck.orderLive && !g.deck.nudgeOrders, "auto battle without order controls");
+            Check(g.Brain.OrdersMap[0].Values.All(o=>o.Order==Sim.Orders.Auto), "all squads autonomous");
+            Check(!g.Command.AnyPlayerCommand && g.Command.Selected.Count==0, "no input required");
             yield return Observe();
             yield return Until(()=>g.Now==WarGame.Phase.Over,"battle finished",195);
             yield return Wait(3.5f);
@@ -246,9 +247,9 @@ namespace WarTable.EditorTools
                 yield return Pinch(begin.root.TransformPoint(begin.hit.center));
                 yield return Until(()=>g.Now==WarGame.Phase.Deploy,"resume saved battle");
                 yield return Wait(1.4f);
-                yield return Tap(g.deck.MainTop);
-                yield return Until(()=>g.Now==WarGame.Phase.Fight,"start undermanned");
-                yield return Tap(g.deck.OrderTop(0));
+                c.TickClock(c.Remaining + .01f);
+                yield return Until(()=>g.Now==WarGame.Phase.Fight,"deployment timeout auto-start");
+                Check(g.Command.Observing, "retry scenario runs automatically");
                 yield return Until(()=>g.Now==WarGame.Phase.Over,"defeat",190);
                 yield return Wait(3);
                 Shot("09-defeat",g.result.transform.position);

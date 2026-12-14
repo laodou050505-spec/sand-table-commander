@@ -59,17 +59,17 @@ namespace WarTable.EditorTools
             look.grimMini = 1f;
             look.washColor = new Color(0.14f, 0.165f, 0.21f, 1f);
             look.edgeWear = 0.06f;
-            look.washDepth = 0.34f;
+            look.washDepth = 0.24f;
             look.stylizedCartoon = 0f;
             look.dryBrush = 0f;
             look.rim = 0.06f;
-            look.ambient = 0.42f;
+            look.ambient = 0.53f;
             look.saturation = 0.88f;
             look.brightness = 1.0f;
-            look.textureContrast = 1.05f;
-            look.envIntensity = 1.05f;
+            look.textureContrast = 1.0f;
+            look.envIntensity = 0.78f;
             look.acesOn = 1.0f;
-            look.exposure = 1.02f;
+            look.exposure = 0.96f;
             SetupRealismTextures(look);
             look.grimOnly = new[] { plinth, embers };
             look.cartoonOnly = cartoon.ToArray();
@@ -81,10 +81,10 @@ namespace WarTable.EditorTools
             var sun = sunGo ? sunGo.GetComponent<Light>() : null;
             if (sun)
             {
-                sun.intensity = 1.95f;
-                sun.color = new Color(1.0f, 0.91f, 0.78f);
+                sun.intensity = 1.51f;
+                sun.color = new Color(1.0f, 0.945f, 0.865f);
                 sun.shadows = LightShadows.Soft;
-                sun.shadowStrength = 0.90f;
+                sun.shadowStrength = 0.84f;
                 sun.shadowBias = 0.0025f;
                 sun.shadowNormalBias = 0.012f;
                 // 约 29.5° 仰角、从玩家左前侧斜打：长投影与体积雕塑反差，阴面由冷蓝天穹自然托底
@@ -93,9 +93,9 @@ namespace WarTable.EditorTools
                 EditorUtility.SetDirty(sun.transform);
             }
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.38f, 0.46f, 0.58f);
-            RenderSettings.ambientEquatorColor = new Color(0.34f, 0.33f, 0.30f);
-            RenderSettings.ambientGroundColor = new Color(0.13f, 0.12f, 0.10f);
+            RenderSettings.ambientSkyColor = new Color(0.55f, 0.60f, 0.67f);
+            RenderSettings.ambientEquatorColor = new Color(0.47f, 0.47f, 0.46f);
+            RenderSettings.ambientGroundColor = new Color(0.32f, 0.295f, 0.26f);
 
             // 4. Phase 2：Tripo 重生成的写实主模型（主堡 / 要塞 / 灌丛 / 树）→ 同 GUID 预制体重建，主堡按新足印重新适配
             int rebuilt = RebuildGrimModels();

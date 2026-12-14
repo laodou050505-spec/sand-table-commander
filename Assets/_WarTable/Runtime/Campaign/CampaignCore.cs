@@ -221,6 +221,8 @@ namespace WarTable.Campaign
         public static void ApplyBonuses(Battle b, RunState run, MapNode node)
         {
             Expedition.Prepare(b, run, node);
+            b.RallyReady = run.skills.Contains("rally");
+            b.RushReady = run.skills.Contains("rush");
             foreach (var a in b.Agents)
             {
                 if (a.Team != 0) continue;

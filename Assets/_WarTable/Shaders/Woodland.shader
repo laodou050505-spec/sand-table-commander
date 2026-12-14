@@ -16,6 +16,7 @@ Shader "WarTable/Woodland"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
         #include "WarTableGrim.hlsl"
         #include "WarTableFogOfWar.hlsl"
+        half _WTRainOn;
         TEXTURE2D(_WoodlandMap); SAMPLER(sampler_WoodlandMap);
         CBUFFER_START(UnityPerMaterial)
             half4 _WorldTint;
@@ -56,6 +57,10 @@ Shader "WarTable/Woodland"
             o.normal = TransformObjectToWorldNormal(a.normalOS);
             o.tint = a.color;
             o.tint.rgb *= 1.0h + 0.105h * sin(seed*2.5);
+            // Stable variation per crown, anchored to each tree's local orientation.
+            half patch = .5h + .5h * sin(seed * 1.17);
+            o.tint.rgb *= lerp(half3(1,1,1),lerp(half3(.83h,.96h,.91h),half3(1.28h,1.15h,.79h),patch),
+                               saturate(a.color.a*4) * _WTRainOn * _GrimMini);
             o.uv = a.uv;
             o.fog = ComputeFogFactor(o.pos.z);
             return o;
@@ -99,6 +104,7 @@ Shader "WarTable/Woodland"
                 // Keep needles cooler and less reflective than broad leaves.
                 half pine = (1-step(0.5h,i.uv.x)) * (1-step(0.5h,i.uv.y));
                 half3 albedo = base * lerp(half3(.76h,.78h,.86h),half3(.51h,.60h,.72h),pine);
+                albedo *= 1 + leaf * _WTRainOn * _GrimMini * (.31h * wrap * sun.shadowAttenuation - .11h);
                 half3 c = ApplyWarTableFogOfWar(albedo*diffuse, i.world, 0);
                 return half4(FieldGrade(GrimTonemapACES(MixFog(c,i.fog)),.39h),1);
             }

@@ -207,7 +207,7 @@ Shader "WarTable/StylizedMini"
                 }
                 if (gm > 0.001h)
                 {
-                    specCol += main.color * f0 * GrimSpec(n, main.direction, v, rough) * saturate(ndlRaw) * main.shadowAttenuation * 0.56h * gm;
+                    specCol += main.color * f0 * GrimSpec(n, main.direction, v, rough) * saturate(ndlRaw) * main.shadowAttenuation * 0.38h * gm;
                     half envWeight = lerp(0.14h, 1.0h, metalMask);
                     envRefl += GrimEnvIBL(rVec, rough) * F * envWeight * wash * (0.45h + 0.55h * main.shadowAttenuation) * gm;
                 }

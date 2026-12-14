@@ -43,6 +43,8 @@ namespace WarTable.Sim
 
     /// <summary>每帧战斗事件基类。</summary>
     public abstract class BattleEvent { }
+    public sealed class AutoRallyEvent : BattleEvent { }
+    public sealed class AutoRushEvent : BattleEvent { }
 
     public sealed class HitEvent       : BattleEvent { public int Attacker, Target; public double Damage; public HitPart Part; public HitKind Kind; public double X, Y, Z; public bool Killed; public double SpeedBonus; public bool Crush; }
     public sealed class BlockEvent     : BattleEvent { public int Attacker, Target; public bool Shield, Parry; public double X, Y, Z; }

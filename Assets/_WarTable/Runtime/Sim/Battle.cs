@@ -127,6 +127,8 @@ namespace WarTable.Sim
         public Agent? Boss;
         public readonly Dictionary<string, int> RallyCharges = new();
         public const float PulseRadius = 6f, WindupSeconds = 3f;
+        // Passive campaign rewards are consumed once per battle, independent of frame rate.
+        public bool RallyReady, RushReady;
         public double RushUntil, BossPulse = 14;
         public bool Exposed => Boss != null && ExpeditionChapter != 1 && Time >= BossPulse - WindupSeconds;
         public void ResolveTimeout()
@@ -1568,16 +1570,15 @@ namespace WarTable.Sim
                 foreach (var lx in Ladders)
                     if (Math.Abs(a.X - lx) <= 1.2) { nearLadderX = true; bestLx = lx; break; }
 
-                bool atLadderZone = nearLadderX
-                    && ((a.Z - outer) * sw.Inside >= -1.6)
-                    && (Math.Abs(a.Z - sw.Z) <= sw.Thick * 0.5 + 1.2)
-                    && (a.Y < sw.TopY - 0.35 || Math.Abs(nz - sw.Z) <= sw.Thick * 0.5);
-
+                // Restrict capture to the outside foot of the ladder. Keep advancing
+                // vertically until the landing threshold, including the final 0.35 yards.
+                double along = (a.Z - outer) * sw.Inside;
+                bool atLadderZone = nearLadderX && along >= -1.2 && along <= 1.2;
                 if (atLadderZone && a.Y < sw.TopY - 0.15 && (a.Input.MoveZ * sw.Inside > 0.15 || a.Y > sw.BaseY + 0.6))
                 {
                     a.Climbing = true;
                     nx = a.X + Math.Clamp(bestLx - a.X, -1.5 * dt, 1.5 * dt);
-                    if ((a.Z - outer) * sw.Inside >= -0.7 && a.Y < sw.TopY - 0.35)
+                    if (along >= -0.7)
                     {
                         a.Y = Math.Min(sw.TopY, a.Y + 2.9 * dt);
                         double targetZ = outer + sw.Inside * 0.35;
@@ -2326,6 +2327,12 @@ namespace WarTable.Sim
                 }
                 if (by.Specialty == "Halberd" && AgentOps.Mounted(b)) dmg *= 1.6;
                 if (by.Specialty == "Breaker" && b.Guarding) dmg *= 2;
+                if (by.Team == 0 && RushReady)
+                {
+                    RushReady = false;
+                    RushUntil = Time + 8;
+                    Events.Add(new AutoRushEvent());
+                }
                 if (by.Team == 0 && RushUntil > Time) dmg *= 1.3;
                 if (by == Boss) dmg *= 1.35;
                 if (b == Boss && Exposed)
@@ -2894,6 +2901,17 @@ namespace WarTable.Sim
                             { steadfast = true; break; }
                         }
                     }
+                }
+                if (RallyReady && a.Team == 0 && (a.Routed || a.Morale < 30))
+                {
+                    RallyReady = false;
+                    foreach (var ally in Agents)
+                    {
+                        if (ally.Team != 0 || !ally.Alive || ally.Gone) continue;
+                        ally.Morale = Math.Max(80, ally.Morale);
+                        ally.Routed = false;
+                    }
+                    Events.Add(new AutoRallyEvent());
                 }
                 if (!a.Routed && a.Morale < panic && !Inspired(a) && !steadfast && !(IsExpedition && Steady(a)))
                 {

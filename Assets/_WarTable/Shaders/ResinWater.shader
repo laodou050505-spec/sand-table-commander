@@ -156,6 +156,16 @@ Shader "WarTable/ResinWater"
                     foam = max(foam,lace);
                 }
                 half bank = smoothstep(0.28h, 0.0h, depth) * gm;
+                if (_SurfaceEra < .5 && gm > .001h)
+                {
+                    // Broken silver light on the moving current, warmer visible shallows.
+                    half flicker = smoothstep(.52h, .79h, .65h * h0 + .35h * noiseRipple) * resolved;
+                    half eddy = smoothstep(.46h, .84h, h0) * smoothstep(.4h, .77h, noiseRipple);
+                    col *= lerp(half3(1,1,1), half3(1.18h, .94h, .81h), gm);
+                    col += half3(.029h, .030h, .028h) * shelf * gm;
+                    col += half3(.055h,.060h,.065h) * (flicker * .36h + eddy * .35h) * gm
+                        * (.43h + .57h * main.shadowAttenuation);
+                }
                 col *= 1.0h - bank * 0.25h;
                 col = FieldGrade(GrimTonemapACES(col), 0.32h);
                 half alpha = lerp(saturate(body.a + fres * 0.3 + foam * 0.42 + bank * 0.3), saturate(body.a + fres * 0.45h + foam * 0.18h), gm);

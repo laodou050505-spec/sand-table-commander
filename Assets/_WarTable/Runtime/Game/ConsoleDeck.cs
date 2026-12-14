@@ -1221,7 +1221,7 @@ namespace WarTable.Game
             lastDeckPlaneWorld = null;
             mr.Pointers(remoteRays);
             var moba = game ? game.Battle?.Moba : null;
-            bool mobaOn = mobaMode && moba != null;
+            bool mobaOn = mobaMode && moba != null && game.Command?.Automatic != true;
             bool mobaFight = mobaOn && orderLive;
             bool imm = Immersive;
             bool floating = FloatingDeck;
@@ -1365,16 +1365,16 @@ namespace WarTable.Game
             root.localScale = Vector3.one * (Mathf.Max(0.001f, HopScale) * (imm ? ImmDeckScale : room ? 0.85f : 1f));
             var rot = DeckRot(frame);
             var moba = game.Battle?.Moba;
-            bool mobaOn = mobaMode && moba != null;
+            bool mobaOn = mobaMode && moba != null && game.Command?.Automatic != true;
             bool mobaFight = mobaOn && orderLive;
 
             bool mainOn = main != Main.None || mobaFight;
             if (mainPod.gameObject.activeSelf != mainOn) mainPod.gameObject.SetActive(mainOn);
             mainPod.SetPositionAndRotation(frame.origin, rot);
-            bool showLeft = mobaOn || (!hideEras && !BoardMap.MobaEnabled) || (mr && mr.Active && !BoardMap.MobaEnabled);
+            bool showLeft = mobaOn || eraLive || (modeLive && mr && mr.Active && !BoardMap.MobaEnabled);
             if (leftPod.gameObject.activeSelf != showLeft) leftPod.gameObject.SetActive(showLeft);
             leftPod.SetPositionAndRotation(frame.origin - rot * new Vector3(LeftX, 0f, 0f), rot);
-            bool showRight = mobaOn || (hideEras && main != Main.Ready) || !BoardMap.MobaEnabled;
+            bool showRight = orderLive;
             if (rightPod.gameObject.activeSelf != showRight) rightPod.gameObject.SetActive(showRight);
             rightPod.SetPositionAndRotation(frame.origin + rot * new Vector3(RightX, 0f, 0f), rot);
             EvaluateRemoteFocus();

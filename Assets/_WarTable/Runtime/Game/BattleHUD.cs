@@ -494,7 +494,7 @@ namespace WarTable.Game
                     WarGame.Phase.Place => zh ? "步骤 1 · 摆沙盘" : "STEP 1 · TABLE",
                     WarGame.Phase.Camp => zh ? "战役 · 作战图" : "CAMPAIGN MAP",
                     WarGame.Phase.Deploy => zh ? "布阵准备" : "DEPLOY PHASE",
-                    WarGame.Phase.Fight => zh ? "激战指挥" : "IN BATTLE",
+                    WarGame.Phase.Fight => zh ? "自动战斗" : "AUTO BATTLE",
                     _ => ""
                 };
             }
@@ -517,7 +517,7 @@ namespace WarTable.Game
                 int sec = Mathf.CeilToInt(game.campaign.Remaining);
                 if (inBattle)
                 {
-                    var stage = inDeploy ? (zh ? "布阵" : "Deploy") : (zh ? "战斗" : "Fight");
+                    var stage = inDeploy ? (zh ? "布阵" : "Deploy") : (zh ? "自动战斗" : "Auto");
                     badge = $"{r.chapter + 1} · {stage} {sec / 60:00}:{sec % 60:00}";
                 }
                 else if (game.Now == WarGame.Phase.Camp)
@@ -705,28 +705,22 @@ namespace WarTable.Game
                     1 => zh ? "铁誓城主" : "The Castellan",
                     _ => zh ? "余烬机甲" : "Ember Titan"
                 };
-                var hint = b.Siege ? (zh ? "越过城防，击败城主" : "Breach the fort and defeat the lord")
-                    : b.Exposed ? (zh ? "弱点暴露，集火打断蓄力！" : "Weak spot exposed! Focus fire!")
-                    : (zh ? "蓄力时集中攻击" : "Focus fire during windup");
+                var hint = deploy ? (zh ? "调整阵型后自动作战" : "Set your formation for auto battle")
+                    : b.Exposed ? (zh ? "弱点暴露，受到双倍伤害" : "Exposed · Double damage")
+                    : (zh ? "击败首领即可获胜" : "Defeat the boss to win");
                 return $"{name}  {Mathf.CeilToInt((float)b.Boss.Hp)} / {Mathf.CeilToInt((float)b.Boss.MaxHp)}  ·  {hint}";
             }
-            if (r.chapter == 0 && n.layer < 5)
-                return n.layer switch
-                {
-                    0 => zh ? "捏住蓝色旗牌，拖到空地移动部队" : "Pinch a blue flag and drag it to move the squad",
-                    1 => zh ? "把蓝色旗牌拖到敌人身上，集中进攻" : "Drag a blue flag onto an enemy to focus your attack",
-                    2 => zh ? "用右手边的全军令下达冲锋、坚守或撤退" : "Use the right tokens to charge, hold or retreat",
-                    3 => zh ? "坚守结盾墙，绕到敌人背后可造成 1.5 倍伤害" : "Hold to form a shield wall · Rear attacks deal 1.5x damage",
-                    _ => zh ? "捏住旗牌不动 0.4 秒，向小队单独下令" : "Hold a flag for 0.4s to order one squad"
-                };
+            if (deploy)
+            {
+                if (r.formation.Count > 0 && r.formationSiege == b.Siege)
+                    return zh ? "已沿用上次阵型，可拖动蓝旗调整。倒计时结束自动开战" : "Formation restored · Adjust blue flags or wait for auto-start";
+                return zh ? "拖动蓝旗可调整阵型。击鼓立即开战，或等倒计时结束" : "Adjust blue flags · Tap the drum or wait for auto-start";
+            }
             if (n.kind == NodeKind.Outpost)
-                return zh ? "夺取哨塔 · 击溃守军后换上蓝旗，之后每场胜利多得 3 星晶" : "Take the watchtower · Defeat the garrison to earn +3 crystals per win";
-            if (b.Siege) return zh ? "攻城 · 向城门推进，或派步兵沿云梯登城" : "Siege · Breach the gate or send infantry up the ladders";
-            if (b.Elite > 0) return b.Elite == 1 ? (zh ? "精英 · 全员加甲，尝试绕后" : "Elite · Armored") : (zh ? "精英 · 敌军生命提高" : "Elite · Extra health");
-            if (deploy && r.formation.Count > 0 && r.formationSiege == b.Siege)
-                return zh ? "已沿用上次阵型，拖动旗牌可调整，按「开战」出击" : "Formation restored · Drag flags to adjust or press Fight";
-            if (b.ExpeditionChapter == 1) return zh ? "亡灵不会溃逃，集中兵力逐个击破" : "Undead never rout · Focus on one squad at a time";
-            return zh ? "击溃敌军，超时按剩余兵力决胜，平局由守方获胜" : "Most remaining troops win at timeout · Defenders win ties";
+                return zh ? "夺取哨塔后，每场胜利额外获得 3 星晶" : "Watchtower · +3 crystals per win";
+            if (b.Siege) return zh ? "攻城中 · 部队自动登城或破门" : "Siege · Troops advance automatically";
+            if (b.Elite > 0) return b.Elite == 1 ? (zh ? "精英守军 · 护甲提高" : "Elite · Armored") : (zh ? "精英守军 · 生命提高" : "Elite · Extra health");
+            return zh ? "击溃敌军即可获胜。超时按剩余兵力决胜" : "Defeat the enemy · Most surviving troops win at timeout";
         }
 
         string BuildGuide(bool zh, out bool urgent, BattleCommand? cmdOverride = null, Battle? bOverride = null, bool? deployOverride = null)
@@ -769,6 +763,9 @@ namespace WarTable.Game
             if (cmd == null) return "";
             if (battle != null && battle.IsExpedition && game.campaign && game.campaign.Pending)
                 return CampaignTip(zh, battle, deploying);
+            if (cmd.Automatic)
+                return deploying ? (zh ? "可拖动蓝旗调整阵型，击鼓后自动战斗" : "Adjust blue flags · Tap the drum for auto battle")
+                    : (zh ? "双方自动作战，摧毁敌方主堡即可获胜" : "Auto battle · Destroy the enemy keep to win");
 
             if (!CaptureOverride.HasValue && game.deck && game.deck.DraggingAction)
             {
