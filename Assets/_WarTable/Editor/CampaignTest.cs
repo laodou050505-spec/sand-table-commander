@@ -62,6 +62,7 @@ namespace WarTable.EditorTools
 
         public static void CheckV2()
         {
+            CheckRoutes();
             void Check(bool ok) { if (!ok) throw new System.Exception("Campaign invariant failed"); }
             Check(new BoardTerrain().Moba != null);
             var shield = AgentOps.CreateAgent("kd_footman", 0, 0, 0);
@@ -76,7 +77,7 @@ namespace WarTable.EditorTools
             {
                 var n = run.Reachable().First();
                 Check(n.layer == i % 12 && run.chapter == i / 12);
-                if (n.kind is NodeKind.Ruins or NodeKind.Supply) { n.done = true; run.at = n.id; continue; }
+                if (!CampaignRules.IsBattle(n.kind)) { n.done = true; run.at = n.id; continue; }
                 var m = CampaignRules.DefaultMuster(run);
                 var survivors = m.ToDictionary(x => x.id, x => x.n);
                 var win = CampaignRules.Resolve(run, n, m, survivors, true, true);
@@ -94,6 +95,61 @@ namespace WarTable.EditorTools
             Check(fights == 30 && run.over && run.won);
             UnityEngine.Debug.Log("[V2] Rules PASS");
             UnityEngine.Debug.Log("[V2] Trial " + Run(1));
+        }
+
+        public static void CheckRoutes()
+        {
+            void Assert(bool ok, string name) { if (!ok) throw new System.Exception("[Campaign] " + name); }
+            for (int seed = 1; seed <= 100; seed++)
+            for (int chapter = 0; chapter < 3; chapter++)
+            {
+                var nodes = MapGen.Generate(seed, chapter);
+                foreach (var n in nodes)
+                {
+                    Assert(n.layer == 0 || nodes.Any(x => x.next.Contains(n.id)), "unreachable node");
+                    Assert(n.next.Count > 0 || n.kind == NodeKind.Boss, "dead end");
+                    Assert(n.next.All(id => nodes[id].layer == n.layer + 1), "skips a layer");
+                    Assert(CampaignRules.IsBattle(n.kind) == (n.layer != 5 && n.layer != 10), "rest schedule");
+                    if (n.layer == 4 || n.layer == 9)
+                    {
+                        var branches = n.next.Select(id => nodes[id].kind).ToList();
+                        Assert(branches.Count == 2 && branches.Contains(NodeKind.Supply) &&
+                            branches.Any(k => k is NodeKind.Armory or NodeKind.Ruins), "no alternative at rest");
+                    }
+                }
+                Assert(nodes.Count(n => n.kind == NodeKind.Armory) == 2 && nodes.Count(n => n.kind == NodeKind.Ruins) == 2, "rest variety");
+            }
+            var run = CampaignRules.NewRun(7);
+            var armory = run.nodes.First(n => n.kind == NodeKind.Armory);
+            var choices = CampaignRules.Rewards(run, armory);
+            Assert(choices.Count == 3 && choices.All(r => r.kind == RewardKind.Relic) &&
+                choices.Select(r => r.relic).Distinct().Count() == 3, "armory should offer three relics");
+            foreach (var id in Relics.All) run.relics.Add(id);
+            run.skills.AddRange(new[] { "rally", "rush" });
+            var full = CampaignRules.Rewards(run, armory);
+            Assert(full.Count == 3 && !full.Any(r => r.kind is RewardKind.Relic or RewardKind.Skill), "owned rewards");
+            var n0 = run.Reachable().First();
+            var muster = CampaignRules.DefaultMuster(run);
+            var defeat = CampaignRules.Resolve(run, n0, muster, new Dictionary<string,int>(), false, true);
+            CampaignRules.Commit(run, n0, muster, defeat);
+            Assert(run.Total(run.roster) == 20 && run.at == -1 && run.honor == 0, "defeat cost");
+            var victory = CampaignRules.Resolve(run, n0, muster, muster.ToDictionary(x => x.id, x => x.n), true, true);
+            CampaignRules.Commit(run, n0, muster, victory);
+            CampaignRules.Commit(run, n0, muster, victory);
+            Assert(run.crystals == victory.crystals && run.wins == 1 && run.honor == 1, "duplicate victory");
+            run.wounded.AddRange(run.roster);
+            run.roster.Clear();
+            var rescue = CampaignRules.Rewards(run, n0);
+            Assert(rescue.Count == 3 && rescue.All(r => r.kind == RewardKind.Reinforce), "stranded wounded");
+            foreach (var choice in rescue)
+            {
+                var copy = run.Clone();
+                CampaignRules.Apply(copy, choice);
+                Assert(CampaignRules.DefaultMuster(copy).Count > 0, "unplayable reward");
+            }
+            var next = CampaignRules.NewRun(10, 65, 3);
+            Assert(next.honor == 65 && next.difficulty == 2 && next.relics.Count == 0 && next.at == -1, "carry over");
+            UnityEngine.Debug.Log("[Campaign] 300 maps, armory, depleted pool, recovery and rollover PASS");
         }
 
         /// <summary>打一仗（自动），返回 (赢了吗, 各兵种活着几个, 用时)。</summary>

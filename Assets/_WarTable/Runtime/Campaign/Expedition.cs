@@ -75,7 +75,7 @@ namespace WarTable.Campaign
         {
             if (b.Moba != null) throw new InvalidOperationException("Campaign requires an independent battlefield");
             b.ExpeditionChapter = r.chapter;
-            b.Elite = node.kind == NodeKind.Elite ? 1 + node.seed % 2 : 0;
+            b.Elite = CampaignRules.EliteTrait(node);
             foreach (var a in b.Agents)
             {
                 if (a.Team == 1)

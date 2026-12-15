@@ -77,6 +77,8 @@ namespace WarTable.Game
         Image topBg, topBorder, badgeBg, meBar, foeBar, barBg, toastBg, toastBorder;
         Image sepLine, sepTopLine, mobaPanelBg, meritTrack, meritFill;
         Text badgeText, meText, foeText, guideText, toastText, meritText, mobaIntelText;
+        Image pauseFrame, pauseFace;
+        Text pauseText;
         GameObject barGroup, toastGroup, mobaRowGroup;
         readonly List<Image> mobaDummyRefs = new();
 
@@ -87,6 +89,8 @@ namespace WarTable.Game
         Canvas nodeCanvas;
         RectTransform nodeRect;
         Text nodeTitle, nodeDesc;
+        Text campStats;
+        MapNode preview;
 
         // ── 部队旗牌人数与迷你兵力条（按 team+group 复用）
         class UnitStrip
@@ -141,6 +145,10 @@ namespace WarTable.Game
             (topCanvas, topRect) = MakeCanvas("HUD_TopBar", 980f, 270f, 0.00068f, 40);
             topBorder = MakePanel(topRect, "Border", new Vector2(0, 32), new Vector2(960, 146), ColGold, mat);
             topBg = MakePanel(topRect, "Bg", new Vector2(0, 32), new Vector2(952, 138), ColNavy, mat);
+            pauseFrame = MakePanel(topRect, "PauseExit", new Vector2(610, 32), new Vector2(212, 90), ColGold, mat);
+            pauseFace = MakePanel(pauseFrame.rectTransform, "Face", Vector2.zero, new Vector2(204, 82), ColBadgeBg, mat);
+            pauseText = MakeText(pauseFace.rectTransform, "Label", Vector2.zero, new Vector2(192, 70), font, 28, ColIvory, TextAnchor.MiddleCenter, mat);
+            if (game.pause) game.pause.HudButton = pauseFrame.rectTransform;
 
             // 上行左侧：阶段 / 波次徽章
             badgeBg = MakePanel(topBg.rectTransform, "BadgeBg", new Vector2(-362, 32), new Vector2(204, 50), ColBadgeBg, mat);
@@ -148,6 +156,11 @@ namespace WarTable.Game
             badgeText.resizeTextForBestFit = true;
             badgeText.resizeTextMinSize = 15;
             badgeText.resizeTextMaxSize = 25;
+            campStats = MakeText(topBg.rectTransform, "CampaignStats", new Vector2(110, 32), new Vector2(685, 50),
+                font, 25, ColIvory, TextAnchor.MiddleCenter, mat);
+            campStats.resizeTextForBestFit = true;
+            campStats.resizeTextMinSize = 16;
+            campStats.resizeTextMaxSize = 25;
 
             // 上行中右：敌我兵力对比条
             barGroup = new GameObject("ForceBar");
@@ -223,6 +236,9 @@ namespace WarTable.Game
             MakePanel(nodeRect, "NBorder", Vector2.zero, new Vector2(460, 116), ColGold, matTop);
             var nbg = MakePanel(nodeRect, "NBg", Vector2.zero, new Vector2(452, 108), PanelDark(new Color(0.06f, 0.085f, 0.15f, 0.95f)), matTop);
             nodeTitle = MakeText(nbg.rectTransform, "NTitle", new Vector2(0, 22), new Vector2(428, 46), font, 30, ColGold, TextAnchor.MiddleCenter, matTop);
+            nodeTitle.resizeTextForBestFit = true;
+            nodeTitle.resizeTextMinSize = 18;
+            nodeTitle.resizeTextMaxSize = 30;
             nodeDesc = MakeText(nbg.rectTransform, "NDesc", new Vector2(0, -24), new Vector2(428, 42), font, 22, ColIvory, TextAnchor.MiddleCenter, matTop);
             nodeDesc.resizeTextForBestFit = true;
             nodeDesc.resizeTextMinSize = 16;
@@ -346,6 +362,14 @@ namespace WarTable.Game
         void UpdateTopBar(Transform eye)
         {
             bool zh = Loc.Current == Loc.Lang.Zh;
+            bool canPause = game.pause && game.pause.Available && !CaptureOverride.HasValue;
+            if (pauseFrame.gameObject.activeSelf != canPause) pauseFrame.gameObject.SetActive(canPause);
+            if (canPause)
+            {
+                SetText(pauseText, zh ? "暂停 / 退出" : "Pause / Exit");
+                pauseFace.color = game.pause.HudHot ? ColGold : ColBadgeBg;
+                pauseText.color = game.pause.HudHot ? ColNavy : ColIvory;
+            }
             bool imm = game.tray && game.tray.Immersive;
             bool room = game.tray && game.tray.RoomTable;
             bool skyHud = imm || room;
@@ -387,6 +411,17 @@ namespace WarTable.Game
             bool inDeploy = CaptureOverride.HasValue ? CaptureOverride.Value.deploying : game.Now == WarGame.Phase.Deploy;
             bool inFight = CaptureOverride.HasValue ? !CaptureOverride.Value.deploying : game.Now == WarGame.Phase.Fight;
             bool inBattle = (inDeploy || inFight) && b != null && cmd != null;
+            bool onMap = !CaptureOverride.HasValue && game.Now == WarGame.Phase.Camp && game.campaign && game.campaign.Run != null;
+            if (campStats.gameObject.activeSelf != onMap) campStats.gameObject.SetActive(onMap);
+            if (onMap)
+            {
+                var run = game.campaign.Run;
+                int step = run.at < 0 ? 0 : run.Node(run.at).layer + 1;
+                campStats.rectTransform.anchoredPosition = new Vector2(110, skyHud ? 0 : 32);
+                SetText(campStats, zh
+                    ? $"进度 {step}/{MapGen.Layers}    在营 {run.Total(run.roster)}    伤员 {run.Total(run.wounded)}    星晶 {run.crystals}"
+                    : $"{step}/{MapGen.Layers}    Ready {run.Total(run.roster)}    Wounded {run.Total(run.wounded)}    Crystals {run.crystals}");
+            }
             bool isMoba = inBattle && b!.Moba != null;
             bool controls = isMoba && !cmd!.Automatic;
             if (barGroup.activeSelf != inBattle) barGroup.SetActive(inBattle);
@@ -522,7 +557,7 @@ namespace WarTable.Game
                     badge = $"{r.chapter + 1} · {stage} {sec / 60:00}:{sec % 60:00}";
                 }
                 else if (game.Now == WarGame.Phase.Camp)
-                    badge = zh ? $"第 {r.chapter + 1} 章 · {ChapterName(r.chapter, true)}" : $"Ch {r.chapter + 1} · {ChapterName(r.chapter, false)}";
+                    badge = zh ? $"第 {r.chapter + 1} 章 · {CampaignBriefing.Chapter(r.chapter)}" : $"Ch {r.chapter + 1} · {CampaignBriefing.Chapter(r.chapter)}";
             }
             if (inDeploy && !CaptureOverride.HasValue && cmd?.Automatic == true)
             {
@@ -691,13 +726,6 @@ namespace WarTable.Game
                 : $"<b><color=#ffd65a>GOLD {(int)eco.Gold}(+{eco.LastNetIncomePerSec:F1}/s{upkeepTag})</color></b> | PTS<color=#6fd0ff>{cp0}/3</color> | TWR<color=#6fd0ff>{bt}</color>:<color=#ff8a7a>{rt}</color> | {rightTag}");
         }
 
-        static string ChapterName(int chapter, bool zh) => chapter switch
-        {
-            0 => zh ? "赤牙氏族" : "Redfang",
-            1 => zh ? "铁誓亡灵" : "Iron Oath",
-            _ => zh ? "余烬矿帮" : "Embers"
-        };
-
         string CampaignTip(bool zh, Battle b, bool deploy)
         {
             var r = game.campaign.Run;
@@ -742,18 +770,18 @@ namespace WarTable.Game
             if (inCamp)
             {
                 bool hasCards = game.campaign && game.campaign.Cards && game.campaign.Cards.Showing;
-                if (hasCards)
-                    return zh
-                        ? "伸手点击卡片，或手指指向卡片【捏一下】进行选择"
-                        : "Tap a card directly, or point and PINCH to choose";
+                if (hasCards) return game.campaign.CardGuide;
                 if (game.campaign && game.campaign.Run != null)
                 {
                     var r = game.campaign.Run;
+                    if (game.campaign.Map && game.campaign.Map.muster.Count == 0)
+                        return zh ? "请先点编成表的 + 号，至少派出 1 人" : "Tap + in the roster to deploy at least one unit";
+                    if (r.wins == 0) return zh ? "用下方 + / − 调整出征人数，指向金圈捏合出发" : "Adjust troops with + / − below, then pinch a gold ring";
                     string stats = zh ? $"学院荣誉 {r.honor}  ·  据点 +{3 * r.outposts} 星晶" : $"Honor {r.honor} · Income +{3 * r.outposts}";
                     if (r.captains.Count > 0 && Time.time % 8f > 4)
                     {
                         var c = r.captains[(int)(Time.time / 8) % r.captains.Count];
-                        stats = zh ? $"{Groups.Names[c.group]}队长 {c.name} Lv.{c.Level} · {c.battles} 战 {c.kills} 击杀" : $"{c.name} Lv.{c.Level} · {c.battles} battles · {c.kills} kills";
+                        stats = zh ? $"{Groups.Names[c.group]}队长 {c.name} Lv.{c.Level} · {c.battles} 战 {c.kills} 击杀" : $"{CampaignBriefing.Captain(c)} Lv.{c.Level} · {c.battles} battles · {c.kills} kills";
                     }
                     return stats + (zh ? "  ·  指向金圈捏合出发" : " · Pinch a gold ring to march");
                 }
@@ -958,34 +986,12 @@ namespace WarTable.Game
             var node = active && map && !map.Moving && !(game.campaign.Cards && game.campaign.Cards.Showing) ? map.HoverNode : null;
             bool show = node != null && eye;
             if (nodeCanvas.gameObject.activeSelf != show) nodeCanvas.gameObject.SetActive(show);
-            if (!show) return;
-
-            bool zh = Loc.Current == Loc.Lang.Zh;
-            var (t, d) = node.kind switch
+            if (!show) { preview = null; return; }
+            if (preview != node)
             {
-                NodeKind.Outpost => zh ? ("夺取据点", "占领后每场胜利额外获得 3 星晶") : ("OUTPOST", "+3 crystals per future victory"),
-                NodeKind.Siege => zh ? ("攻城", "破门或攀梯，击溃守军") : ("SIEGE", "Break the gate or climb ladders"),
-                NodeKind.Battle => zh ? ("⚔ 普通战斗", "捏合或点击出战 · 胜后三选一奖励") : ("⚔ BATTLE", "Pinch or tap to fight · Choose 1 of 3 rewards"),
-                NodeKind.Elite => zh ? ("☠ 精英强敌", "敌军获得强化 · 优先掉落纹章") : ("☠ ELITE BATTLE", "Tougher foes · Relic priority"),
-                NodeKind.Supply => zh ? ("✚ 补给站", "治疗、招募、晋升或扩充统率") : ("✚ SUPPLY DEPOT", "Spend crystals to heal, recruit, or raise cap"),
-                NodeKind.Armory => zh ? ("✦ 军械库", "免费挑选强力全军被动纹章") : ("✦ ARMORY", "Choose a powerful passive Relic"),
-                NodeKind.Ruins => zh ? ("? 神秘遗迹", "面临取舍事件 · 风险与机遇并存") : ("? ANCIENT RUINS", "A dilemma of risk and reward"),
-                NodeKind.Boss => zh ? ("♛ 终极首领", "本章决战 · 击溃强敌赢得胜利！") : ("♛ CHAPTER BOSS", "Final showdown · Defeat the chapter boss!"),
-                _ => ("", "")
-            };
-            if (node.kind == NodeKind.Battle && map.run.chapter == 0 && node.layer < 5)
-            {
-                t = node.layer switch
-                {
-                    0 => zh ? "行军 · 移动" : "MARCH",
-                    1 => zh ? "遭遇 · 进攻" : "ATTACK",
-                    2 => zh ? "会战 · 全军令" : "ARMY ORDERS",
-                    3 => zh ? "侧翼 · 盾墙与包抄" : "FLANKING",
-                    _ => zh ? "分兵 · 小队令" : "SQUAD ORDERS"
-                };
+                preview = node;
+                (nodeTitle.text, nodeDesc.text) = CampaignBriefing.Scout(map.run, node);
             }
-            nodeTitle.text = t;
-            nodeDesc.text = d;
 
             float scaleK = game.board.lossyScale.x / BoardMap.BoardScale;
             var wp = map.HoverNodeWorldPos + Vector3.up * (0.068f * scaleK);

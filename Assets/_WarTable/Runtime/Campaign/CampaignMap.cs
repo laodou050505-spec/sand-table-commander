@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 using WarTable.XR;
 
 namespace WarTable.Campaign
@@ -50,8 +51,25 @@ namespace WarTable.Campaign
         public Game.GameAudio sound;
         /// <summary>选了某个节点（动画走完后才发）。</summary>
         public event System.Action<MapNode> OnPick;
+        public event System.Action OnAcademy;
+        Image academy;
+        readonly Dictionary<string, Text> troopLabels = new();
+        static Material print;
+        static readonly Vector3 AcademyPos = P(2030, 2060);
         public Game.WarGame owner;
-        public bool Live = true;
+        bool live;
+        public bool Live
+        {
+            get => live;
+            set
+            {
+                if (live == value) return;
+                live = value;
+                ClearPointer();
+                if (academy) academy.color = live ? Blue : Ink;
+                if (paper && run != null) RefreshOob();
+            }
+        }
 
         MeshRenderer paper;
         Transform nodesRoot, routesRoot, oobRoot, marker;
@@ -137,6 +155,7 @@ namespace WarTable.Campaign
 
         void BuildOob()
         {
+            BuildLabels();
             for (int i = 0; i < Troops.Length; i++)
             {
                 var c = new Cell { id = Troops[i] };
@@ -147,6 +166,51 @@ namespace WarTable.Campaign
                 c.pBtn = CampaignArt.Flat(bp, "plus", 0.02f, Color.white, Vector3.zero, 0, CampaignArt.QTop);
                 cells.Add(c);
             }
+        }
+
+        // 旧底图把第一星区和深空兵名印死在纸上。让章名、晋升后的编制随本轮变化。
+        void BuildLabels()
+        {
+            if (!print) print = new Material(Game.BattleHUD.CreateUIMaterial()) { renderQueue = CampaignArt.QPaper + 3 };
+            var sheet = new GameObject("CampaignLabels", typeof(RectTransform), typeof(Canvas));
+            var root = (RectTransform)sheet.transform;
+            root.SetParent(oobRoot, false);
+            root.localPosition = Vector3.up * .001f;
+            root.localRotation = Quaternion.Euler(90, 0, 0);
+            root.localScale = Vector3.one * PX;
+            root.sizeDelta = new Vector2(IW, IH);
+            sheet.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            Image Paper(string key, float x, float y, float w, float h, Color color)
+            {
+                var bg = new GameObject(key, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                var rt = bg.rectTransform;
+                rt.SetParent(root, false);
+                rt.anchoredPosition = new Vector2(x - IW / 2, IH / 2 - y);
+                rt.sizeDelta = new Vector2(w, h);
+                bg.material = print; bg.color = color; bg.raycastTarget = false;
+                return bg;
+            }
+            Text Label(Image bg, string value, int size, Color color)
+            {
+                var label = new GameObject("Type", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
+                label.rectTransform.SetParent(bg.transform, false);
+                label.rectTransform.sizeDelta = bg.rectTransform.sizeDelta - new Vector2(8, 2);
+                label.font = Game.BattleHUD.LoadUIFont(); label.material = print; label.raycastTarget = false;
+                label.resizeTextForBestFit = true; label.resizeTextMinSize = 13; label.resizeTextMaxSize = size;
+                label.fontSize = size; label.alignment = TextAnchor.MiddleCenter;
+                label.horizontalOverflow = HorizontalWrapMode.Wrap;
+                label.text = value; label.color = color;
+                return label;
+            }
+            bool zh = Loc.Current == Loc.Lang.Zh;
+            string chapter = CampaignBriefing.Chapter(run.chapter);
+            Label(Paper("Chapter", 628, 132, 1080, 148, Ink),
+                zh ? $"第 {run.chapter + 1} 章   ·   {chapter}" : $"CHAPTER {run.chapter + 1}   ·   {chapter}", 77, Gold);
+            academy = Paper("Academy", 2030, 2060, 484, 76, Live ? Blue : Ink);
+            Label(academy, zh ? "战争学院   〉" : "ACADEMY   >", 43, Ivory);
+            troopLabels.Clear();
+            for (int i = 0; i < Troops.Length; i++)
+                troopLabels[Troops[i]] = Label(Paper(Troops[i], OobCols[i], 2188, 211, 47, Ink), "", 30, Ivory);
         }
 
         static string Key(params int[] a) => string.Join(",", a);
@@ -215,11 +279,15 @@ namespace WarTable.Campaign
             {
                 bool open = run.unlocked.Contains(c.id);
                 int fit = run.Get(run.roster, c.id), wnd = run.Get(run.wounded, c.id), dep = muster.FirstOrDefault(t => t.id == c.id)?.n ?? 0;
-                string key = Key(open ? 1 : 0, fit, wnd, dep, (int)Loc.Current);
+                int tier = run.Get(run.tiers, c.id);
+                string key = Key(open ? 1 : 0, fit, wnd, dep, tier, (int)Loc.Current);
                 c.minus.gameObject.SetActive(open && Live); c.plus.gameObject.SetActive(open && Live);
                 CampaignArt.Tint(c.mBtn, dep > 0 ? Color.white : Dim); CampaignArt.Tint(c.pBtn, dep < fit && tot < run.cap ? Color.white : Dim);
                 if (key == c.lastKey) continue;
                 c.lastKey = key;
+                var label = troopLabels[c.id];
+                label.text = CampaignBriefing.Troop(run, c.id);
+                label.color = tier != 0 ? Gold : open ? Ivory : GoldDim;
                 foreach (var t in new[] { c.fit, c.wound, c.dep }) if (t) Destroy(t.gameObject);
                 int i = System.Array.IndexOf(Troops, c.id); float x = OobCols[i];
                 if (!open)
@@ -384,7 +452,7 @@ namespace WarTable.Campaign
                 if (moveT >= 1.25f) { var n = moving; moveT = -1f; moving = null; OnPick?.Invoke(n); }
                 return;
             }
-            if (!Live) { ClearPointer(); return; }
+            if (!Live || owner && owner.pause && owner.pause.Captures) { ClearPointer(); return; }
             bool hit = ReadPointer(out var point, out int h, out bool tap, out bool contact);
             if (hit) PointerHitWorld = transform.TransformPoint(point);
             bool press = hit && (tap || contact && !wasTouching);
@@ -401,7 +469,15 @@ namespace WarTable.Campaign
                     if (distance <= radius && distance < best) { best = distance; h = v.n.id; }
                 }
             }
-            buttonHover = false;
+            var offset = point - AcademyPos;
+            buttonHover = hit && h < 0 && Mathf.Abs(offset.x) < 242 * PX && Mathf.Abs(offset.z) < 48 * PX;
+            academy.color = buttonHover ? Red : Blue;
+            if (buttonHover && press)
+            {
+                ClearPointer();
+                OnAcademy?.Invoke();
+                return;
+            }
             foreach (var c in cells)
             {
                 if (!c.minus.gameObject.activeSelf) continue;
@@ -429,14 +505,13 @@ namespace WarTable.Campaign
             }
             if (press && h >= 0)
             {
-                if (muster.Sum(t => t.n) == 0 && run.Node(h).kind is NodeKind.Battle or NodeKind.Elite or NodeKind.Boss or NodeKind.Siege or NodeKind.Outpost)
+                if (muster.Sum(t => t.n) == 0 && CampaignRules.IsBattle(run.Node(h).kind))
                 {
                     if (sound && Time.time - denyT > 0.4f) sound.Cue("deny");
                     denyT = Time.time;
                 }
                 else Go(run.Node(h));
             }
-            RefreshOob();
         }
 
         void Bump(string id, int d)
@@ -447,6 +522,7 @@ namespace WarTable.Campaign
             if (nv < 0 || nv > fit || (d > 0 && tot >= run.cap)) { if (sound) sound.Cue("deny"); return; }
             if (e == null) muster.Add(new TroopCount(id, nv)); else e.n = nv;
             muster.RemoveAll(t => t.n <= 0);
+            RefreshOob();
             if (sound) sound.Cue("select");
         }
 

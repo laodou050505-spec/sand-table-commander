@@ -1,17 +1,21 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 using WarTable.XR;
 
 namespace WarTable.Game
 {
     /// <summary>
-    /// 游戏途中的返回键（11-04 用户：游戏途中要有返回键）。布阵、交战时视线左下方浮着一枚墨底金圈的暂停键（看沙盘时它在视野左下角），
-    /// 看着它捏一下 = 暂停，眼前出现“继续 / 回营”（和封面、结算同一套墨笔刷按钮，看着亮、捏一下生效），再捏一次暂停键也是继续。
+    /// 状态栏和木框圆章共用暂停菜单。返回主菜单与退出应用分开，后者需要二次确认。
     /// 暂停键 / 菜单正在被看着或被捏住时，这一捏不传给战场（不会误选部队、误划线）。编辑器里 Esc = 暂停 / 继续。
     /// </summary>
+    [DefaultExecutionOrder(-50)] // MRInput 之后、地图和战场之前消费点击
     public class PauseMenu : MonoBehaviour
     {
-        public enum Action { Resume, Camp }
+        public enum Action { Resume, Camp, Quit }
+        public RectTransform HudButton { get; set; }
+        public bool HudHot { get; private set; }
+        public bool ConfirmingQuit { get; private set; }
 
         [System.Serializable]
         public class Item
@@ -22,6 +26,7 @@ namespace WarTable.Game
             public Renderer highlight;
             public GameObject zh, en;
             public Renderer[] texts;
+            [System.NonSerialized] public Text label;
             [HideInInspector] public float hover;
             [HideInInspector] public Vector3 rest;
         }
@@ -35,14 +40,14 @@ namespace WarTable.Game
         [Tooltip("暂停键大小（贴在沙盘木框上）")] public float btnSize = 0.045f;
         public Transform board;
 
-        /// <summary>选了一项（继续 / 回营）。</summary>
+        /// <summary>继续、返回主菜单或确认退出。</summary>
         public event System.Action<Action> OnPick;
         /// <summary>打开 / 关上暂停菜单（WarGame 据此暂停战场）。</summary>
         public event System.Action<bool> OnToggle;
         /// <summary>拦截 Esc 键（返回 true 表示已被其他交互状态消费，不打开暂停菜单）。</summary>
         public System.Func<bool> OnEscapeOverride;
 
-        /// <summary>只在布阵、交战时出现。</summary>
+        /// <summary>摆放、地图、布阵及交战期间可用。</summary>
         public bool Available;
         public bool Open { get; private set; }
         /// <summary>这一帧的捏合归暂停键 / 菜单（WarGame 不把它交给战场）。</summary>
@@ -61,40 +66,121 @@ namespace WarTable.Game
         void Awake()
         {
             mpb = new MaterialPropertyBlock();
+            BuildExitOptions();
             foreach (var it in items) if (it.root) it.rest = it.root.localPosition;
             if (panel) panel.gameObject.SetActive(false);
             if (button) button.gameObject.SetActive(false);
         }
 
+        // 复用场景生成器的票根，已有场景和打包时重建的场景均生效。
+        void BuildExitOptions()
+        {
+            if (items == null || System.Array.Exists(items, i => i.action == Action.Quit)) return;
+            var camp = System.Array.Find(items, i => i.action == Action.Camp);
+            if (camp == null || !camp.root || !camp.highlight) return;
+            var copy = Instantiate(camp.root, panel, false);
+            copy.name = "Item_Quit";
+            copy.localPosition = new Vector3(.012f, camp.root.localPosition.y - .061f, camp.root.localPosition.z);
+            copy.localRotation = Quaternion.Euler(0, 0, -2);
+            var quit = new Item { root = copy, action = Action.Quit, hit = camp.hit,
+                highlight = copy.GetChild(camp.highlight.transform.GetSiblingIndex()).GetComponent<Renderer>() };
+            foreach (var word in new[] { camp.zh, camp.en })
+                if (word) copy.GetChild(word.transform.GetSiblingIndex()).gameObject.SetActive(false);
+            System.Array.Resize(ref items, items.Length + 1);
+            items[^1] = quit;
+            foreach (var it in items)
+            {
+                if (it.zh) it.zh.SetActive(false);
+                if (it.en) it.en.SetActive(false);
+                var go = new GameObject("Label", typeof(RectTransform), typeof(Canvas), typeof(Text));
+                var rect = (RectTransform)go.transform;
+                rect.SetParent(it.root, false);
+                rect.localPosition = new Vector3(0, it.hit.center.y, .004f);
+                rect.localRotation = Quaternion.Euler(0, 180, 0);
+                rect.localScale = Vector3.one * .00035f;
+                rect.sizeDelta = new Vector2(338, 78);
+                var canvas = go.GetComponent<Canvas>();
+                canvas.renderMode = RenderMode.WorldSpace;
+                canvas.sortingOrder = 70;
+                var text = it.label = go.GetComponent<Text>();
+                text.font = BattleHUD.LoadUIFont();
+                text.material = BattleHUD.CreateUIMaterial(true);
+                text.alignment = TextAnchor.MiddleCenter;
+                text.resizeTextForBestFit = true;
+                text.resizeTextMinSize = 25;
+                text.resizeTextMaxSize = 51;
+                text.fontSize = 51;
+                text.raycastTarget = false;
+            }
+        }
+
+        void SetConfirmation(bool confirm)
+        {
+            ConfirmingQuit = confirm;
+            bool zh = Loc.Current == Loc.Lang.Zh;
+            foreach (var it in items)
+            {
+                it.hover = 0;
+                if (!it.label) continue;
+                it.root.gameObject.SetActive(!confirm || it.action != Action.Quit);
+                it.label.text = it.action switch
+                {
+                    Action.Resume => confirm ? (zh ? "取消" : "CANCEL") : (zh ? "继续" : "RESUME"),
+                    Action.Camp => confirm ? (zh ? "确认退出游戏" : "QUIT NOW") : (zh ? "返回主菜单" : "MAIN MENU"),
+                    _ => zh ? "退出游戏" : "QUIT GAME"
+                };
+                it.label.color = TextIdle;
+            }
+        }
+
+        void Select(Action action)
+        {
+            if (ConfirmingQuit && action == Action.Resume) { SetConfirmation(false); return; }
+            if (!ConfirmingQuit && action == Action.Quit) { SetConfirmation(true); return; }
+            if (ConfirmingQuit) action = Action.Quit;
+            Close();
+            OnPick?.Invoke(action);
+        }
+
         Transform Eye => mr && mr.Active ? mr.cam.transform : (FlyCam.On && FlyCam.Cam ? FlyCam.Cam.transform : editorEye);
 
-        public void Close() { if (Open) { Open = false; OnToggle?.Invoke(false); } if (panel) panel.gameObject.SetActive(false); }
+        public void Close()
+        {
+            press = -1f; pressed = lastTouch = -1;
+            ConfirmingQuit = false;
+            if (Open) { Open = false; OnToggle?.Invoke(false); }
+            if (panel) panel.gameObject.SetActive(false);
+        }
 
         float ComputeBelow(Transform eye)
         {
             if (!(mr && mr.Active) && FlyCam.On)
                 return ViewClear.DesktopCenterBelow(eye, follow.distance, 0.01f);
-            return ViewClear.Below(eye, follow.distance, 0.16f, 0.15f, 0.12f, 0.08f);   // 11-17 拼贴版式：上到月轮顶 +0.16，下到碎纸片底 −0.15
+            return ViewClear.Below(eye, follow.distance, 0.16f, 0.18f, 0.12f, 0.08f);
         }
 
         public void Toggle()
         {
-            Open = !Open;
-            if (Open) { follow.Reset(); lastHover = -1; foreach (var it in items) it.hover = 0f; }
-            if (panel) panel.gameObject.SetActive(Open);
-            if (Open && panel && Eye is { } eye)
+            if (ConfirmingQuit) { SetConfirmation(false); return; }
+            if (Open) { Close(); if (sound) sound.Cue("press"); return; }
+            Open = true;
+            follow.Reset(); lastHover = -1;
+            SetConfirmation(false);
+            if (panel) panel.gameObject.SetActive(true);
+            if (panel && Eye is { } eye)
             {
                 follow.below = ComputeBelow(eye);
                 follow.Tick(panel, eye, false, 0f);
             }
-            if (sound) sound.Cue(Open ? "page" : "press");
-            OnToggle?.Invoke(Open);
+            if (sound) sound.Cue("page");
+            OnToggle?.Invoke(true);
         }
 
         void Update()
         {
             if (mpb == null) Awake();
             float dt = Time.unscaledDeltaTime;
+            HudHot = false;
             if (!Available)
             {
                 Close();
@@ -128,7 +214,16 @@ namespace WarTable.Game
             // 11-16 用户：不要限定成眼睛必须盯着 → 手指着也行（头到指尖的连线），逐条试，第一条碰到的算数
             rays.Clear(); if (mr && mr.Active) mr.Pointers(rays); else if (gaze.HasValue) rays.Add(gaze.Value);
             btnHover = false;
-            if (button) foreach (var ray in rays) if (HitSphere(ray, button.position, btnSize * 0.75f)) { btnHover = true; break; }
+            if (xrOn && button) foreach (var ray in rays) if (HitSphere(ray, button.position, btnSize * 0.75f)) { btnHover = true; break; }
+            bool hudTouch = false;
+            if (!Open && HudButton && HudButton.gameObject.activeInHierarchy)
+            {
+                hudTouch = Poke.Touch(HudButton, HudButton.rect, mr);
+                HudHot = hudTouch;
+                foreach (var ray in rays)
+                    if (Hit(HudButton, HudButton.rect, ray, out _)) { HudHot = true; break; }
+                btnHover |= HudHot;
+            }
             int hover = -1;
             if (Open)
             {
@@ -160,7 +255,7 @@ namespace WarTable.Game
             if (!pinch && !btnTouchWas && lastTouch < 0) owned = false;
             wasPinch = pinch;
             // 食指直接点（11-06 用户：手够得着的键直接用手点）：暂停键在木框左前角，伸手就到
-            bool btnTouch = button && mr && mr.Active && (TipNear(mr.Left) || TipNear(mr.Right));
+            bool btnTouch = hudTouch || button && mr && mr.Active && (TipNear(mr.Left) || TipNear(mr.Right));
             int touch = -1;
             if (Open && press < 0f)
                 for (int i = 0; i < items.Length; i++) if (Poke.Touch(items[i].root, items[i].hit, mr)) { touch = i; break; }
@@ -176,7 +271,7 @@ namespace WarTable.Game
             btnTouchWas = btnTouch; lastTouch = touch;
             bool menuKey = (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
                         || (xrOn && mr && mr.MenuButtonDown);
-            if (menuKey)
+            if (menuKey && press < 0)
             {
                 if (OnEscapeOverride == null || !OnEscapeOverride()) Toggle();
             }
@@ -187,7 +282,7 @@ namespace WarTable.Game
             {
                 press += dt;
                 down = press < 0.1f ? press / 0.1f : Mathf.Max(0f, 1f - (press - 0.1f) / 0.15f);
-                if (press >= 0.1f && press - dt < 0.1f) { var a = items[pressed].action; Close(); OnPick?.Invoke(a); }
+                if (press >= 0.1f && press - dt < 0.1f) Select(items[pressed].action);
                 if (press > 0.25f) { press = -1f; pressed = -1; }
             }
 
@@ -204,10 +299,11 @@ namespace WarTable.Game
                 it.root.localPosition = it.rest + Vector3.forward * (0.003f * it.hover - 0.002f * (i == pressed ? down : 0f));   // 11-17：界面压成一个平面后，悬停只微微抬 3 mm
                 if (it.highlight) { it.highlight.GetPropertyBlock(mpb); mpb.SetFloat(RevealId, 1f - (1f - it.hover) * (1f - it.hover) * (1f - it.hover)); it.highlight.SetPropertyBlock(mpb); }
                 var col = Color.Lerp(TextIdle, TextHot, Mathf.Clamp01(it.hover * 1.6f - 0.3f));
-                if (it.texts != null) foreach (var r in it.texts) if (r) { r.GetPropertyBlock(mpb); mpb.SetColor(ColorId, col); r.SetPropertyBlock(mpb); }
+                if (it.label) it.label.color = col;
+                else if (it.texts != null) foreach (var r in it.texts) if (r) { r.GetPropertyBlock(mpb); mpb.SetColor(ColorId, col); r.SetPropertyBlock(mpb); }
             }
             bool zh = Loc.Current == Loc.Lang.Zh;
-            foreach (var it in items) { if (it.zh && it.zh.activeSelf != zh) it.zh.SetActive(zh); if (it.en && it.en.activeSelf == zh) it.en.SetActive(!zh); }
+            foreach (var it in items) if (!it.label) { if (it.zh && it.zh.activeSelf != zh) it.zh.SetActive(zh); if (it.en && it.en.activeSelf == zh) it.en.SetActive(!zh); }
         }
 
         static bool HitSphere(Ray r, Vector3 c, float rad)
@@ -220,9 +316,10 @@ namespace WarTable.Game
         bool TipHover(in HandState h) => h.tracked && !h.pinch && Vector3.Distance(h.indexTip, button.position) < btnSize * 0.7f + Poke.Hover;
         bool TipNear(in HandState h) => h.tracked && !h.pinch && Vector3.Distance(h.indexTip, button.position) < btnSize * 0.7f + 0.01f;
 
-        static bool Hit(Item it, Ray r, out float d)
+        static bool Hit(Item it, Ray r, out float d) => Hit(it.root, it.hit, r, out d);
+        static bool Hit(Transform t, Rect hit, Ray r, out float d)
         {
-            d = 0f; var t = it.root;
+            d = 0f;
             if (!t || !t.gameObject.activeInHierarchy) return false;
             Vector3 o = t.InverseTransformPoint(r.origin), v = t.InverseTransformVector(r.direction);
             if (Mathf.Abs(v.z) < 1e-5f) return false;
@@ -230,7 +327,7 @@ namespace WarTable.Game
             if (k <= 0f) return false;
             var p = o + v * k;
             d = Vector3.Distance(r.origin, t.TransformPoint(p));
-            return it.hit.Contains(new Vector2(p.x, p.y));
+            return hit.Contains(new Vector2(p.x, p.y));
         }
     }
 }
