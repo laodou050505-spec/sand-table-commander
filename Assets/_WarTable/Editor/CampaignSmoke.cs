@@ -78,8 +78,9 @@ namespace WarTable.EditorTools
             Check(game.Now == WarGame.Phase.Deploy && game.Battle.Moba == null && !game.view.mobaView.gameObject.activeInHierarchy, "deploy without RTS");
             yield return null;
             WTCapture.Seat("Logs/ExpeditionField.png", 55);
-            c.TickClock(61);
-            Check(game.Now == WarGame.Phase.Fight && c.Remaining == 180, "auto fight");
+            float deadline = Time.realtimeSinceStartup + WarGame.AutoStartDelay + 5;
+            while (game.Now == WarGame.Phase.Deploy && Time.realtimeSinceStartup < deadline) yield return null;
+            Check(game.Now == WarGame.Phase.Fight && c.Remaining > 178, "auto fight");
             int seed = c.Current.seed;
             game.ShowCover();
             yield return null;
@@ -120,6 +121,8 @@ namespace WarTable.EditorTools
             while (game.Now == WarGame.Phase.Place) yield return null;
             c.TestNode(9, NodeKind.Siege);
             yield return null;
+            Check(Shader.GetGlobalFloat("_WTBoardLightOn") > .5f &&
+                Shader.GetGlobalTexture("_WTBoardLight") == Resources.Load<Texture2D>("BoardLight_Siege"), "siege bake");
             WTCapture.Seat("Logs/ExpeditionSiege.png", 55);
             Check(game.Battle.Siege && game.view.gateView.gameObject.activeInHierarchy, "siege view");
             game.ShowCover();

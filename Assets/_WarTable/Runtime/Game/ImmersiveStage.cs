@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using WarTable.XR;
 
@@ -12,7 +11,7 @@ namespace WarTable.Game
     ///  · 藏掉边框、悬浮瀑布、预览浮空岛/云朵/书桌与原始晴空球，防止 1:1 穿插或视觉割裂；
     ///  · 联动 MRRig 关闭视频透视，铺出 1 DrawCall 战锤阴云暮色天穹（WarTable/CartoonSky）+ 1 DrawCall 远景暗灰剪影低山环 + 线性距离雾 + 1 DrawCall 飘零火星战尘；
     ///  · 写全局 Shader 参数 _WTImmersive = 1/0 触发地表纯 ALU 防马赛克微颗粒细节；
-    ///  · 头显远裁剪面拉到 600 m、阴影距离拉到 45 m，退出与销毁时 100% 无损还原场景雾效、透视与管线设置。
+    ///  · 头显远裁剪面拉到 600 m，退出与销毁时 100% 无损还原场景雾效、透视与相机设置。
     /// </summary>
     public class ImmersiveStage : MonoBehaviour
     {
@@ -25,9 +24,9 @@ namespace WarTable.Game
         /// <summary>正在淡出 / 淡入（这期间不接受再次切换）。</summary>
         public bool Switching { get; private set; }
 
-        const float FarClip = 600f, ShadowDist = 45f;
+        const float FarClip = 600f;
         MaterialPropertyBlock mpb;
-        bool saved; float farXr, farEd, shadowWas;
+        bool saved; float farXr, farEd;
         Transform fadeXr, fadeEd; Renderer fadeXrR, fadeEdR;
         readonly List<GameObject> runtimeTableOnly = new();
         readonly Dictionary<GameObject, bool> savedActive = new();
@@ -53,7 +52,6 @@ namespace WarTable.Game
                             HorizonId = Shader.PropertyToID("_HorizonColor"), LowerId = Shader.PropertyToID("_LowerColor"),
                             SunColId = Shader.PropertyToID("_SunColor"), SunDirId = Shader.PropertyToID("_SunDir"),
                             CloudOpacityId = Shader.PropertyToID("_CloudOpacity"), UseEnvSkyId = Shader.PropertyToID("_UseEnvSky");
-        static UniversalRenderPipelineAsset Urp => GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Boot() => Shader.SetGlobalFloat(ImmersiveId, 0f);
@@ -346,7 +344,6 @@ namespace WarTable.Game
                 saved = true;
                 if (xrCam) farXr = xrCam.farClipPlane;
                 if (editorCam) farEd = editorCam.farClipPlane;
-                if (Urp) shadowWas = Urp.shadowDistance;
             }
             if (on && !fogSaved)
             {
@@ -411,7 +408,6 @@ namespace WarTable.Game
             if (!saved) return;
             if (xrCam) xrCam.farClipPlane = on ? FarClip : farXr;
             if (editorCam) editorCam.farClipPlane = on ? FarClip : farEd;
-            if (Urp) Urp.shadowDistance = on ? ShadowDist : shadowWas;
         }
 
         void RestoreFog()
@@ -429,8 +425,6 @@ namespace WarTable.Game
             Shader.SetGlobalFloat(ImmersiveId, 0f);
             if (mrRig) mrRig.SetPassthrough(true);
             RestoreFog();
-            // 管线资源上的阴影距离是运行时改的：退出时改回去（编辑器里不然会把改动留在资源上）
-            if (saved && Urp) Urp.shadowDistance = shadowWas;
             if (skyMat) Destroy(skyMat);
             if (horizonMat) Destroy(horizonMat);
             if (emberMat) Destroy(emberMat);

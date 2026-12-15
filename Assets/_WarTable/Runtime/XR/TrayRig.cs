@@ -1,6 +1,4 @@
 using UnityEngine;
-using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 
 namespace WarTable.XR
 {
@@ -116,7 +114,12 @@ namespace WarTable.XR
             halfX = (WarTable.BoardMap.HalfX * WarTable.BoardMap.Yard + 0.05f) * WarTable.BoardMap.BoardScale;
             halfZ = (WarTable.BoardMap.HalfZ * WarTable.BoardMap.Yard + 0.05f) * WarTable.BoardMap.BoardScale;
             started = true;
-            if (sun) sunLocal = Quaternion.Inverse(board.rotation) * sun.rotation;
+            if (sun)
+            {
+                sunLocal = Quaternion.Inverse(board.rotation) * sun.rotation;
+                // Keep the directional lighting on models, but never project a moving cascade over the bake.
+                if (sun.TryGetComponent<Light>(out var key)) key.shadows = LightShadows.None;
+            }
             if (!xr) { Placed = true; return; }   // 编辑器：沙盘在原地（封面阶段由 WarGame 藏起来）
         }
 
@@ -237,32 +240,9 @@ namespace WarTable.XR
         /// <summary>兼容旧两态接口：true 切 1:1 全沉浸，false 回桌面微缩。</summary>
         public bool SetImmersive(bool on) => SetScaleMode(on ? ScaleMode.Immersive : ScaleMode.Table, true);
 
-        float shadowT;
-        /// <summary>
-        /// 12-09 领导反馈“光影不够”：URP 阴影距离原来固定 3.8 米，桌面上整块沙盘也就一米多，同一张 1024 阴影图大半浪费在空处。
-        /// 桌面模式改成头到沙盘最远角的距离 + 15 cm（影子更清楚）。放大模式不管：ImmersiveStage 进出时自己设 45 米并还原。
-        /// 只在真机上改（编辑器里改渲染管线资源会写回磁盘）。
-        /// </summary>
-        void UpdateShadowRange()
-        {
-            if (Application.isEditor) return;
-            shadowT -= Time.deltaTime;
-            if (shadowT > 0f) return;
-            shadowT = 0.25f;
-            if (Immersive || !Placed || !board || !board.gameObject.activeInHierarchy) return;
-            if (GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset asset) return;
-            float hx = BoardMap.HalfX * BoardMap.Yard + 0.05f, hz = BoardMap.HalfZ * BoardMap.Yard + 0.05f, far = 0f;
-            var head = input.Head;
-            for (int i = 0; i < 4; i++)
-                far = Mathf.Max(far, Vector3.Distance(head, board.TransformPoint(new Vector3((i & 1) == 0 ? hx : -hx, 0f, (i & 2) == 0 ? hz : -hz))));
-            float dist = Mathf.Clamp(far + (RoomTable ? 0.25f : 0.15f), 1.0f, RoomTable ? 9.5f : 8f);
-            if (Mathf.Abs(asset.shadowDistance - dist) > 0.05f * dist) asset.shadowDistance = dist;
-        }
-
         void Update()
         {
             if (!started || !xr) return;
-            UpdateShadowRange();
             var l = input.Left; var r = input.Right;
 
             // 摆出沙盘：等头的位置稳定一下（刚戴上 / 刚从封面过来）就直接出现在正前方，不用玩家做任何手势

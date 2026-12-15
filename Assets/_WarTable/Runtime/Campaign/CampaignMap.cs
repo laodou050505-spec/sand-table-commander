@@ -14,6 +14,7 @@ namespace WarTable.Campaign
     /// 选下一站：手指着（头 → 指尖的连线）或眼睛看着某个红圈，捏一下；手够得着也可以直接用指尖点。
     /// 坐标：根节点挂在沙盘下、绕 Y 转 180°，本地 +X = 玩家右手、+Z = 远处、+Y = 上；单位 = 米（按沙盘默认大小）。
     /// </summary>
+    [DefaultExecutionOrder(-30)]
     public class CampaignMap : MonoBehaviour
     {
         // ── 地图版面（像素，和 make_campaign_map.py 一致）
@@ -54,14 +55,13 @@ namespace WarTable.Campaign
 
         MeshRenderer paper;
         Transform nodesRoot, routesRoot, oobRoot, marker;
-        class NodeView { public MapNode n; public Transform root; public MeshRenderer sym, ring, mark; public float hover, pulse; }
+        class NodeView { public MapNode n; public Transform root; public MeshRenderer sym, ring, mark; public float hover, pulse; public Bounds? token; }
         readonly List<NodeView> nodes = new();
         class Edge { public int a, b; public MeshRenderer r; public MeshFilter f; public Transform arrow; }
         readonly List<Edge> edges = new();
-        class Cell { public string id; public Transform fit, wound, dep; public PokeButton minus, plus; public MeshRenderer mBtn, pBtn; public string lastKey; }
+        class Cell { public string id; public Transform fit, wound, dep; public Transform minus, plus; public MeshRenderer mBtn, pBtn; public string lastKey; }
         readonly List<Cell> cells = new();
         Transform capNum, crysNum, relicRoot; string capKey, crysKey, relicKey;
-        readonly List<Ray> rays = new();
         int hover = -1; float moveT = -1f; MapNode moving; Vector3 moveFrom; MeshRenderer moveLine; MeshFilter moveLineF;
         float denyT = -9f;
 
@@ -72,7 +72,7 @@ namespace WarTable.Campaign
                 if (edge.f && edge.f.sharedMesh) Destroy(edge.f.sharedMesh);
             if (moveLineF && moveLineF.sharedMesh) Destroy(moveLineF.sharedMesh);
             foreach (Transform c in transform) Destroy(c.gameObject);
-            nodes.Clear(); edges.Clear(); cells.Clear(); capKey = crysKey = relicKey = null; hover = -1; moveT = -1f;
+            nodes.Clear(); edges.Clear(); cells.Clear(); capKey = crysKey = relicKey = null; ClearPointer(); moveT = -1f;
             if (!CampaignArt.Ready) return;
             // 纸
             var tex = CampaignArt.Tex(Loc.Current == Loc.Lang.Zh ? "map_zh" : "map_en");
@@ -101,7 +101,9 @@ namespace WarTable.Campaign
                 float h = SymH(n);
                 v.sym = CampaignArt.Flat(v.root, key, h, Color.white, Vector3.zero);   // 纹章自带颜色
                 v.ring = CampaignArt.Flat(v.root, "ring_" + (n.id % 3), h * 1.35f, Gold, new Vector3(0, 0.0005f, 0), n.id * 47 % 360, CampaignArt.QTop);
-                if (scenery && !n.done) scenery.PlaceToken(v.root, run, n, destinations.Contains(n.id));
+                bool reachable = destinations.Contains(n.id);
+                var piece = scenery && !n.done ? scenery.PlaceToken(v.root, run, n, reachable) : null;
+                if (reachable && piece) v.token = TokenBounds(piece);
                 nodes.Add(v);
                 foreach (var to in n.next)
                 {
@@ -139,9 +141,8 @@ namespace WarTable.Campaign
             {
                 var c = new Cell { id = Troops[i] };
                 float x = OobCols[i];
-                c.minus = new PokeButton { radius = 0.016f }; c.plus = new PokeButton { radius = 0.016f };
-                var bm = new GameObject("Minus_" + c.id).transform; bm.SetParent(oobRoot, false); bm.localPosition = P(x - OobCW * 0.27f, RowDeploy, 0.003f); c.minus.t = bm;
-                var bp = new GameObject("Plus_" + c.id).transform; bp.SetParent(oobRoot, false); bp.localPosition = P(x + OobCW * 0.27f, RowDeploy, 0.003f); c.plus.t = bp;
+                var bm = new GameObject("Minus_" + c.id).transform; bm.SetParent(oobRoot, false); bm.localPosition = P(x - OobCW * 0.27f, RowDeploy, 0.003f); c.minus = bm;
+                var bp = new GameObject("Plus_" + c.id).transform; bp.SetParent(oobRoot, false); bp.localPosition = P(x + OobCW * 0.27f, RowDeploy, 0.003f); c.plus = bp;
                 c.mBtn = CampaignArt.Flat(bm, "minus", 0.02f, Color.white, Vector3.zero, 0, CampaignArt.QTop);
                 c.pBtn = CampaignArt.Flat(bp, "plus", 0.02f, Color.white, Vector3.zero, 0, CampaignArt.QTop);
                 cells.Add(c);
@@ -215,7 +216,7 @@ namespace WarTable.Campaign
                 bool open = run.unlocked.Contains(c.id);
                 int fit = run.Get(run.roster, c.id), wnd = run.Get(run.wounded, c.id), dep = muster.FirstOrDefault(t => t.id == c.id)?.n ?? 0;
                 string key = Key(open ? 1 : 0, fit, wnd, dep, (int)Loc.Current);
-                c.minus.t.gameObject.SetActive(open && Live); c.plus.t.gameObject.SetActive(open && Live);
+                c.minus.gameObject.SetActive(open && Live); c.plus.gameObject.SetActive(open && Live);
                 CampaignArt.Tint(c.mBtn, dep > 0 ? Color.white : Dim); CampaignArt.Tint(c.pBtn, dep < fit && tot < run.cap ? Color.white : Dim);
                 if (key == c.lastKey) continue;
                 c.lastKey = key;
@@ -255,9 +256,119 @@ namespace WarTable.Campaign
         /// <summary>当前指向射线落在地图平面上的世界坐标（供 FingerCue 画指向光点）。</summary>
         public Vector3? PointerHitWorld { get; private set; }
 
+        public int PointerHand { get; private set; } = -1;
+        public bool PointerHot => HoverNode != null || buttonHover;
+
+        // Cache the raised pieces in map space so rotating or scaling the table never changes their hit areas.
+        Bounds? TokenBounds(GameObject piece)
+        {
+            Bounds? bounds = null;
+            foreach (var r in piece.GetComponentsInChildren<MeshRenderer>())
+            {
+                var m = transform.worldToLocalMatrix * r.localToWorldMatrix;
+                var b = r.localBounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = new Vector3((i & 1) == 0 ? b.min.x : b.max.x,
+                        (i & 2) == 0 ? b.min.y : b.max.y, (i & 4) == 0 ? b.min.z : b.max.z);
+                    var p = m.MultiplyPoint3x4(corner);
+                    var box = bounds ?? new Bounds(p, Vector3.zero);
+                    box.Encapsulate(p);
+                    bounds = box;
+                }
+            }
+            return bounds;
+        }
+
+        static bool OnPaper(Vector3 p) => Mathf.Abs(p.x) <= PW * .5f && Mathf.Abs(p.z) <= PH * .5f;
+
+        // A single ray drives the visible dot, tooltip, formation buttons and confirmation.
+        bool Project(Ray ray, int hand, out Vector3 point, out int token)
+        {
+            point = default;
+            token = -1;
+            var local = new Ray(transform.InverseTransformPoint(ray.origin), transform.InverseTransformVector(ray.direction));
+            if (local.direction.y >= -0.001f || local.origin.y < Lift) return false;
+            float distance = (Lift - local.origin.y) / local.direction.y;
+            foreach (var v in nodes)
+            {
+                if (!v.ring.gameObject.activeSelf || !v.token.HasValue) continue;
+                if (v.token.Value.IntersectRay(local, out float hit) && hit > 0 && hit < distance)
+                {
+                    distance = hit;
+                    token = v.n.id;
+                }
+            }
+            point = local.GetPoint(distance);
+            if (!OnPaper(point)) return false;
+            PointerHand = hand;
+            return true;
+        }
+
+        bool ReadPointer(out Vector3 point, out int token, out bool tap, out bool contact)
+        {
+            var previous = PointerHitWorld;
+            int lastHand = PointerHand;
+            PointerHitWorld = null;
+            PointerHand = -1;
+            point = default;
+            token = -1;
+            contact = tap = false;
+            if (!mr || !mr.Active)
+            {
+                if (!editorCam || Mouse.current == null) return false;
+                tap = Mouse.current.leftButton.wasPressedThisFrame;
+                return Project(Game.FlyCam.View(editorCam).ScreenPointToRay(Mouse.current.position.ReadValue()), -1, out point, out token);
+            }
+
+            tap = mr.PinchDown;
+            int first = mr.PinchDownL ? 0 : mr.PinchDownR ? 1 : lastHand >= 0 ? lastHand : 1;
+            int count = tap ? 1 : 2;
+            if (!mr.ControllerMode)
+            {
+                for (int k = 0; k < count; k++)
+                {
+                    int side = k == 0 ? first : 1 - first;
+                    var h = side == 0 ? mr.Left : mr.Right;
+                    if (!h.tracked) continue;
+                    var p = transform.InverseTransformPoint(h.pinch ? h.pinchPoint : h.indexTip);
+                    if (!OnPaper(p) || p.y < -.016f || p.y > .065f) continue;
+                    PointerHand = side;
+                    contact = !h.pinch && p.y <= .016f;
+                    point = new Vector3(p.x, Lift, p.z);
+                    return true;
+                }
+            }
+
+            // Pinching moves the fingertip. Confirm the visible target from the preceding frame.
+            if (tap && previous.HasValue && (lastHand == first || lastHand < 0 && !mr.ControllerMode))
+            {
+                PointerHand = lastHand;
+                point = transform.InverseTransformPoint(previous.Value);
+                token = hover;
+                return true;
+            }
+            for (int k = 0; k < count; k++)
+            {
+                int side = k == 0 ? first : 1 - first;
+                if (!mr.BestRay(side, out var ray)) continue;
+                if (!mr.ControllerMode && Vector3.Angle(ray.direction, mr.cam.transform.forward) > 42f) continue;
+                if (Project(ray, side, out point, out token)) return true;
+            }
+            return !mr.ControllerMode && Project(mr.Gaze, -1, out point, out token);
+        }
+
+        bool wasTouching, buttonHover;
+        void ClearPointer()
+        {
+            PointerHitWorld = null;
+            hover = PointerHand = -1;
+            buttonHover = wasTouching = false;
+        }
+
         void Update()
         {
-            if (run == null || paper == null || owner && owner.Paused) return;
+            if (run == null || paper == null || owner && (owner.Paused || owner.tray && owner.tray.Grabbing)) { ClearPointer(); return; }
             float dt = Time.deltaTime;
             // ── 走向选中的节点：蓝实线从当前位置长出去，我军标跟着滑过去
             if (moveT >= 0f)
@@ -273,55 +384,36 @@ namespace WarTable.Campaign
                 if (moveT >= 1.25f) { var n = moving; moveT = -1f; moving = null; OnPick?.Invoke(n); }
                 return;
             }
-            if (!Live) { PointerHitWorld = null; hover = -1; return; }
-            // ── 编成表加减
-            int tot = muster.Sum(t => t.n);
-            foreach (var c in cells)
+            if (!Live) { ClearPointer(); return; }
+            bool hit = ReadPointer(out var point, out int h, out bool tap, out bool contact);
+            if (hit) PointerHitWorld = transform.TransformPoint(point);
+            bool press = hit && (tap || contact && !wasTouching);
+            wasTouching = contact;
+            if (hit && h < 0)
             {
-                if (!c.minus.t.gameObject.activeSelf) continue;
-                c.minus.Tick(mr, true, editorCam); c.plus.Tick(mr, true, editorCam);
-                if (c.minus.Pressed) Bump(c.id, -1);
-                if (c.plus.Pressed) Bump(c.id, +1);
-                c.mBtn.transform.localScale = Vector3.one * 0.018f * (c.minus.Hover ? 1.25f : 1f);
-                c.pBtn.transform.localScale = Vector3.one * 0.018f * (c.plus.Hover ? 1.25f : 1f);
-            }
-            // ── 选下一站
-            var reach = run.Reachable().Select(n => n.id).ToHashSet();
-            int h = -1; bool tap = false;
-            PointerHitWorld = null;
-            rays.Clear();
-            if (mr && mr.Active) { mr.Pointers(rays); tap = mr.PinchDown; }
-            else if (editorCam && Mouse.current != null) { rays.Add(WarTable.Game.FlyCam.View(editorCam).ScreenPointToRay(Mouse.current.position.ReadValue())); tap = Mouse.current.leftButton.wasPressedThisFrame; }
-            var plane = new Plane(transform.up, transform.TransformPoint(Vector3.zero));
-            float sc = transform.lossyScale.x;
-            foreach (var ray in rays)
-            {
-                if (!plane.Raycast(ray, out float dist)) continue;
-                var wp = ray.GetPoint(dist);
-                var lp = transform.InverseTransformPoint(wp);
-                if (!PointerHitWorld.HasValue && Mathf.Abs(lp.x) <= PW * 0.52f && Mathf.Abs(lp.z) <= PH * 0.52f) PointerHitWorld = wp;
-                float best = 0.068f;
+                float best = float.PositiveInfinity;
                 foreach (var v in nodes)
                 {
-                    if (!reach.Contains(v.n.id)) continue;
-                    var q = NodePos(v.n); float dd = new Vector2(lp.x - q.x, lp.z - q.z).magnitude;
-                    if (dd < best) { best = dd; h = v.n.id; PointerHitWorld = transform.TransformPoint(q); }
+                    if (!v.ring.gameObject.activeSelf) continue;
+                    var delta = point - v.root.localPosition;
+                    float distance = new Vector2(delta.x, delta.z).magnitude;
+                    float radius = SymH(v.n) * 1.35f * .5f;
+                    if (distance <= radius && distance < best) { best = distance; h = v.n.id; }
                 }
-                if (h >= 0) break;
             }
-            // 指尖直接点到红圈上
-            int touch = -1;
-            if (mr && mr.Active)
-                for (int i = 0; i < 2 && touch < 0; i++)
-                {
-                    var hs = i == 0 ? mr.Left : mr.Right;
-                    if (!hs.tracked || hs.pinch) continue;
-                    var lp = transform.InverseTransformPoint(hs.indexTip);
-                    if (lp.y < -0.01f || lp.y > 0.02f) continue;
-                    foreach (var v in nodes)
-                        if (reach.Contains(v.n.id) && new Vector2(lp.x - NodePos(v.n).x, lp.z - NodePos(v.n).z).magnitude < 0.035f) { touch = v.n.id; break; }
-                }
-            if (touch >= 0) h = touch;
+            buttonHover = false;
+            foreach (var c in cells)
+            {
+                if (!c.minus.gameObject.activeSelf) continue;
+                bool over = hit && h < 0 && !buttonHover;
+                bool minus = over && (point - c.minus.localPosition).sqrMagnitude < .016f * .016f;
+                bool plus = over && (point - c.plus.localPosition).sqrMagnitude < .016f * .016f;
+                c.mBtn.transform.localScale = Vector3.one * (minus ? .0225f : .018f);
+                c.pBtn.transform.localScale = Vector3.one * (plus ? .0225f : .018f);
+                if (!minus && !plus) continue;
+                buttonHover = true;
+                if (press) Bump(c.id, minus ? -1 : 1);
+            }
             if (h != hover && h >= 0 && sound) sound.Cue("hover");
             hover = h;
             foreach (var v in nodes)
@@ -332,10 +424,10 @@ namespace WarTable.Campaign
                 float s = SymH(v.n) * 1.35f * (1f + 0.03f * Mathf.Sin(v.pulse * 3f) + 0.18f * v.hover);
                 v.ring.transform.localScale = Vector3.one * s;
                 v.ring.transform.localRotation = Quaternion.AngleAxis(v.pulse * 12f + v.n.id * 47, Vector3.up) * Quaternion.Euler(90f, 0f, 0f);   // 刻度圈慢慢转
-                CampaignArt.Tint(v.ring, new Color(Gold.r, Gold.g, Gold.b, 0.8f + 0.2f * v.hover));
+                CampaignArt.Tint(v.ring, Color.Lerp(new Color(.78f, .48f, .09f), Blue, v.hover));
                 v.sym.transform.localScale = Vector3.one * SymH(v.n) * (1f + 0.12f * v.hover);
             }
-            if ((tap && h >= 0) || (touch >= 0 && touchWas < 0))
+            if (press && h >= 0)
             {
                 if (muster.Sum(t => t.n) == 0 && run.Node(h).kind is NodeKind.Battle or NodeKind.Elite or NodeKind.Boss or NodeKind.Siege or NodeKind.Outpost)
                 {
@@ -344,10 +436,8 @@ namespace WarTable.Campaign
                 }
                 else Go(run.Node(h));
             }
-            touchWas = touch;
             RefreshOob();
         }
-        int touchWas = -1;
 
         void Bump(string id, int d)
         {
@@ -364,6 +454,7 @@ namespace WarTable.Campaign
         public void Go(MapNode n)
         {
             if (moveT >= 0f || n == null) return;
+            ClearPointer();
             moving = n; moveT = 0f;
             moveFrom = run.at >= 0 ? NodePos(run.Node(run.at)) : StartPos;
             foreach (var v in nodes) v.ring.gameObject.SetActive(false);

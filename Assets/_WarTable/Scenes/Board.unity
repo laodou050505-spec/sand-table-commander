@@ -221762,7 +221762,7 @@ Light:
   m_InnerSpotAngle: 21.802082
   m_CookieSize2D: {x: 0.5, y: 0.5}
   m_Shadows:
-    m_Type: 2
+    m_Type: 0
     m_Resolution: -1
     m_CustomResolution: -1
     m_Strength: 0.84
@@ -289928,6 +289928,18 @@ MeshRenderer:
   m_CorrespondingSourceObject: {fileID: 3930511294417160120, guid: ff032c81d206c4c0992fe9785f305cd1, type: 3}
   m_PrefabInstance: {fileID: 1355702458}
   m_PrefabAsset: {fileID: 0}
+--- !u!114 &1356265552
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1356265546}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b0d77cf58f760874892e934648a878f2, type: 3}
+  m_Name: ""
+  m_EditorClassIdentifier: ByteDance.PICO.XR::ByteDance.PICO.XR.PXR_LateLatching
 --- !u!1 &1356265546
 GameObject:
   m_ObjectHideFlags: 0
@@ -289941,6 +289953,7 @@ GameObject:
   - component: {fileID: 1356265550}
   - component: {fileID: 1356265549}
   - component: {fileID: 1356265548}
+  - component: {fileID: 1356265552}
   m_Layer: 0
   m_Name: XR Camera
   m_TagString: Untagged
@@ -387930,11 +387943,11 @@ MonoBehaviour:
   screenFade: 0
   eyeTracking: 1
   trackingMode: -1
-  sharpeningMode: 1
+  sharpeningMode: 2
   sharpeningEnhance: 0
   faceTracking: 0
   lipsyncTracking: 0
-  lateLatching: 0
+  lateLatching: 1
   latelatchingDebug: 0
   bodyTracking: 0
   foveationLevel: -1

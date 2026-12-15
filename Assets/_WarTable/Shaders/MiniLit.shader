@@ -225,13 +225,14 @@ Shader "WarTable/MiniLit"
 
                 // 高光与真实 IBL 环境反射
                 half spec = 0;
-                if (_Gloss > 0.001h)
+                if (_Gloss > 0.001h && gm < .999h)
                 {
                     float3 h = normalize(main.direction + v);
                     spec = pow(saturate(dot(n, h)), _GlossSize) * _Gloss * (0.4 + 0.6 * main.shadowAttenuation);
                 }
                 half3 specCol = main.color * spec * (1.0h - gm);
-                if (gm > 0.001h)
+                UNITY_BRANCH
+                if (gm > 0.001h && _Gloss > .08h)
                 {
                     specCol += main.color * f0 * GrimSpec(n, main.direction, v, rough) * saturate(ndlRaw) * main.shadowAttenuation * 0.36h * gm;
                     float3 rVec = reflect(-v, n);
@@ -243,6 +244,7 @@ Shader "WarTable/MiniLit"
                 col += specCol + half3(1.0, 0.96, 0.88) * upDry * tex.rgb;
 
                 // 屏幕空间曲率：仅保留微弱真实边缘磨损与凹槽沉暗
+                #if !defined(SHADER_API_MOBILE)
                 if (gm > 0.001h && _GrimEdgeWear > 0.001h)
                 {
                     half curv = GrimCurvature(nGeo, ddx(i.positionWS), ddy(i.positionWS));
@@ -250,6 +252,7 @@ Shader "WarTable/MiniLit"
                     half3 edgeCol = lerp(tex.rgb * 0.7h + 0.14h, half3(0.80h, 0.82h, 0.85h), metal);
                     col = col * (1.0h - saturate(-curv) * 0.35h * gm) + edgeCol * edge * (0.3h + 0.7h * directVis) * main.color;
                 }
+                #endif
 
                 #if defined(_ADDITIONAL_LIGHTS)
                 uint count = GetAdditionalLightsCount();

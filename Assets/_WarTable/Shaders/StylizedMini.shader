@@ -124,6 +124,7 @@ Shader "WarTable/StylizedMini"
             half4 frag(Varyings i, half facing : VFACE) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 half gm = saturate(_GrimMini);
                 half4 rawTex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv);
                 half4 tex = rawTex * _BaseColor * i.color;
@@ -217,6 +218,7 @@ Shader "WarTable/StylizedMini"
                 half upBrush = pow(saturate(n.y), 2.5) * _DryBrushStrength * (0.5 + 0.5 * ramp) * (1.0h - gm);
                 col += _DryBrushColor.rgb * upBrush * tex.rgb;
 
+                #if !defined(SHADER_API_MOBILE)
                 if (gm > 0.001h && _GrimEdgeWear > 0.001h)
                 {
                     float3 dPdx = ddx(i.positionWS);
@@ -226,6 +228,7 @@ Shader "WarTable/StylizedMini"
                     half3 edgeCol = lerp(tex.rgb * 0.65h + 0.14h, half3(0.84h, 0.86h, 0.90h), metalMask);
                     col = col * (1.0h - saturate(-curv) * 0.38h * gm) + edgeCol * edge * (0.3h + 0.7h * directVis) * main.color;
                 }
+                #endif
 
                 // 4. 环境球补光（已并入 grimDiff，仅保留在卡通分支避免写实重复叠加）
                 col += alb * SampleSH(n) * _Ambient * g.y * wash * (1.0h - gm);

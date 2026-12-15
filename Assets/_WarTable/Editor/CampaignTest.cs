@@ -12,6 +12,54 @@ namespace WarTable.EditorTools
     /// </summary>
     public static class CampaignTest
     {
+        public static void CheckAutoWaves()
+        {
+            foreach (var mode in new[] { MobaRuleMode.SymmetricRanked, MobaRuleMode.StandardSinglePlayer })
+            {
+                var terrain = new BoardTerrain(BoardMap.Half);
+                var armies = Scenario.RtsStarterArmies;
+                var plan = Deploy.DefaultPlan(armies, terrain, 48);
+                var (b, _) = Scenario.SetupBattle(armies, null, seed: 7, distance: 48, plan: plan, terrain: terrain);
+                b.SetRuleMode(mode);
+                b.Deploying = true;
+                var ai = new AI(b);
+                var cmd = new Command.BattleCommand(b, ai, plan.Blocks, () => b.Deploying = false, automatic: true);
+                var arena = b.Moba;
+                if (arena == null || arena.AutoWaveEnabled) throw new System.Exception("Waves before fight");
+                cmd.Exec("fight");
+                bool single = mode == MobaRuleMode.StandardSinglePlayer;
+                var first = WarTable.Sim.Run.RunSteps(b, ai, null, 1, 1.0/60, null);
+                if (!single)
+                {
+                    if (arena.AutoWaveEnabled || b.Agents.Any(a => a.IsLaneMinion)) throw new System.Exception("Ranked waves");
+                    continue;
+                }
+                var start = b.Agents.Where(a => a.IsLaneMinion).ToDictionary(a => a.Id, a => a.Z);
+                if (start.Count != 8 || first.Events.OfType<SpawnEvent>().Count(e => start.ContainsKey(e.AgentId)) != 8)
+                    throw new System.Exception("Missing first wave or spawn events");
+                var active = new HashSet<(int,int)>();
+                var fought = new HashSet<int>();
+                for (int i = 0; i < 120 && !b.Winner.HasValue; i++)
+                {
+                    var step = WarTable.Sim.Run.RunSteps(b, ai, null, 30, 1.0/60, null);
+                    foreach (var a in b.Agents)
+                        if (start.TryGetValue(a.Id, out double z) && (a.Z-z)*(a.Team==0?-1:1)>3)
+                            active.Add((a.Team,a.MobaLane));
+                    foreach (var e in step.Events)
+                    {
+                        int id = e switch { HitEvent h => h.Attacker, StructureHitEvent s => s.AttackerId, _ => -1 };
+                        if (id >= 0 && b.Get(id) is { IsLaneMinion: true } a) fought.Add(a.Team);
+                    }
+                    if (i == 34 && arena.WaveCount != 1) throw new System.Exception("Early wave");
+                    if (i == 36 && arena.WaveCount != 2) throw new System.Exception("Missing reinforcement");
+                }
+                UnityEngine.Debug.Log($"[Waves] waves={arena.WaveCount}, moving lanes={active.Count}, teams in combat={fought.Count}, t={b.Time:F1}");
+                if (active.Count != 4 || fought.Count != 2 || arena.WaveCount < 2 || cmd.AnyPlayerCommand)
+                    throw new System.Exception("Automatic minions did not advance and engage");
+            }
+            UnityEngine.Debug.Log("[Waves] PASS");
+        }
+
         public static void CheckV2()
         {
             void Check(bool ok) { if (!ok) throw new System.Exception("Campaign invariant failed"); }

@@ -252,7 +252,9 @@ namespace WarTable.Game
                     {
                         var lods = lg.GetLODs();
                         // 主力单位与 1:1 沉浸模式下保持较低切换阈值，确保中/近距离完整展示 4 头身高模轮廓与甲片细节
-                        lods[0].screenRelativeTransitionHeight = 0.045f;
+                        // A whole formation fits in a few degrees on the table. Reserve the original
+                        // model for a close inspection of one figure, not every soldier on lean-in.
+                        lods[0].screenRelativeTransitionHeight = 0.115f;
                         if (lods[1].screenRelativeTransitionHeight >= lods[0].screenRelativeTransitionHeight)
                             lods[1].screenRelativeTransitionHeight = 0.0001f;
                         lg.SetLODs(lods);

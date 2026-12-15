@@ -170,7 +170,7 @@ namespace WarTable.Campaign
         public void AfterSetup(Battle b)
         {
             CampaignRules.ApplyBonuses(b, Run, node);
-            Remaining = 60;
+            Remaining = 0;
         }
         public void StartClock(List<BlockPlan> blocks)
         {
@@ -180,11 +180,10 @@ namespace WarTable.Campaign
         }
         public void TickClock(float dt)
         {
-            if (game.Now != WarGame.Phase.Deploy && game.Now != WarGame.Phase.Fight) return;
+            if (game.Now != WarGame.Phase.Fight) return;
             Remaining = Mathf.Max(0, Remaining - dt);
             if (Remaining > 0) return;
-            if (game.Now == WarGame.Phase.Deploy) game.StartFight();
-            else game.Battle.ResolveTimeout();
+            game.Battle.ResolveTimeout();
         }
         static bool Zh => Loc.Current == Loc.Lang.Zh;
 

@@ -70,6 +70,11 @@ half3 GrimEnvIBL(float3 rVec, half rough)
 // 零额外采样的屏幕空间明暗微凹凸法线扰动（按像素脚印限幅抑制 VR 闪烁）
 float3 GrimMicroBump(float3 nGeo, float3 posWS, half luma, half strength)
 {
+    #if defined(SHADER_API_MOBILE)
+    // Screen-space derivatives on subpixel triangles crawl as the two eyes move.
+    // Preserve the authored normal maps, skip synthetic relief on mobile.
+    return nGeo;
+    #else
     if (strength <= 0.001h) return nGeo;
     float3 dPdx = ddx(posWS);
     float3 dPdy = ddy(posWS);
@@ -83,6 +88,7 @@ float3 GrimMicroBump(float3 nGeo, float3 posWS, half luma, half strength)
     // 像素级微粒随距离自动淡出，防止头显远看闪点
     float aa = saturate(1.4 - length(fwidth(posWS)) * 8.0);
     return normalize(nGeo - clamp(surfGrad * gradScale, -0.42, 0.42) * strength * (0.35 + 0.65 * aa));
+    #endif
 }
 
 // 片元内联 Narkowicz ACES Filmic 色调映射：只作用于 RGB，绝不改动 Alpha，兼容 PICO MR 透明背景

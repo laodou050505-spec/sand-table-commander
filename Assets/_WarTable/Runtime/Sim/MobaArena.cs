@@ -320,7 +320,7 @@ namespace WarTable.Sim
         public List<MobaRune> Runes { get; } = new();
         public MobaNav Nav { get; private set; } = null!;
 
-        // ── 轻 RTS 核心状态：禁自动兵线、双边真战争迷雾、3 处可占资源据点与三阶科技经济 ──
+        // 单机自动对战开战时启用兵线，对称排位仍由双方自行招募。
         public bool AutoWaveEnabled = false;
         public FogOfWarGrid Fog { get; } = new();
         public TeamEconomy[] Economy = { new TeamEconomy(), new TeamEconomy() };

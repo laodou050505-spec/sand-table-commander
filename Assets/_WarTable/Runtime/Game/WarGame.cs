@@ -86,6 +86,8 @@ namespace WarTable.Game
         public bool debugText;
         /// <summary>本局进入交战阶段以来经过的时间（秒）。</summary>
         public float FightElapsed => fightTime;
+        public const float AutoStartDelay = 6f;
+        public float DeployRemaining { get; private set; }
         /// <summary>返回当前双方存活（未溃逃）与开局初始人数，供空间战术条展示。</summary>
         public (int meAlive, int meInit, int foeAlive, int foeInit) ForceStats()
         {
@@ -524,6 +526,7 @@ namespace WarTable.Game
             foreach (var s in fieldStandards) if (s) s.SetActive(true);
             CancelSkybladeAiming(true);
             Now = Phase.Deploy;
+            DeployRemaining = AutoStartDelay;
             acc = 0; drawSlow = 1f;
         }
 
@@ -652,7 +655,18 @@ namespace WarTable.Game
             PokeTroops();
             if (orders) orders.Tick(false, false);
             if (Battle == null) return;
-            if (CampaignMode && !Paused && campaign.Pending) campaign.TickClock(Time.unscaledDeltaTime);
+            if (!Paused && Now == Phase.Deploy && Command.Automatic)
+            {
+                // Give the player another full window after moving a squad or the board.
+                if (Command.Pinch.Drawing || (tray && (tray.Grabbing || tray.Sliding)) || switching)
+                    DeployRemaining = AutoStartDelay;
+                else if (!blocked && !(stage && stage.Switching))
+                {
+                    DeployRemaining = Mathf.Max(0, DeployRemaining - Mathf.Min(Time.unscaledDeltaTime, .25f));
+                    if (DeployRemaining <= 0) StartFight();
+                }
+            }
+            else if (CampaignMode && !Paused && campaign.Pending) campaign.TickClock(Time.unscaledDeltaTime);
             frameEvents.Clear();
             var events = frameEvents;
             if (!Paused)
@@ -1075,14 +1089,14 @@ namespace WarTable.Game
             {
                 ReachHand = -1; Tether(false, default, default);
                 Vector3? campAim = null; bool campHot = false;
+                int ch = mr.ControllerMode ? activeAimHand : (r.tracked ? 1 : l.tracked ? 0 : -1);
                 if (campaign)
                 {
                     if (campaign.Cards && campaign.Cards.Showing && campaign.Cards.PointerHitWorld.HasValue)
                     { campAim = campaign.Cards.PointerHitWorld; campHot = true; }
                     else if (campaign.Map && campaign.Map.PointerHitWorld.HasValue)
-                    { campAim = campaign.Map.PointerHitWorld; campHot = campaign.Map.HoverNode != null; }
+                    { campAim = campaign.Map.PointerHitWorld; campHot = campaign.Map.PointerHot; ch = campaign.Map.PointerHand; }
                 }
-                int ch = mr.ControllerMode ? activeAimHand : (r.tracked ? 1 : l.tracked ? 0 : -1);
                 if (fingerCue) fingerCue.Tick(!Paused && !grabbing, campHot ? ch : -1, this, campAim, ch, campHot);
                 return;
             }

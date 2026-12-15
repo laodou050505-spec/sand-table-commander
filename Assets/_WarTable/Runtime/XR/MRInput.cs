@@ -8,6 +8,7 @@ namespace WarTable.XR
     /// 头显输入：PICO 手部追踪 + 眼动（照《天底》PicoInput，真机验证过的读法）。眼动拿不到时退回头部朝向。
     /// 只在头显上工作（Active）；编辑器里 WarGame 用鼠标试玩。新机型的接口差异都收在这一个文件里。
     /// </summary>
+    [DefaultExecutionOrder(-100)]
     public class MRInput : MonoBehaviour
     {
         public Camera cam;

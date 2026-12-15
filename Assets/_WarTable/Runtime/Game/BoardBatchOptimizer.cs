@@ -327,6 +327,7 @@ namespace WarTable.Game
                     var comb = new Mesh { name = $"Batch_{kv.Key.domain.name}_{kv.Key.mat.name}_{partIdx++}" };
                     if (curVerts > 65000) comb.indexFormat = IndexFormat.UInt32;
                     comb.CombineMeshes(batchList.ToArray(), true, true);
+                    if (kv.Key.mat.name == "M_Tufts") SimplifyBlades(comb);
                     comb.RecalculateBounds();
                     comb.UploadMeshData(true);
 
@@ -457,6 +458,34 @@ namespace WarTable.Game
             }
 
             Debug.Log($"[BoardBatchOptimizer] 静态合批完成: 合并散件={mergedSources} -> 合并网格={combinedMeshes}, 关阴影={shadowsDisabled}, 调优P2_LOD={lodTuned}, 节流粒子={throttledParticles}, 启用Instancing材质={instancedMats.Count}");
+        }
+
+        // ScatterBuilder emits a five-vertex strip per blade. At table size the midrib
+        // is subpixel. Keep each blade's position, base width, direction and tip colour.
+        static void SimplifyBlades(Mesh mesh)
+        {
+            var indices = mesh.triangles;
+            int write = 0;
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                int v = indices[i];
+                if (i + 8 < indices.Length && indices[i+1] == v+1 && indices[i+2] == v+2 &&
+                    indices[i+3] == v && indices[i+4] == v+2 && indices[i+5] == v+3 &&
+                    indices[i+6] == v+3 && indices[i+7] == v+2 && indices[i+8] == v+4)
+                {
+                    indices[write++] = v;
+                    indices[write++] = v+1;
+                    indices[write++] = v+4;
+                    i += 6;
+                }
+                else
+                {
+                    indices[write++] = v;
+                    indices[write++] = indices[i+1];
+                    indices[write++] = indices[i+2];
+                }
+            }
+            mesh.SetTriangles(indices, 0, write, 0, false);
         }
 
         static void MarkSubtreeBlocked<T>(Transform root, HashSet<Transform> set) where T : Component

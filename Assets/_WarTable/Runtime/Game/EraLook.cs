@@ -73,7 +73,7 @@ namespace WarTable.Game
             bool grim0 = era == 0 && BoardLook.Grim;   // 12-08：中古主战场 = 战锤写实微缩涂装地台
             // 按时代选择布景对应的地面阴影与环境遮蔽
             var blm = transform.root.GetComponentInChildren<BoardLightMap>(true);
-            if (blm) blm.SetEra(era);
+            if (blm) blm.SetEra(era, expedition.x > 0.5f, expedition.y > 0.5f);
             mpb ??= new MaterialPropertyBlock();
             if (terrain)
             {
@@ -186,6 +186,12 @@ namespace WarTable.Game
                     mpb.SetColor("_DirtColor", new Color(0.48f, 0.41f, 0.39f));
                 }
                 terrain.SetPropertyBlock(mpb);
+                if (Application.isPlaying && (Application.platform == RuntimePlatform.Android || XR.MRInput.Sim))
+                {
+                    if (!terrain.TryGetComponent<TableSurface>(out var cache))
+                        cache = terrain.gameObject.AddComponent<TableSurface>();
+                    cache.Refresh(terrain);
+                }
                 var ridge = terrain.transform.Find("Landscape/TerrainRidge_" + era);
                 if (ridge && ridge.TryGetComponent<MeshRenderer>(out var surface))
                     surface.SetPropertyBlock(mpb);

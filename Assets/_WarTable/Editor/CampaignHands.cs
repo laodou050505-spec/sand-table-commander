@@ -119,6 +119,14 @@ namespace WarTable.EditorTools
         {
             WTCapture.Shot("Logs/Hands/"+name+".png", head.position, at, fov, 1440, 1000, new Color(.15f,.16f,.19f));
         }
+        static void CheckSurface(string stage)
+        {
+            var mat = g.view.terrainCollider.GetComponent<Renderer>().sharedMaterial;
+            Check(mat.IsKeywordEnabled("WT_SURFACE_TABLE") &&
+                mat.GetTexture("_TableSurface") is RenderTexture rt && rt.IsCreated() && rt.useMipMap,
+                stage+" surface is cached with mipmaps");
+        }
+
         static IEnumerator Observe()
         {
             var motions = new HashSet<string>();
@@ -197,11 +205,39 @@ namespace WarTable.EditorTools
             yield return Tap(buttons.First(t=>t.name=="Plus_"+id).position);
             Check(c.Map.muster.Sum(t=>t.n)==before, "restore troop");
             var n = c.Run.Reachable().First();
-            yield return Pinch(c.Map.transform.TransformPoint(CampaignMap.NodePos(n)));
+            // Oblique view: the cloth sits above the paper and projects past the circle.
+            var paper = c.Map.transform;
+            var flagMesh = paper.Find("Nodes/Node" + n.id).GetComponentsInChildren<MeshRenderer>().First(r => r.name == "Flag");
+            var originalRotation = paper.localRotation;
+            var originalScale = paper.localScale;
+            paper.localRotation *= Quaternion.Euler(0, 18, 0);
+            paper.localScale *= .82f;
+            head.LookAt(flagMesh.bounds.center);
+            yield return Wait(.18f);
+            Check(c.Map.HoverNode == n && c.Map.PointerHitWorld.HasValue &&
+                paper.InverseTransformPoint(c.Map.PointerHitWorld.Value).y > .025f, "flag above rotated scaled map");
+            paper.localRotation = originalRotation;
+            paper.localScale = originalScale;
+            // Aim off-centre with the left hand while looking elsewhere, then drift during the pinch.
+            var spot = c.Map.transform.TransformPoint(CampaignMap.NodePos(n) + Vector3.right * .034f);
+            head.LookAt(g.board.position);
+            var finger = Vector3.Lerp(head.position, spot, .43f);
+            MRInput.SimHand(0, finger, false);
+            yield return Wait(.22f);
+            Check(c.Map.HoverNode == n && c.Map.PointerHand == 0, "left hand wins over competing gaze");
+            Check(c.Map.PointerHitWorld.HasValue && Vector3.Distance(spot, c.Map.PointerHitWorld.Value) < .002f,
+                "pointer stays at ring edge without centre snapping");
+            MRInput.SimHand(0, finger + Vector3.right * .045f, true);
+            yield return Wait(.13f);
+            MRInput.SimHide(0);
             yield return Until(() => g.Now == WarGame.Phase.Deploy && c.Current == n, "choose first battle");
             head.LookAt(g.board.position);
             yield return Wait(.65f);
+            Check(g.tray.sun.GetComponent<Light>().shadows == LightShadows.None, "no live sun cascades");
+            Check(Shader.GetGlobalFloat("_WTBoardLightOn") > .5f &&
+                Shader.GetGlobalTexture("_WTBoardLight") == Resources.Load<Texture2D>("BoardLight_Field"), "campaign field bake");
             Shot("04-deploy",g.board.position);
+            CheckSurface("field");
             CampaignArtAudit.Scene("deploy");
             yield return Tap(g.deck.MainTop);
             Check(g.Now == WarGame.Phase.Fight,"first tap accepted");
@@ -233,9 +269,8 @@ namespace WarTable.EditorTools
                 yield return Until(()=>c.Current==next,"next node "+next.kind);
             }
             Check(CampaignArtAudit.Assets(), "art references and clip bindings");
-            if (won)
+            // Always verify the no-input path, regardless of the first match's outcome.
             {
-                // A saved, intentionally undermanned deployment exercises the loss and retry path.
                 g.ShowCover();
                 yield return null;
                 var run=CampaignRules.NewRun(42);
@@ -247,8 +282,24 @@ namespace WarTable.EditorTools
                 yield return Pinch(begin.root.TransformPoint(begin.hit.center));
                 yield return Until(()=>g.Now==WarGame.Phase.Deploy,"resume saved battle");
                 yield return Wait(1.4f);
-                c.TickClock(c.Remaining + .01f);
-                yield return Until(()=>g.Now==WarGame.Phase.Fight,"deployment timeout auto-start");
+                g.Paused = true;
+                float remaining = g.DeployRemaining;
+                yield return Wait(.5f);
+                Check(remaining > 0 && g.DeployRemaining == remaining, "pause freezes deployment");
+                g.Paused = false;
+                yield return Wait(.4f);
+                var flag = g.Command.Flags().First(x=>x.team==0);
+                Check(g.signs.OwnTile(flag.group, out var tile, out _), "blue flag available");
+                head.LookAt(tile);
+                MRInput.SimHand(1,tile,false);
+                yield return Wait(.25f);
+                MRInput.SimHand(1,tile,true);
+                yield return Wait(.4f);
+                Check(g.Command.Pinch.Drawing && g.DeployRemaining == WarGame.AutoStartDelay,"holding a flag defers auto-start");
+                MRInput.SimHand(1,tile,false);
+                yield return Wait(.25f);
+                MRInput.SimHide(1);
+                yield return Until(()=>g.Now==WarGame.Phase.Fight,"deployment timeout auto-start",12);
                 Check(g.Command.Observing, "retry scenario runs automatically");
                 yield return Until(()=>g.Now==WarGame.Phase.Over,"defeat",190);
                 yield return Wait(3);
@@ -258,8 +309,19 @@ namespace WarTable.EditorTools
                 yield return Pinch(retry.root.TransformPoint(retry.hit.center));
                 yield return Until(()=>g.Now==WarGame.Phase.Deploy,"free retry");
                 var saved=CampaignStore.Load();
-                Check(saved.retries==1 && saved.battles==0 && saved.Total(saved.roster)==20 && saved.crystals==run.crystals && g.Battle.CountAlive(0)==1 && c.Remaining>55,"retry roster and clock");
+                Check(saved.retries==1 && saved.battles==0 && saved.Total(saved.roster)==20 && saved.crystals==run.crystals && g.Battle.CountAlive(0)==1 && g.DeployRemaining>WarGame.AutoStartDelay-1,"retry roster and clock");
             }
+            g.ShowCover();
+            yield return null;
+            g.Begin();
+            yield return Until(()=>g.Now==WarGame.Phase.Fight, "demo auto-start without the drum", 12);
+            yield return Until(()=>g.view.Views.Values.Count(v=>v.Agent.IsLaneMinion)==8, "both lanes rendered for both teams");
+            Check(g.Command.Observing && !g.Command.AnyPlayerCommand && g.Brain.AutoMacroTeam0, "demo plays without input");
+            yield return Wait(1.5f);
+            Check(Shader.GetGlobalFloat("_WTBoardLightOn") > .5f &&
+                Shader.GetGlobalTexture("_WTBoardLight") == g.board.GetComponent<BoardLightMap>().map, "arena bake restored");
+            Shot("10-auto-waves",g.board.position);
+            CheckSurface("arena");
         }
     }
 }

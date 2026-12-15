@@ -388,12 +388,13 @@ namespace WarTable.Game
             bool inFight = CaptureOverride.HasValue ? !CaptureOverride.Value.deploying : game.Now == WarGame.Phase.Fight;
             bool inBattle = (inDeploy || inFight) && b != null && cmd != null;
             bool isMoba = inBattle && b!.Moba != null;
+            bool controls = isMoba && !cmd!.Automatic;
             if (barGroup.activeSelf != inBattle) barGroup.SetActive(inBattle);
-            if (mobaRowGroup.activeSelf != isMoba) mobaRowGroup.SetActive(isMoba);
-            if (sepTopLine.gameObject.activeSelf != isMoba) sepTopLine.gameObject.SetActive(isMoba);
+            if (mobaRowGroup.activeSelf != controls) mobaRowGroup.SetActive(controls);
+            if (sepTopLine.gameObject.activeSelf != controls) sepTopLine.gameObject.SetActive(controls);
 
             // 动态切换四态布局（0=经典桌面 / 1=MOBA桌面 / 2=天际极简MOBA横条 / 3=天际极简经典横条）
-            int wantMode = skyHud ? (isMoba ? 2 : 3) : (isMoba ? 1 : 0);
+            int wantMode = skyHud ? (controls ? 2 : 3) : (controls ? 1 : 0);
             if (wantMode != lastLayoutMode)
             {
                 lastLayoutMode = wantMode;
@@ -468,7 +469,7 @@ namespace WarTable.Game
             }
 
             string badge;
-            if (isMoba)
+            if (controls)
             {
                 if (inDeploy) badge = zh ? "备战 · 轻RTS侦察" : "RTS · DEPLOY";
                 else
@@ -523,6 +524,11 @@ namespace WarTable.Game
                 else if (game.Now == WarGame.Phase.Camp)
                     badge = zh ? $"第 {r.chapter + 1} 章 · {ChapterName(r.chapter, true)}" : $"Ch {r.chapter + 1} · {ChapterName(r.chapter, false)}";
             }
+            if (inDeploy && !CaptureOverride.HasValue && cmd?.Automatic == true)
+            {
+                int sec = Mathf.CeilToInt(game.DeployRemaining);
+                badge = zh ? $"{sec} 秒后开战" : $"Auto in {sec}s";
+            }
             SetText(badgeText, badge);
 
             if (inBattle)
@@ -531,10 +537,9 @@ namespace WarTable.Game
                 int foeAlive = 0;
                 if (isMoba)
                 {
-                    // 严格遵循战争迷雾：只统计当前己方侦察视野内的敌军单位数，绝不透视迷雾内总数
-                    if (cmd != null)
-                        foreach (var f in cmd.Flags())
-                            if (f.team == BattleCommand.Foe) foeAlive += f.count;
+                    // 小兵不归旗牌编组，但应计入可见敌军总数。
+                    foreach (var a in b.Agents)
+                        if (a.Team == BattleCommand.Foe && !a.Routed && b.Moba!.Fog.IsAgentVisibleTo(0, a, b)) foeAlive++;
                     SetText(meText, zh ? $"蓝军 {meAlive}/{TeamEconomy.PopCap}" : $"OURS {meAlive}/{TeamEconomy.PopCap}");
                     SetText(foeText, zh ? $"红军 {foeAlive}" : $"FOE {foeAlive}");
                 }
@@ -556,7 +561,7 @@ namespace WarTable.Game
                     foeBar.rectTransform.anchorMax = new Vector2(1f, 1f);
                 }
 
-                if (isMoba) UpdateMobaRow(b.Moba!, zh);
+                if (controls) UpdateMobaRow(b.Moba!, zh);
             }
 
             // 2. 动态一句话操作指引（亲临/4m巨台已隐藏底座大栏，同步降低顶栏底色不透明度防黑框糊脸）
@@ -705,7 +710,7 @@ namespace WarTable.Game
                     1 => zh ? "铁誓城主" : "The Castellan",
                     _ => zh ? "余烬机甲" : "Ember Titan"
                 };
-                var hint = deploy ? (zh ? "调整阵型后自动作战" : "Set your formation for auto battle")
+                var hint = deploy ? (zh ? "小兵将自动迎战首领，可拖动蓝旗调整阵型" : "Troops fight automatically · Adjust blue flags if needed")
                     : b.Exposed ? (zh ? "弱点暴露，受到双倍伤害" : "Exposed · Double damage")
                     : (zh ? "击败首领即可获胜" : "Defeat the boss to win");
                 return $"{name}  {Mathf.CeilToInt((float)b.Boss.Hp)} / {Mathf.CeilToInt((float)b.Boss.MaxHp)}  ·  {hint}";
@@ -713,8 +718,8 @@ namespace WarTable.Game
             if (deploy)
             {
                 if (r.formation.Count > 0 && r.formationSiege == b.Siege)
-                    return zh ? "已沿用上次阵型，可拖动蓝旗调整。倒计时结束自动开战" : "Formation restored · Adjust blue flags or wait for auto-start";
-                return zh ? "拖动蓝旗可调整阵型。击鼓立即开战，或等倒计时结束" : "Adjust blue flags · Tap the drum or wait for auto-start";
+                    return zh ? "已沿用上次阵型，小兵会自动战斗。击鼓可立即开战" : "Formation restored · Auto battle · Tap drum to start now";
+                return zh ? "小兵会自动战斗。可拖动蓝旗布阵，击鼓立即开战" : "Troops fight automatically · Drag flags or tap drum to start now";
             }
             if (n.kind == NodeKind.Outpost)
                 return zh ? "夺取哨塔后，每场胜利额外获得 3 星晶" : "Watchtower · +3 crystals per win";
@@ -764,8 +769,8 @@ namespace WarTable.Game
             if (battle != null && battle.IsExpedition && game.campaign && game.campaign.Pending)
                 return CampaignTip(zh, battle, deploying);
             if (cmd.Automatic)
-                return deploying ? (zh ? "可拖动蓝旗调整阵型，击鼓后自动战斗" : "Adjust blue flags · Tap the drum for auto battle")
-                    : (zh ? "双方自动作战，摧毁敌方主堡即可获胜" : "Auto battle · Destroy the enemy keep to win");
+                return deploying ? (zh ? "两路自动出兵，无需指挥。击鼓可立即开战" : "Both lanes advance automatically · Tap drum to start now")
+                    : (zh ? "小兵自动增援两路，摧毁敌方主堡即可获胜" : "Automatic reinforcements · Destroy the enemy keep to win");
 
             if (!CaptureOverride.HasValue && game.deck && game.deck.DraggingAction)
             {

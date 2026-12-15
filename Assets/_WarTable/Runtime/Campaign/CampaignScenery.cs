@@ -72,7 +72,7 @@ namespace WarTable.Campaign
             }
         }
 
-        public void PlaceToken(Transform parent, RunState run, MapNode node, bool reachable)
+        public GameObject PlaceToken(Transform parent, RunState run, MapNode node, bool reachable)
         {
             string id = node.kind switch
             {
@@ -89,16 +89,18 @@ namespace WarTable.Campaign
                 {
                     var flag = Instantiate(redStandard, parent, false);
                     flag.transform.localScale = Vector3.one * 0.37f;
-                    flag.transform.localPosition = new Vector3(0,0.002f,0.009f);
+                    flag.transform.localPosition = Vector3.up * .001f;
                     flag.transform.localRotation = Quaternion.Euler(0, 180, 0) * redStandard.transform.localRotation;
                     flag.SetActive(true);
+                    return flag;
                 }
-                return;
+                return null;
             }
             float dia = node.kind == NodeKind.Boss ? 0.050f : 0.036f;
-            if (brass) Fitting(parent, PrimitiveType.Cylinder, new Vector3(0, 0.001f, 0.012f), new Vector3(dia, 0.0015f, dia), brass);
+            if (brass) Fitting(parent, PrimitiveType.Cylinder, Vector3.up * .001f, new Vector3(dia, 0.0015f, dia), brass);
             var piece = Model(id, parent, node.kind == NodeKind.Boss ? 0.056f : 0.038f, 155, true);
-            if (piece) piece.transform.localPosition = new Vector3(0, 0.002f, 0.012f);
+            if (piece) piece.transform.localPosition = Vector3.up * .002f;
+            return piece;
         }
 
         void Prop(string name, float x, float z, float size, float yaw)

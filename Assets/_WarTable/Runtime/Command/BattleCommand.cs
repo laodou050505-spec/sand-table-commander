@@ -243,6 +243,9 @@ namespace WarTable.Command
         {
             foreach (var e in events)
             {
+                // During auto-play keep objective updates, omit prompts for manual actions.
+                if (Observing && battle.Moba != null && e is not (StructureHitEvent or KeepUnshieldedEvent or CommanderEvent))
+                    continue;
                 switch (e)
                 {
                     case AutoRallyEvent:
@@ -1366,6 +1369,12 @@ namespace WarTable.Command
                 ai.SetOrder(Me, groups, Orders.Auto, 0, 0, 0);
                 ai.SetStance(Me, groups, UnitStance.Aggressive);
                 ai.AutoMacroTeam0 = battle.Moba != null;
+                if (battle.Moba is { RuleMode: MobaRuleMode.StandardSinglePlayer } arena)
+                {
+                    // The first pair in each lane joins on the first simulation step.
+                    arena.AutoWaveEnabled = true;
+                    arena.NextWaveTime = battle.Time;
+                }
                 Say(Loc.Current == Loc.Lang.Zh ? "自动战斗中" : "Auto battle");
                 return;
             }

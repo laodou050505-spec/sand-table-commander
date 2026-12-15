@@ -919,7 +919,7 @@ namespace WarTable.Sim
                 if (a.Stealthed) a.AmbushReadyUntil = Time + 2.6;
             }
 
-            // 1.5) 自动对线兵线（轻 RTS 模式下默认 AutoWaveEnabled=false，彻底零自动小兵）
+            // 1.5) 单机自动对战的两路小兵。战役和对称排位不启用。
             if (Moba.AutoWaveEnabled && Winner == null && Time >= Moba.NextWaveTime)
             {
                 Moba.WaveCount++;
@@ -929,7 +929,7 @@ namespace WarTable.Sim
                 {
                     var kp = team == 0 ? keep0 : keep1;
                     if (kp == null || kp.Destroyed) continue;
-                    int aliveCount = CountAlive(team, excludeRouted: true);
+                    int aliveCount = CountAlive(team, excludeRouted: false);
                     int myTowers = Moba.AliveTowers(team), foeTowers = Moba.AliveTowers(1 - team);
                     bool disadvantaged = myTowers < foeTowers;
                     double yaw = team == 0 ? 0.0 : Math.PI;
