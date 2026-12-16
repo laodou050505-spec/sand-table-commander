@@ -116276,6 +116276,73 @@ MeshRenderer:
   m_CorrespondingSourceObject: {fileID: 8935462341669199012, guid: b1ccd9887ac2c4c988ae171a79dcc5ae, type: 3}
   m_PrefabInstance: {fileID: 396801508}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &398797308
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 398797310}
+  - component: {fileID: 398797309}
+  m_Layer: 0
+  m_Name: PieceLibrary
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 0
+--- !u!114 &398797309
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 398797308}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e93e628efd3a54fe19d7dd103c7ce347, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::WarTable.Game.PieceLibrary
+  mr: {fileID: 2135428415}
+  editorEye: {fileID: 623756407}
+  sound: {fileID: 0}
+  view: {fileID: 2135428418}
+  piecePrefabs:
+  - {fileID: 8393397856275561061, guid: ea3a45388bac345f1b648551688e33fe, type: 3}
+  - {fileID: 7249756904489253648, guid: 6f51d6eef96c04e7ca739a166f5219c9, type: 3}
+  - {fileID: 232939440694620498, guid: c001032078fa642fc99e6a21f4e5f6f3, type: 3}
+  - {fileID: 4860383030226901855, guid: 2ac1cb3f3da4d47718bdaaaf85f8d541, type: 3}
+  - {fileID: 7079008793399781257, guid: 227277f689c194a7d9ab1cf2a148fa37, type: 3}
+  - {fileID: 9187198460347283580, guid: 5b50eb6becbbb4694af6c9bf622f2c0d, type: 3}
+  - {fileID: 7298053265094899912, guid: d5d0624d82e0a4926a10a756d8630d54, type: 3}
+  - {fileID: 4234420527923469742, guid: 3c5db5beac0b848aea37b308b4cd6f3e, type: 3}
+  - {fileID: 4637805954583557828, guid: 6fd1867b16b7245e3b8e6780aec969ff, type: 3}
+  - {fileID: 398637661621858953, guid: 1a1610e73613345e2ab5d04ae2e141d1, type: 3}
+  - {fileID: 468139739482533214, guid: 8128dfc3a05524f1ea15a8719067b0cc, type: 3}
+  - {fileID: 7942995143638146589, guid: 6703f0ba6183b49f49cce779d23e3589, type: 3}
+  menu: {fileID: 1049096887}
+  walnut: {fileID: 2100000, guid: 4caaf025c42e54043bcb98cd6b32cce7, type: 2}
+  iron: {fileID: 2100000, guid: 5c1fe8819a1e546c0bd1e7bc57992a00, type: 2}
+  silhouette: {fileID: 2100000, guid: c84a2f2d2ab7c433c851e3b7842f32ed, type: 2}
+  distance: 0.64
+  below: 0.37
+--- !u!4 &398797310
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 398797308}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &399208082
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -154767,7 +154834,7 @@ ParticleSystem:
           m_PostInfinity: 2
           m_RotationOrder: 4
       cycleCount: 1
-      repeatInterval: 0.0001
+      repeatInterval: 0.01
       probability: 1
   SizeModule:
     enabled: 0
@@ -204521,7 +204588,7 @@ ParticleSystem:
           m_PostInfinity: 2
           m_RotationOrder: 4
       cycleCount: 1
-      repeatInterval: 0.0001
+      repeatInterval: 0.01
       probability: 1
   SizeModule:
     enabled: 0
@@ -208926,7 +208993,7 @@ MonoBehaviour:
     show: 0
     restScale: {x: 0, y: 0, z: 0}
     restRot: {x: 0, y: 0, z: 0, w: 0}
-  - action: 11
+  - action: 8
     page: 0
     root: {fileID: 1301187940}
     pips: []
@@ -208966,7 +209033,7 @@ MonoBehaviour:
     show: 0
     restScale: {x: 0, y: 0, z: 0}
     restRot: {x: 0, y: 0, z: 0, w: 0}
-  - action: 8
+  - action: 14
     page: 0
     root: {fileID: 1154376254}
     pips: []
@@ -242353,7 +242420,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1154376254}
   m_Layer: 0
-  m_Name: Item_Era
+  m_Name: Item_PieceLib
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -282804,7 +282871,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1301187940}
   m_Layer: 0
-  m_Name: Item_Demo
+  m_Name: Item_Era
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -403724,6 +403791,7 @@ MonoBehaviour:
   board: {fileID: 18591332}
   cover: {fileID: 1049096886}
   menu: {fileID: 1049096887}
+  library: {fileID: 398797309}
   fieldStandards:
   - {fileID: 1350304734}
   - {fileID: 1169182812}
@@ -426480,3 +426548,4 @@ SceneRoots:
   - {fileID: 1116249276}
   - {fileID: 1049096888}
   - {fileID: 2135428419}
+  - {fileID: 398797310}

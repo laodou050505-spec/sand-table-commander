@@ -103,7 +103,7 @@ namespace WarTable.Game
             score = 1f;
             if (!tiles.TryGetValue(team + group, out var r) || !r || !r.gameObject.activeInHierarchy) return false;
             var t = r.transform;
-            var o = t.InverseTransformPoint(ray.origin); var v = t.InverseTransformDirection(ray.direction);
+            var o = t.InverseTransformPoint(ray.origin); var v = t.InverseTransformVector(ray.direction);
             if (Mathf.Abs(v.z) < 1e-5f) return false;
             float k = -o.z / v.z; if (k <= 0f) return false;
             var p = o + v * k;
@@ -116,7 +116,7 @@ namespace WarTable.Game
         {
             if (!tiles.TryGetValue(team + group, out var r) || !r || !r.gameObject.activeInHierarchy) return false;
             var t = r.transform;
-            var o = t.InverseTransformPoint(ray.origin); var v = t.InverseTransformDirection(ray.direction);
+            var o = t.InverseTransformPoint(ray.origin); var v = t.InverseTransformVector(ray.direction);
             if (Mathf.Abs(v.z) < 1e-5f) return false;
             float k = -o.z / v.z; if (k <= 0f) return false;
             var p = o + v * k;
@@ -445,7 +445,7 @@ namespace WarTable.Game
         static bool UV(Transform t, Ray r, out Vector2 uv)
         {
             uv = default;
-            var o = t.InverseTransformPoint(r.origin); var v = t.InverseTransformDirection(r.direction);
+            var o = t.InverseTransformPoint(r.origin); var v = t.InverseTransformVector(r.direction);
             if (Mathf.Abs(v.z) < 1e-5f) return false;
             float k = -o.z / v.z; if (k <= 0f) return false;
             var p = o + v * k;

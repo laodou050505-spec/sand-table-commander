@@ -93,7 +93,8 @@ namespace WarTable.EditorTools
                     || name.Contains("knight") || name.Contains("guard") || name.Contains("swordsman")
                     || name.Contains("spearman") || name.Contains("halberdier") || name.Contains("hammer")
                     || name.Contains("pikeman") || name.Contains("warrior") || name.Contains("guardian")
-                    || name.Contains("crusher");
+                    || name.Contains("crusher")
+                    || name.StartsWith("vd_") || name.StartsWith("ag_");   // 12-15 棋子库动力甲
                 var matSt = BoardBuilder.Mat($"M_Demo_{name}", "WarTable/StylizedMini", m =>
                 {
                     if (tex) m.SetTexture("_BaseMap", tex);
@@ -305,12 +306,70 @@ namespace WarTable.EditorTools
 
         public static GameObject Build(string id) => Build(id, null);
 
-        public static GameObject Build(string id, string era)
+        /// <summary>12-15 棋子库的 40K 机甲棋子：身体 = Demo/troops/&lt;棋子 id&gt;.fbx（blender_assemble.py pieces），装备 / 坐骑借同职业兵种的深空版。</summary>
+        public const string PieceDir = PrefabDir + "/Pieces";
+        static bool pieceBody;
+        public static GameObject BuildPiece(string pieceId, string donorTroop)
+        {
+            if (!File.Exists($"{Dir}/troops/{pieceId}.fbx")) { Debug.LogWarning("[DemoFigures] 棋子模型未组装 " + pieceId); return null; }
+            pieceBody = true;
+            try { return Build(donorTroop, "space", pieceId, $"{PieceDir}/{pieceId}.prefab"); }
+            finally { pieceBody = false; }
+        }
+
+        /// <summary>
+        /// 12-15：机甲棋子借来的深空装备（武器 / 盾 / 悬浮艇）是王国蓝橙配色，和棋子本身不搭 → 按亮度重映射成该阵营的三段色
+        /// （暗部 → 中间 → 亮部），细节明暗保留，原来的自发光遮罩不动。贴图 / 材质缓存在 PieceGearDir，同一件装备同一阵营只算一次。
+        /// </summary>
+        const string PieceGearDir = Dir + "/piece_gear";
+        static readonly Dictionary<string, Color[]> PieceGearRamp = new()
+        {
+            ["vd"] = new[] { new Color(0.07f, 0.07f, 0.08f), new Color(0.33f, 0.33f, 0.35f), new Color(0.80f, 0.66f, 0.40f) },   // 虚空：发黑枪铁 → 枪铁灰 → 旧黄铜
+            ["ag"] = new[] { new Color(0.16f, 0.11f, 0.08f), new Color(0.55f, 0.40f, 0.26f), new Color(0.86f, 0.82f, 0.72f) },   // 银誓：深青铜 → 青铜 → 象牙白
+        };
+        static void RepaintPieceGear(GameObject root, string body)
+        {
+            string fac = body.Substring(0, 2);
+            if (!PieceGearRamp.TryGetValue(fac, out var ramp)) return;
+            Directory.CreateDirectory(PieceGearDir);
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                var src = r.sharedMaterial;
+                if (!src || src.name == $"M_Demo_{body}" || r.name == "ContactShadow" || !src.HasProperty("_BaseMap")) continue;
+                string mp = $"{PieceGearDir}/{src.name}_{fac}.mat";
+                var m = AssetDatabase.LoadAssetAtPath<Material>(mp);
+                if (!m)
+                {
+                    var tex = src.GetTexture("_BaseMap") as Texture2D;
+                    string tp = tex ? AssetDatabase.GetAssetPath(tex) : null;
+                    if (string.IsNullOrEmpty(tp) || !File.Exists(tp)) continue;
+                    string op = $"{PieceGearDir}/{Path.GetFileNameWithoutExtension(tp)}_{src.name}_{fac}.png";
+                    var t = new Texture2D(2, 2, TextureFormat.RGBA32, false); t.LoadImage(File.ReadAllBytes(tp));
+                    var px = t.GetPixels32();
+                    for (int i = 0; i < px.Length; i++)
+                    {
+                        float l = (0.299f * px[i].r + 0.587f * px[i].g + 0.114f * px[i].b) / 255f;
+                        var c = l < 0.5f ? Color.Lerp(ramp[0], ramp[1], l * 2f) : Color.Lerp(ramp[1], ramp[2], (l - 0.5f) * 2f);
+                        px[i] = new Color32((byte)(c.r * 255f), (byte)(c.g * 255f), (byte)(c.b * 255f), px[i].a);
+                    }
+                    t.SetPixels32(px); t.Apply(); File.WriteAllBytes(op, t.EncodeToPNG()); Object.DestroyImmediate(t);
+                    AssetDatabase.ImportAsset(op);
+                    if (AssetImporter.GetAtPath(op) is TextureImporter ti) { ti.maxTextureSize = 1024; ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = 1024, format = TextureImporterFormat.ASTC_6x6 }); ti.SaveAndReimport(); }
+                    m = new Material(src) { name = $"{src.name}_{fac}" };
+                    m.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(op));
+                    if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
+                    AssetDatabase.CreateAsset(m, mp);
+                }
+                var mats = r.sharedMaterials; for (int k = 0; k < mats.Length; k++) if (mats[k] == src) mats[k] = m; r.sharedMaterials = mats;
+            }
+        }
+
+        public static GameObject Build(string id, string era, string bodyOverride = null, string pathOverride = null)
         {
             var d = Troops.Get(id);
-            string body = ModelOf(id, era);
+            string body = bodyOverride ?? ModelOf(id, era);
             var g = GearOf(id, era);
-            var root = new GameObject(id);
+            var root = new GameObject(bodyOverride ?? id);
             var fig = new GameObject("Figure").transform;
             fig.SetParent(root.transform, false);
             fig.localScale = Vector3.one * Scale;
@@ -411,7 +470,8 @@ namespace WarTable.EditorTools
             {
                 AddContactShadow(root.transform, mount != null, id);
             }
-            var path = PrefabPath(id, era);
+            if (pieceBody) RepaintPieceGear(root, body);
+            var path = pathOverride ?? PrefabPath(id, era);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var pf = PrefabUtility.SaveAsPrefabAsset(root, path);
             Object.DestroyImmediate(root);
@@ -574,7 +634,7 @@ namespace WarTable.EditorTools
             }
             var rig = root.AddComponent<FigureRig>();
             rig.figure = root.transform.Find("Figure");
-            rig.rifleBows = id.StartsWith("m_") || id.StartsWith("s_");   // 现代的步枪、深空的轨道枪：都用步枪动作
+            rig.rifleBows = id.StartsWith("m_") || id.StartsWith("s_") || pieceBody;   // 12-15 棋子库机甲棋子也拿深空装备   // 现代的步枪、深空的轨道枪：都用步枪动作
             rig.rider = Anim(rider, "troops", id, "Spine");
             if (mount) rig.mount = Anim(mount.gameObject, "mounts", g.mount, "");
             rig.spine = Find(rider.transform, "mixamorig:Spine");

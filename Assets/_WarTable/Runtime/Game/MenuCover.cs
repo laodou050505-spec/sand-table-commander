@@ -18,7 +18,7 @@ namespace WarTable.Game
     /// </summary>
     public class MenuCover : MonoBehaviour
     {
-        public enum Action { Begin, Settings, Quit, Language, Speed, Dim, Back, Tutorial, Era, EraPick, Replace, Demo, Moba, Skirmish }   // 新动作只能加在最后（预制体 / 场景里按下标存）
+        public enum Action { Begin, Settings, Quit, Language, Speed, Dim, Back, Tutorial, Era, EraPick, Replace, Demo, Moba, Skirmish, PieceLib }   // 新动作只能加在最后（预制体 / 场景里按下标存）；12-16 合并同事 Moba / Skirmish 后，棋子库排在最后
 
         [System.Serializable]
         public class Item
@@ -89,6 +89,13 @@ namespace WarTable.Game
         [Tooltip("罩子把房间压暗到多少（0 不压，1 全黑）")] public float dim = 0.68f;
 
         public event System.Action OnBegin;
+        /// <summary>12-15 用户：主菜单原“风格”换成“棋子库”。点了封面收起（不开局），由 PieceLibrary 接手；回来时调 ReturnFromLibrary。</summary>
+        public event System.Action OnPieceLib;
+        /// <summary>正在去棋子库（封面在收起，不是开局）。</summary>
+        public bool ToLibrary { get; private set; }
+        bool quickIntro, quickNow;
+        /// <summary>从棋子库回来：封面重新出现，跳过砸字，直接从菜单逐项长出来那一步开始。</summary>
+        public void ReturnFromLibrary() { quickIntro = true; gameObject.SetActive(true); }
         /// <summary>这一局是从哪一项进来的：Begin = 出征（战役）、Demo = 演示、Tutorial = 教学（也是演示那一局）。</summary>
         public Action StartedBy { get; private set; } = Action.Begin;
         Action? pendingBy;
@@ -220,7 +227,9 @@ namespace WarTable.Game
         void OnEnable()
         {
             EnsureModeTag();
-            Started = false; outT = -1f; press = -1f; t0 = Time.time; dimNow = 0f; introStart = Time.time; bootT = Time.time;
+            Started = false; ToLibrary = false; outT = -1f; press = -1f; t0 = Time.time; dimNow = 0f; bootT = Time.time;
+            quickNow = quickIntro; quickIntro = false;
+            introStart = quickNow ? Time.time - MenuAt + 0.05f : Time.time;
             follow.Reset();
             transform.localScale = Vector3.one;
             dim = Settings.Dim; page = 0;
@@ -277,7 +286,7 @@ namespace WarTable.Game
             follow.distance = distance; follow.below = below;
             bool first = !follow.Placed;
             follow.Tick(transform, Eye, press >= 0f || lastHover >= 0, dt);
-            if (first && follow.Placed) { introStart = Time.time; t0 = Time.time; }   // 真正摆到眼前那一刻才开场
+            if (first && follow.Placed) { introStart = quickNow ? Time.time - MenuAt + 0.05f : Time.time; t0 = Time.time; }   // 真正摆到眼前那一刻才开场
         }
 
         void Update()
@@ -618,9 +627,15 @@ namespace WarTable.Game
                         foreach (var it in items) if (it.era == pickEra) it.soonUntil = Time.time + SoonTime;
                         soonCheck = Time.time + SoonTime + 0.05f; ShowLang(); if (sound) sound.Cue("hover"); break;
                     }
-                    if (pickEra >= 0) { Settings.Era = pickEra; PlayerPrefs.Save(); } ShowLang(); page = 0; if (sound) sound.Cue("stamp"); break;
+                    // 12-15：五套时代只留在“演示”里——主菜单“演示”先进这一页，选好时代直接开演示局
+                    if (pickEra >= 0) { Settings.Era = pickEra; PlayerPrefs.Save(); } ShowLang(); if (sound) sound.Cue("stamp"); Fire(Action.Demo); break;
                 case Action.Dim: Settings.DimLevel++; dim = Settings.Dim; break;
                 case Action.Quit: if (!Application.isEditor) Application.Quit(); break;
+                case Action.PieceLib:
+                    if (Started || outT >= 0f) return;
+                    ToLibrary = true; outT = 0f; if (sound) sound.Cue("page");
+                    OnPieceLib?.Invoke();
+                    break;
                 // 11-19 用户：现在这版（单局对战）是“演示”；“出征”进玩法版（肉鸽战役，WarTable.Campaign）。教学走演示那一局
                 // 12-15 用户：「演示」分二级页（第 3 页）——推塔（原单局人机）/ 沙盘对战 / 返回
                 case Action.Demo: page = 3; if (sound) sound.Cue("page"); break;
@@ -640,7 +655,7 @@ namespace WarTable.Game
         void Leave(float dt)
         {
             outT += dt;
-            float hold = hero ? 1.4f : 0.3f;
+            float hold = hero && !ToLibrary ? 1.4f : 0.3f;
             float s = outT < hold ? 1f : 1f - Mathf.SmoothStep(0, 1, (outT - hold) / 0.7f);
             transform.localScale = Vector3.one * Mathf.Max(0.001f, s);
             if (outT > hold + 0.9f && dimNow <= 0f) gameObject.SetActive(false);

@@ -24,6 +24,8 @@ namespace WarTable.Game
         public GameObject cover;
         /// <summary>封面（双面战盔 + 书法标题 + 斜排菜单）。</summary>
         public MenuCover menu;
+        /// <summary>封面“棋子库”入口打开的陈列架（PieceLibraryBuilder 摆进场景）。</summary>
+        public PieceLibrary library;
         /// <summary>沙盘布景里的两面帅旗（封面时由封面那两面代替）。</summary>
         public GameObject[] fieldStandards;
         /// <summary>我方帅旗（看着它捏 = 布阵时开战、交战时全选）。</summary>
@@ -271,6 +273,7 @@ namespace WarTable.Game
                 Now = Phase.Place; if (!CampaignMode && tutorial) tutorial.Begin(mr && mr.Active);   // 无论哪种开局均在摆沙盘/开局阶段给出软引导
             };
             if (menu) menu.sound = sound;
+            if (menu && library) { library.menu = menu; library.sound = sound; menu.OnPieceLib += library.Open; }
             if (result) result.sound = sound;
             if (pause)
             {
@@ -1166,7 +1169,13 @@ namespace WarTable.Game
                 Vector3? aimPt = null;
                 int aimH = activeAimHand;
                 bool aimLocked = false;
-                if (Now == Phase.Cover && menu)
+                if (Now == Phase.Cover && library && library.IsOpen)
+                {
+                    aimPt = library.CurrentAimWorld;
+                    aimH = library.CurrentAimHand >= 0 ? library.CurrentAimHand : activeAimHand;
+                    aimLocked = library.CurrentAimLocked;
+                }
+                else if (Now == Phase.Cover && menu)
                 {
                     aimPt = menu.CurrentAimWorld;
                     aimH = menu.CurrentAimHand >= 0 ? menu.CurrentAimHand : activeAimHand;
