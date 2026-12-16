@@ -6,12 +6,12 @@
   ck.pennant(W, H, rgb, rim, hot)    一面尖底小旗（部队旗牌）
   ck.disc(S, rgb)                    一枚圆纸片：细金双圈 + 一圈刻度
 配色常量：NAVY 藏青、GOLD 黄铜、GOLD_D 暗金、IVORY 象牙白、INK 墨蓝。"""
-import math
+import math, os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from scipy import ndimage as ndi
 
-R = '/Users/ld/Documents/ChatGPT/WarTable/'
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + '/'   # 12-15：原来写死作者本机路径，改为按脚本位置找工程根
 NAVY = (17, 24, 42); GOLD = (226, 188, 116); GOLD_D = (150, 120, 72); IVORY = (238, 229, 208); INK = (22, 28, 44)
 _grain = None
 

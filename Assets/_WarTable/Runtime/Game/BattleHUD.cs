@@ -37,6 +37,7 @@ namespace WarTable.Game
         static Color ColIvory => G ? new Color(0.91f, 0.86f, 0.73f, 1f) : new Color(0.96f, 0.93f, 0.86f, 1f);
         static Color ColSub => G ? new Color(0.84f, 0.74f, 0.54f, 1f) : new Color(0.92f, 0.82f, 0.60f, 1f);
         static Color ColBlue => G ? new Color(0.30f, 0.48f, 0.76f, 1f) : new Color(0.26f, 0.56f, 0.95f, 1f);
+        static readonly Color TxtBlue = new Color(0.62f, 0.84f, 1f, 1f), TxtRed = new Color(1f, 0.62f, 0.56f, 1f);
         static Color ColRed => G ? new Color(0.70f, 0.20f, 0.15f, 1f) : new Color(0.84f, 0.24f, 0.19f, 1f);
         static Color ColTrack => G ? new Color(0.12f, 0.11f, 0.10f, 0.88f) : new Color(0.14f, 0.17f, 0.24f, 0.88f);
         static Color ColBadgeBg => G ? new Color(0.17f, 0.15f, 0.12f, 0.96f) : new Color(0.14f, 0.21f, 0.35f, 0.96f);
@@ -156,8 +157,8 @@ namespace WarTable.Game
             barGroupRt.anchoredPosition = new Vector2(110, 32);
             barGroupRt.sizeDelta = new Vector2(700, 50);
 
-            meText = MakeText(barGroupRt, "MeText", new Vector2(-248, 0), new Vector2(180, 44), font, 26, new Color(0.62f, 0.84f, 1f, 1f), TextAnchor.MiddleRight, mat);
-            foeText = MakeText(barGroupRt, "FoeText", new Vector2(248, 0), new Vector2(180, 44), font, 26, new Color(1f, 0.62f, 0.56f, 1f), TextAnchor.MiddleLeft, mat);
+            meText = MakeText(barGroupRt, "MeText", new Vector2(-248, 0), new Vector2(180, 44), font, 26, TxtBlue, TextAnchor.MiddleRight, mat);
+            foeText = MakeText(barGroupRt, "FoeText", new Vector2(248, 0), new Vector2(180, 44), font, 26, TxtRed, TextAnchor.MiddleLeft, mat);
             barBg = MakePanel(barGroupRt, "BarTrack", Vector2.zero, new Vector2(300, 22), ColTrack, mat);
             meBar = MakeFillBar(barBg.rectTransform, "MeFill", true, ColBlue, mat);
             foeBar = MakeFillBar(barBg.rectTransform, "FoeFill", false, ColRed, mat);
@@ -365,7 +366,7 @@ namespace WarTable.Game
                 bool desktopMonitor = !(mr && mr.Active);
                 float farZ = -(BoardMap.HalfZ * BoardMap.Yard + 0.05f);
                 float liftY = desktopMonitor ? 0.42f : 0.27f;
-                var pos = game.board.TransformPoint(new Vector3(0f, liftY, farZ));
+                var pos = game.board.TransformPoint(BoardMap.NearLocal(new Vector3(0f, liftY, farZ)));
                 pos.y = Mathf.Max(pos.y, game.board.position.y + (desktopMonitor ? 0.42f : 0.24f) * scaleK);
                 topCanvas.transform.position = pos;
                 var look = pos - eye.position;
@@ -495,7 +496,7 @@ namespace WarTable.Game
                     WarGame.Phase.Place => zh ? "步骤 1 · 摆沙盘" : "STEP 1 · TABLE",
                     WarGame.Phase.Camp => zh ? "战役 · 作战图" : "CAMPAIGN MAP",
                     WarGame.Phase.Deploy => zh ? "布阵准备" : "DEPLOY PHASE",
-                    WarGame.Phase.Fight => zh ? "自动战斗" : "AUTO BATTLE",
+                    WarGame.Phase.Fight => cmd?.Automatic != false ? (zh ? "自动战斗" : "AUTO BATTLE") : (zh ? "激战指挥" : "IN BATTLE"),
                     _ => ""
                 };
             }
@@ -518,7 +519,7 @@ namespace WarTable.Game
                 int sec = Mathf.CeilToInt(game.campaign.Remaining);
                 if (inBattle)
                 {
-                    var stage = inDeploy ? (zh ? "布阵" : "Deploy") : (zh ? "自动战斗" : "Auto");
+                    var stage = inDeploy ? (zh ? "布阵" : "Deploy") : cmd?.Automatic != false ? (zh ? "自动战斗" : "Auto") : (zh ? "战斗" : "Fight");
                     badge = $"{r.chapter + 1} · {stage} {sec / 60:00}:{sec % 60:00}";
                 }
                 else if (game.Now == WarGame.Phase.Camp)
@@ -533,7 +534,7 @@ namespace WarTable.Game
 
             if (inBattle)
             {
-                int meAlive = b!.CountAlive(0, excludeRouted: true);
+                int meAlive = b!.CountAlive(BattleCommand.Me, excludeRouted: true);
                 int foeAlive = 0;
                 if (isMoba)
                 {
@@ -545,13 +546,18 @@ namespace WarTable.Game
                 }
                 else
                 {
-                    foeAlive = b.CountAlive(1, excludeRouted: true);
+                    foeAlive = b.CountAlive(BattleCommand.Foe, excludeRouted: true);
                     var (_, meInit, _, foeInit) = game.ForceStats();
                     SetText(meText, zh ? $"我军 {meAlive}/{meInit}" : $"OURS {meAlive}/{meInit}");
                     SetText(foeText, zh ? $"敌军 {foeAlive}/{foeInit}" : $"FOE {foeAlive}/{foeInit}");
                 }
                 float total = Mathf.Max(1, meAlive + foeAlive);
                 float meRatio = (isMoba && foeAlive == 0) ? 0.5f : Mathf.Clamp(meAlive / total, 0.08f, 0.92f);
+                // 条色跟阵营走：联机执红时左边我军条是红色
+                meBar.color = BattleCommand.Me == 0 ? ColBlue : ColRed;
+                foeBar.color = BattleCommand.Me == 0 ? ColRed : ColBlue;
+                meText.color = BattleCommand.Me == 0 ? TxtBlue : TxtRed;
+                foeText.color = BattleCommand.Me == 0 ? TxtRed : TxtBlue;
                 if (Mathf.Abs(meRatio - lastMeRatio) > 0.004f)
                 {
                     lastMeRatio = meRatio;
@@ -702,6 +708,7 @@ namespace WarTable.Game
         {
             var r = game.campaign.Run;
             var n = game.campaign.Current;
+            if (game.Command != null && !game.Command.Automatic) return CampaignTipManual(zh, b, deploy, r, n);
             if (b.Boss != null)
             {
                 var name = b.ExpeditionChapter switch
@@ -724,8 +731,52 @@ namespace WarTable.Game
             if (n.kind == NodeKind.Outpost)
                 return zh ? "夺取哨塔后，每场胜利额外获得 3 星晶" : "Watchtower · +3 crystals per win";
             if (b.Siege) return zh ? "攻城中 · 部队自动登城或破门" : "Siege · Troops advance automatically";
-            if (b.Elite > 0) return b.Elite == 1 ? (zh ? "精英守军 · 护甲提高" : "Elite · Armored") : (zh ? "精英守军 · 生命提高" : "Elite · Extra health");
+            if (b.Elite > 0) return EliteTip(b.Elite, zh, false);
             return zh ? "击溃敌军即可获胜。超时按剩余兵力决胜" : "Defeat the enemy · Most surviving troops win at timeout";
+        }
+
+        /// <summary>12-15 精英词缀提示：1 加甲 / 2 加血 / 3 援军 / 4 夜袭。manual = 亲自指挥时附带打法建议。</summary>
+        static string EliteTip(int elite, bool zh, bool manual) => elite switch
+        {
+            1 => manual ? (zh ? "精英 · 全员加甲，尝试绕后" : "Elite · Armored · Try flanking") : (zh ? "精英守军 · 护甲提高" : "Elite · Armored"),
+            2 => manual ? (zh ? "精英 · 敌军生命提高" : "Elite · Extra health") : (zh ? "精英守军 · 生命提高" : "Elite · Extra health"),
+            3 => manual ? (zh ? "精英 · 敌军援军分批赶到，保留预备队" : "Elite · Reinforcements arrive in waves · Keep a reserve") : (zh ? "精英 · 敌军援军分批赶到" : "Elite · Enemy reinforcements arrive in waves"),
+            _ => manual ? (zh ? "夜袭 · 敌军士气更高，先打旗手" : "Night raid · Enemy morale is high · Hit the standard first") : (zh ? "夜袭 · 敌军士气更高" : "Night raid · Enemy morale is high"),
+        };
+
+        /// <summary>12-15：亲自指挥时的战役提示（12-14 改自动作战前的原文案）。</summary>
+        string CampaignTipManual(bool zh, Battle b, bool deploy, RunState r, MapNode n)
+        {
+            if (b.Boss != null)
+            {
+                var name = b.ExpeditionChapter switch
+                {
+                    0 => zh ? "黑曜熔岩巨神" : "Obsidian Colossus",
+                    1 => zh ? "铁誓城主" : "The Castellan",
+                    _ => zh ? "余烬机甲" : "Ember Titan"
+                };
+                var hint = b.Siege ? (zh ? "越过城防，击败城主" : "Breach the fort and defeat the lord")
+                    : b.Exposed ? (zh ? "弱点暴露，集火打断蓄力！" : "Weak spot exposed! Focus fire!")
+                    : (zh ? "蓄力时集中攻击" : "Focus fire during windup");
+                return $"{name}  {Mathf.CeilToInt((float)b.Boss.Hp)} / {Mathf.CeilToInt((float)b.Boss.MaxHp)}  ·  {hint}";
+            }
+            if (r.chapter == 0 && n.layer < 5 && !Tutorial.CampaignDone)
+                return n.layer switch
+                {
+                    0 => zh ? "捏住蓝色旗牌，拖到空地移动部队" : "Pinch a blue flag and drag it to move the squad",
+                    1 => zh ? "把蓝色旗牌拖到敌人身上，集中进攻" : "Drag a blue flag onto an enemy to focus your attack",
+                    2 => zh ? "用右手边的全军令下达冲锋、坚守或撤退" : "Use the right tokens to charge, hold or retreat",
+                    3 => zh ? "坚守结盾墙，绕到敌人背后可造成 1.5 倍伤害" : "Hold to form a shield wall · Rear attacks deal 1.5x damage",
+                    _ => zh ? "捏住旗牌不动 0.4 秒，向小队单独下令" : "Hold a flag for 0.4s to order one squad"
+                };
+            if (n.kind == NodeKind.Outpost)
+                return zh ? "夺取哨塔 · 击溃守军后换上蓝旗，之后每场胜利多得 3 星晶" : "Take the watchtower · Defeat the garrison to earn +3 crystals per win";
+            if (b.Siege) return zh ? "攻城 · 向城门推进，或派步兵沿云梯登城" : "Siege · Breach the gate or send infantry up the ladders";
+            if (b.Elite > 0) return EliteTip(b.Elite, zh, true);
+            if (deploy && r.formation.Count > 0 && r.formationSiege == b.Siege)
+                return zh ? "已沿用上次阵型，拖动旗牌可调整，按「开战」出击" : "Formation restored · Drag flags to adjust or press Fight";
+            if (b.ExpeditionChapter == 1) return zh ? "亡灵不会溃逃，集中兵力逐个击破" : "Undead never rout · Focus on one squad at a time";
+            return zh ? "击溃敌军，超时按剩余兵力决胜，平局由守方获胜" : "Most remaining troops win at timeout · Defenders win ties";
         }
 
         string BuildGuide(bool zh, out bool urgent, BattleCommand? cmdOverride = null, Battle? bOverride = null, bool? deployOverride = null)
@@ -768,6 +819,17 @@ namespace WarTable.Game
             if (cmd == null) return "";
             if (battle != null && battle.IsExpedition && game.campaign && game.campaign.Pending)
                 return CampaignTip(zh, battle, deploying);
+            if (game.SkirmishMode && !CaptureOverride.HasValue)
+            {
+                // 12-15 局域网：找对手 / 布阵 / 断线时顶条写联机状态（交战中正常时 Status 为空，走下面的通用提示）
+                var lanTip = game.Lan && game.Lan.Now != WarTable.Net.LanSession.State.Off ? game.Lan.Status(zh) : null;
+                if (!string.IsNullOrEmpty(lanTip)) return lanTip;
+                if (deploying)
+                    return zh ? "从两侧兵匣捏起棋子：放到我方半场加我军，放到对面加敌军；放到近边展台变成真人大小"
+                              : "Pick a piece from the side boxes: drop on your half to add allies, the far half to add foes, or on the stand for life size";
+                if (cmd.Automatic)
+                    return zh ? "自动对战中 · 暂停菜单可切换为人机对战（你指挥蓝方）" : "Auto battle · Switch to manual in the pause menu to command blue";
+            }
             if (cmd.Automatic)
                 return deploying ? (zh ? "两路自动出兵，无需指挥。击鼓可立即开战" : "Both lanes advance automatically · Tap drum to start now")
                     : (zh ? "小兵自动增援两路，摧毁敌方主堡即可获胜" : "Automatic reinforcements · Destroy the enemy keep to win");
@@ -862,6 +924,13 @@ namespace WarTable.Game
 
             if (!CaptureOverride.HasValue && game.deck && !string.IsNullOrEmpty(game.deck.HoverTipText))
                 return game.deck.HoverTipText;
+            if (!CaptureOverride.HasValue && game.skirmish && !string.IsNullOrEmpty(game.skirmish.HoverTip))
+                return game.skirmish.HoverTip;
+            if (!CaptureOverride.HasValue && game.Lan && game.Lan.Now != WarTable.Net.LanSession.State.Off)
+            {
+                var ls = game.Lan.Status(zh);   // 12-15 局域网：找对手 / 布阵 / 断线 状态
+                if (!string.IsNullOrEmpty(ls)) return ls;
+            }
 
             if (!CaptureOverride.HasValue && game.tutorial && game.tutorial.IsMobaTutorialActive)
             {
@@ -966,7 +1035,13 @@ namespace WarTable.Game
                 NodeKind.Outpost => zh ? ("夺取据点", "占领后每场胜利额外获得 3 星晶") : ("OUTPOST", "+3 crystals per future victory"),
                 NodeKind.Siege => zh ? ("攻城", "破门或攀梯，击溃守军") : ("SIEGE", "Break the gate or climb ladders"),
                 NodeKind.Battle => zh ? ("⚔ 普通战斗", "捏合或点击出战 · 胜后三选一奖励") : ("⚔ BATTLE", "Pinch or tap to fight · Choose 1 of 3 rewards"),
-                NodeKind.Elite => zh ? ("☠ 精英强敌", "敌军获得强化 · 优先掉落纹章") : ("☠ ELITE BATTLE", "Tougher foes · Relic priority"),
+                NodeKind.Elite => (node.seed % 4) switch
+                {
+                    0 => zh ? ("☠ 精英 · 重甲", "敌军护甲提高 · 优先掉落纹章") : ("☠ ELITE · ARMORED", "Armored foes · Relic priority"),
+                    1 => zh ? ("☠ 精英 · 悍卒", "敌军生命提高 · 优先掉落纹章") : ("☠ ELITE · HARDY", "Tougher foes · Relic priority"),
+                    2 => zh ? ("☠ 精英 · 援军", "敌军分批增援 · 优先掉落纹章") : ("☠ ELITE · REINFORCED", "Foes arrive in waves · Relic priority"),
+                    _ => zh ? ("☠ 精英 · 夜袭", "夜间作战，敌军士气更高 · 优先掉落纹章") : ("☠ ELITE · NIGHT RAID", "Night battle, bold foes · Relic priority"),
+                },
                 NodeKind.Supply => zh ? ("✚ 补给站", "治疗、招募、晋升或扩充统率") : ("✚ SUPPLY DEPOT", "Spend crystals to heal, recruit, or raise cap"),
                 NodeKind.Armory => zh ? ("✦ 军械库", "免费挑选强力全军被动纹章") : ("✦ ARMORY", "Choose a powerful passive Relic"),
                 NodeKind.Ruins => zh ? ("? 神秘遗迹", "面临取舍事件 · 风险与机遇并存") : ("? ANCIENT RUINS", "A dilemma of risk and reward"),
@@ -1019,9 +1094,10 @@ namespace WarTable.Game
                     int max = Mathf.Max(f.count, game.Command.StartCountOf(f.team, f.group));
                     float ratio = Mathf.Clamp01(f.count / (float)Mathf.Max(1, max));
                     s.fill.rectTransform.anchorMax = new Vector2(Mathf.Max(0.05f, ratio), 1f);
-                    s.fill.color = f.team == BattleCommand.Me
-                        ? (ratio < 0.35f ? new Color(0.95f, 0.65f, 0.22f, 1f) : ColBlue)
-                        : ColRed;
+                    // 颜色跟阵营走（0 蓝 / 1 红），联机执红时我军也是红色
+                    Color teamCol = f.team == 0 ? ColBlue : ColRed;
+                    s.fill.color = f.team == BattleCommand.Me && ratio < 0.35f
+                        ? new Color(0.95f, 0.65f, 0.22f, 1f) : teamCol;
                     bool isMoba = game.Battle?.Moba != null;
                     string stanceTag = isMoba && f.team == BattleCommand.Me ? game.Command.StanceShortZh(f.group) : "";
                     if (s.lastCount != f.count || s.lastMoba != isMoba || s.lastLang != Loc.Current || s.lastStance != stanceTag)

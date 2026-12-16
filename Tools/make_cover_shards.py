@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 from scipy import ndimage as ndi
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import collage_kit as ck
-R = '/Users/ld/Documents/ChatGPT/WarTable/'; A = R + 'ArtSource/Cover/v6/alpha/'; F = R + 'ArtSource/Fonts/'
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + '/'; A = os.environ.get('SHARD_OUT', R + 'ArtSource/Cover/v6/alpha/'); F = R + 'ArtSource/Fonts/'
 ZH = ImageFont.truetype(F + 'SourceHanSerifCN-Heavy.otf', 150)
 EN = ImageFont.truetype(F + 'Cinzel.ttf', 128)
 try: EN.set_variation_by_axes([900])
@@ -24,6 +24,8 @@ ITEMS = {
     'era3': ('星尘', 'STARDUST', 'ivory', False), 'era4': ('深空', 'DEEP SPACE', 'indigo', False),
     # 11-19 用户：现在这版（单局对战）以后是游戏里的“演示”功能（直观看各兵种和打斗效果）→ 主菜单加一项。加在最后，前面各张纸片的随机纹理不变
     'demo': ('演示', 'SHOWCASE', 'indigo', False),
+    # 12-15 用户：「演示」分二级页——推塔（原单局人机）/ 沙盘对战（自选兵种、自动或人机对打）/ 返回。加在最后，前面各张不变
+    'moba': ('推塔', 'TOWER WAR', 'indigo', False), 'skirmish': ('沙盘对战', 'SKIRMISH', 'indigo', False),
 }
 def width(text, font, gap):
     d = ImageDraw.Draw(Image.new('L', (8, 8))); return sum(d.textlength(ch, font=font) for ch in text) + gap * (len(text) - 1)
@@ -43,7 +45,8 @@ MAIN = ('begin', 'demo', 'era', 'tutorial', 'settings', 'quit')
 MAIN_ASPECT = {'begin': 3.6, 'demo': 4.6, 'era': 3.9, 'tutorial': 4.3, 'settings': 4.2, 'quit': 3.7,   # 纸面宽 ÷ 高；英文最长的 SHOWCASE 要 4.47
                # 11-19 晚 用户：“其他页也要像标题页一样，按钮都朝向中心” → 设置页、风格页也按固定长度 + 象牙白版（装不下字时自动加长）
                'language': 3.9, 'speed': 4.4, 'dim': 4.6, 'replace': 4.4, 'back': 3.4,
-               'era0': 3.8, 'era1': 4.2, 'era2': 4.0, 'era3': 4.3, 'era4': 4.5}
+               'era0': 3.8, 'era1': 4.2, 'era2': 4.0, 'era3': 4.3, 'era4': 4.5,
+               'moba': 4.2, 'skirmish': 4.6}
 def make(i, key, zh, en, paper, pips, langs, gsuf, W_fixed=None, nsuf=''):
     zgap = 34 if len(zh) <= 2 else 10; egap = 9
     tw = max(width(zh, ZH, zgap) if 'zh' in langs else 0, width(en, EN, egap) if 'en' in langs else 0); room = 150 if pips else 0
@@ -97,7 +100,7 @@ for i, (key, (zh, en, paper, pips)) in enumerate(ITEMS.items()):
         sizes[key] = dict(z, w_zh=z['w'], w_en=z['w'])
     else:
         sizes[key] = make(i, key, zh, en, paper, pips, ('zh', 'en'), '')
-json.dump(sizes, open(R + 'Tools/cover_shards.json', 'w'), indent=1)
+json.dump(sizes, open(os.environ.get('SHARD_JSON', R + 'Tools/cover_shards.json'), 'w'), indent=1)
 sheet = Image.new('RGB', (2000, 1500), (58, 56, 54)); x = y = 20; rowh = 0
 for im in prev:
     if x + im.width > 1980: x = 20; y += rowh + 20; rowh = 0

@@ -138,11 +138,16 @@ namespace WarTable.Campaign
             {
                 // 存根：图标 + 数字作为一组，整组居中
                 const float ih = 0.013f, nh = 0.0135f, gap = 0.0025f;
-                float nw = CampaignArt.NumberWidth(d.cost, nh), total = ih + gap + nw, x0 = -total / 2f;
-                var cb = CampaignArt.Quad(t, d.costIcon, ih, Color.white, CampaignArt.QCard + 1);
-                cb.transform.localPosition = new Vector3(x0 + ih / 2f, StubY, -0.0004f);
+                bool icon = !string.IsNullOrEmpty(d.costIcon);   // 美元标价（$4.99）不带图标
+                float iw = icon ? ih + gap : 0f;
+                float nw = CampaignArt.NumberWidth(d.cost, nh), total = iw + nw, x0 = -total / 2f;
+                if (icon)
+                {
+                    var cb = CampaignArt.Quad(t, d.costIcon, ih, Color.white, CampaignArt.QCard + 1);
+                    cb.transform.localPosition = new Vector3(x0 + ih / 2f, StubY, -0.0004f);
+                }
                 var cn = CampaignArt.Number(t, d.cost, nh, d.enabled ? CampaignMap.Red : CampaignMap.Gray, false, 0f, CampaignArt.QCard + 1);
-                cn.localPosition = new Vector3(x0 + ih + gap, StubY, -0.0004f);
+                cn.localPosition = new Vector3(x0 + iw, StubY, -0.0004f);
             }
             // 选中 = 盖一个棕红色的邮戳（压在卡的右下角内容区里，不压价格）
             c.ring = CampaignArt.Quad(t, "card_ring", 0.06f, Color.white, CampaignArt.QCard + 2);

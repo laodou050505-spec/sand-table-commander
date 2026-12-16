@@ -5,11 +5,13 @@
 用法：python3 Tools/make_ui_words.py   （出字稿 ArtSource/Cover/ui_words/*.png，再调 Tools/cover_v5_meshes.sh 挤成 Art/Models/UI/*.fbx）"""
 import pathlib, subprocess, os
 from PIL import Image, ImageDraw, ImageFont
-R = pathlib.Path('/Users/ld/Documents/ChatGPT/WarTable'); F = R / 'ArtSource/Fonts'; OUT = R / 'ArtSource/Cover/ui_words'
+R = pathlib.Path(__file__).resolve().parents[1]; F = R / 'ArtSource/Fonts'; OUT = R / 'ArtSource/Cover/ui_words'   # 12-15：原来写死了作者本机路径，改成按脚本位置找工程根
 OUT.mkdir(parents=True, exist_ok=True)
 WORDS = [('sheng', '胜', 'res_victory', 'VICTORY'), ('bai', '败', 'res_defeat', 'DEFEAT'),
          ('zaizhan', '再启战端', 'menu_again', 'FIGHT ANEW'), ('huiying', '收兵归营', 'menu_camp', 'WITHDRAW'), ('jixu', '重返战局', 'menu_resume', 'RESUME'),
-         ('jinjun', '继续进军', 'menu_march', 'MARCH ON')]   # 11-20 战役：打赢后结算板的“回营”换成“继续进军”
+         ('jinjun', '继续进军', 'menu_march', 'MARCH ON'),   # 11-20 战役：打赢后结算板的“回营”换成“继续进军”
+         ('zhihui', '亲自指挥', 'menu_manual', 'TAKE COMMAND'), ('zidong', '自动作战', 'menu_auto', 'AUTO BATTLE'),   # 12-15 暂停菜单：指挥方式切换
+         ('tuichu', '退出游戏', 'menu_quit', 'QUIT GAME')]   # 12-15 暂停菜单：退出游戏
 
 def zh(text, path):
     f = ImageFont.truetype(str(F / 'SourceHanSerifCN-Heavy.otf'), 420)

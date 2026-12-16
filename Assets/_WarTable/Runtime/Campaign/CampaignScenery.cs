@@ -234,6 +234,42 @@ namespace WarTable.Campaign
                 Prop("Bush_A", side * 38, -26, 0.93f, 70);
                 if (boss) { Hearth(17, -36); Hearth(-17, -36); }
             }
+            if (battle.Elite == 4) Night();
+        }
+
+        // ── 12-15 精英「夜袭」：压暗全局调色与主光、偏冷；营地多点两堆篝火。Clear 时原样恢复。
+        BoardLook nightLook; Vector4 dayGrade; Light nightSun; float daySunI; Color daySunC; bool night;
+        void Night()
+        {
+            night = true;
+            nightLook = FindAnyObjectByType<BoardLook>();
+            if (nightLook)
+            {
+                dayGrade = new Vector4(nightLook.brightness, nightLook.saturation, nightLook.exposure, nightLook.ambient);
+                nightLook.brightness *= 0.64f; nightLook.saturation *= 0.75f; nightLook.exposure *= 0.73f; nightLook.ambient *= 0.6f;
+                nightLook.Apply();
+            }
+            nightSun = RenderSettings.sun;
+            if (nightSun)
+            {
+                daySunI = nightSun.intensity; daySunC = nightSun.color;
+                nightSun.intensity *= 0.36f;
+                nightSun.color = Color.Lerp(daySunC, new Color(0.5f, 0.62f, 0.98f), 0.75f);
+            }
+            Hearth(-9, 46); Hearth(9, -46);
+        }
+
+        void Day()
+        {
+            if (!night) return;
+            night = false;
+            if (nightLook)
+            {
+                nightLook.brightness = dayGrade.x; nightLook.saturation = dayGrade.y; nightLook.exposure = dayGrade.z; nightLook.ambient = dayGrade.w;
+                nightLook.Apply();
+            }
+            if (nightSun) { nightSun.intensity = daySunI; nightSun.color = daySunC; }
+            nightLook = null; nightSun = null;
         }
 
         void Update()
@@ -247,6 +283,7 @@ namespace WarTable.Campaign
 
         public void Clear()
         {
+            Day();
             if (terrain && terrain.TryGetComponent<EraLook>(out var look)) look.SetExpedition(Vector4.zero);
             if (scenery) { scenery.gameObject.SetActive(false); Destroy(scenery.gameObject); }
             foreach (var obj in hidden) if (obj) obj.SetActive(true);

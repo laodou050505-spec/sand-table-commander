@@ -36,6 +36,8 @@ Shader "WarTable/StylizedMini"
         _Alpha ("透明度", Range(0, 1)) = 1
         _Desat ("写实重涂：压饱和（只在写实画风下生效）", Range(0, 1)) = 0
         [ToggleUI] _MatMask ("贴图 Alpha = 材质分区遮罩", Float) = 0
+        [ToggleUI] _ClothMask ("贴图 Alpha 只用于布料染色（不改金属判定；现成皮肤用）", Float) = 0
+        _ClothTint ("布料染色（专属皮肤；A = 强度，0 = 不染）", Color) = (1, 1, 1, 0)
         [Enum(UnityEngine.Rendering.CullMode)] _Cull ("剔除", Float) = 2
     }
 
@@ -54,11 +56,11 @@ Shader "WarTable/StylizedMini"
 
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
-            half4 _BaseColor, _ShadowColor, _WarmLightTint, _DryBrushColor, _RimColor, _EmissionColor, _WorldTint;
+            half4 _BaseColor, _ShadowColor, _WarmLightTint, _DryBrushColor, _RimColor, _EmissionColor, _WorldTint, _ClothTint;
             half _UseVertexColor, _RampThreshold, _RampSmooth, _Gloss, _GlossSize;
             half _DryBrushStrength, _GradLow, _GradHigh, _ModelHeight, _RimPower, _RimStrength, _Ambient;
             half _MetalBoost, _MicroRelief, _OutlineHint;
-            half _Cutoff, _Flash, _Alpha, _Cull, _Desat, _MatMask;
+            half _Cutoff, _Flash, _Alpha, _Cull, _Desat, _MatMask, _ClothMask;
         CBUFFER_END
         ENDHLSL
 
@@ -131,6 +133,12 @@ Shader "WarTable/StylizedMini"
                 half useMask = step(0.5h, _MatMask);
                 tex.a = lerp(tex.a, _BaseColor.a * i.color.a, useMask);
                 half preL = dot(tex.rgb, half3(0.299h, 0.587h, 0.114h));
+                // 专属皮肤：只染布料分区（遮罩 A ≥ 0.75），保留原贴图明暗；默认强度 0 = 完全不变
+                // 12-16：现成皮肤只开 _ClothMask（布料分区可染色，钢区仍按色度判定、保持贴图画好的暗钢）
+                half clothW = max(useMask, step(0.5h, _ClothMask)) * smoothstep(0.72h, 0.8h, rawTex.a) * _ClothTint.a;
+                half tintL = max(dot(_ClothTint.rgb, half3(0.299h, 0.587h, 0.114h)), 0.05h);
+                tex.rgb = lerp(tex.rgb, saturate(_ClothTint.rgb * (preL / tintL)), clothW);
+                preL = dot(tex.rgb, half3(0.299h, 0.587h, 0.114h));
                 tex.rgb = lerp(tex.rgb, preL.xxx, _Desat * gm);
                 half tc = _ToyContrast > 0 ? _ToyContrast : 1.05;
                 tex.rgb = saturate((tex.rgb - 0.45) * tc + 0.45);

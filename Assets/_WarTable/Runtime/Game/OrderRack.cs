@@ -267,10 +267,10 @@ namespace WarTable.Game
             }
             float bk = board.lossyScale.x / BoardMap.BoardScale;
             float tableY = board.position.y - (game.tray ? game.tray.lift : 0.052f) * bk;
-            var away = -board.forward; away.y = 0; away.Normalize();          // 从玩家往沙盘里
-            var right = -board.right; right.y = 0; right.Normalize();         // 玩家右手方向
+            var away = -board.forward * BoardMap.Near; away.y = 0; away.Normalize();          // 从玩家往沙盘里（局域网红方沙盘转了 180°）
+            var right = -board.right * BoardMap.Near; right.y = 0; right.Normalize();         // 玩家右手方向
             // 木框外沿（本地 z = 0.552、上沿 y = 0.012，11-11 量过：外沿世界 z = 0.635、顶 0.014、桌面 −0.052）
-            var edge0 = board.TransformPoint(new Vector3(FirstX, 0.0122f, 0.552f));
+            var edge0 = board.TransformPoint(BoardMap.NearLocal(new Vector3(FirstX, 0.0122f, 0.552f)));
             float rise = Mathf.Max(0.02f, edge0.y - tableY);
             float back = rise * Mathf.Tan(Lean * Mathf.Deg2Rad);
             for (int i = 0; i < 3; i++)

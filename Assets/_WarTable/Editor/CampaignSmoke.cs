@@ -107,6 +107,23 @@ namespace WarTable.EditorTools
             while (EditorApplication.timeSinceStartup < until) yield return null;
             Check(c.Cards.Count == 4, "training");
             WTCapture.Seat("Logs/ExpeditionTraining.png", 55);
+            // 12-15 军需处：补兵补到统率上限；皮肤页翻得开（金额无限，不接充值）
+            c.TestSupply();
+            c.Cards.PickIndex(4);
+            until = EditorApplication.timeSinceStartup + 2;
+            while (EditorApplication.timeSinceStartup < until) yield return null;
+            Check(c.Cards.Count == 4, "quartermaster");
+            WTCapture.Seat("Logs/ExpeditionShop.png", 55);
+            c.Run.Add(c.Run.roster, c.Run.roster[0].id, -3);
+            c.Cards.PickIndex(0);
+            until = EditorApplication.timeSinceStartup + 2;
+            while (EditorApplication.timeSinceStartup < until) yield return null;
+            Check(c.Run.Total(c.Run.roster) == c.Run.cap && c.Cards.Count == 4, "replenish");
+            c.Cards.PickIndex(1);
+            until = EditorApplication.timeSinceStartup + 2;
+            while (EditorApplication.timeSinceStartup < until) yield return null;
+            Check(c.Cards.Count == 6, "skins page");
+            WTCapture.Seat("Logs/ExpeditionSkins.png", 55);
             game.ShowCover();
             yield return null;
             game.menu.FireAction(MenuCover.Action.Begin);
@@ -149,7 +166,7 @@ namespace WarTable.EditorTools
                 game.ShowCover();
                 yield return null;
             }
-            game.menu.FireAction(MenuCover.Action.Demo);
+            game.menu.FireAction(MenuCover.Action.Moba);
             while (game.Now == WarGame.Phase.Place) yield return null;
             Check(!game.CampaignMode && game.Battle.Moba != null && game.view.mobaView.gameObject.activeInHierarchy && !game.view.gateView.gameObject.activeInHierarchy, "demo isolation");
             CampaignStore.Clear();

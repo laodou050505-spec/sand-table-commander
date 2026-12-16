@@ -185,6 +185,26 @@ namespace WarTable.Campaign
             if (Remaining > 0) return;
             game.Battle.ResolveTimeout();
         }
+        /// <summary>
+        /// 12-15：手动指挥时，全军令可提前打出指挥技——首次「坚守」= 重整（全军士气 ≥80、溃兵归队），首次「冲锋」= 强攻 8 秒。
+        /// 与自动作战的被动触发共用 Battle.RallyReady / RushReady，同一仗各只生效一次，不会双发。
+        /// </summary>
+        public void CommandSkill(OrderRack.Order order)
+        {
+            var b = game.Battle;
+            if (b == null) return;
+            if (order == OrderRack.Order.Hold && b.RallyReady)
+            {
+                b.RallyReady = false;
+                foreach (var a in b.Alive(0)) { a.Morale = System.Math.Max(80, a.Morale); a.Routed = false; }
+                game.Command.Say(Zh ? "重整 · 全军恢复士气" : "Rally · Morale restored");
+            }
+            if (order == OrderRack.Order.Charge && b.RushReady)
+            {
+                b.RushReady = false; b.RushUntil = b.Time + 8;
+                game.Command.Say(Zh ? "强攻 · 8 秒内伤害提高" : "Assault · +30% for 8s");
+            }
+        }
         static bool Zh => Loc.Current == Loc.Lang.Zh;
 
         /// <summary>分出胜负：将胜利和待选奖励一起保存；失败保留出战前的军队。</summary>
@@ -194,6 +214,7 @@ namespace WarTable.Campaign
             var alive = new Dictionary<string, int>();
             foreach (var a in b.Agents) if (a.Team == 0 && a.Alive) alive[Expedition.Slot(a)] = (alive.TryGetValue(Expedition.Slot(a), out var k) ? k : 0) + 1;
             outcome = CampaignRules.Resolve(Run, node, fought, alive, b.Winner == 0, attempt == 0);
+            if (b.Winner == 0 && Run.chapter == 0 && node.layer == 4) Tutorial.CampaignDone = true;   // 打赢第 5 层 = 肉鸽教学学完
             hasOutcome = true;
             Run.pending = "";
             if (outcome.won)
@@ -251,15 +272,18 @@ namespace WarTable.Campaign
                     case RewardKind.Relic: d.header = "relic"; d.icon = "badge_" + r.relic; d.name = CampaignArt.L("relic_" + r.relic); d.desc = CampaignArt.D("relic_" + r.relic); break;
                     case RewardKind.Skill:
                         bool rally = r.relic == "rally";
-                        d.title = Zh ? "自动技能" : "PASSIVE"; d.icon = "badge_resolve";
+                        d.title = Zh ? "指挥技" : "SKILL"; d.icon = "badge_resolve";
                         d.caption = rally ? (Zh ? "重整" : "Rally") : (Zh ? "强攻" : "Assault");
-                        d.detail = rally ? (Zh ? "首次士气低于 30 时全军恢复士气" : "Restore morale when an ally drops below 30") : (Zh ? "首次命中后增伤 30%，持续 8 秒" : "First hit grants +30% damage for 8s");
+                        d.detail = Settings.ManualCombat
+                            ? (rally ? (Zh ? "首次坚守恢复士气" : "First hold restores morale") : (Zh ? "首次冲锋增伤 8 秒" : "First charge +30% for 8s"))
+                            : (rally ? (Zh ? "首次士气低于 30 时全军恢复士气" : "Restore morale when an ally drops below 30") : (Zh ? "首次命中后增伤 30%，持续 8 秒" : "First hit grants +30% damage for 8s"));
                         break;
                     case RewardKind.Captain:
                         var captain = Run.captains.Find(c => c.group == r.troop);
                         d.title = Zh ? "队长晋升" : "CAPTAIN"; d.icon = "badge_veterans";
-                        d.caption = captain.name + " Lv." + captain.Level;
-                        d.detail = Zh ? "额外抵抗一次溃逃" : "Resist one extra rout";
+                        string trait = string.IsNullOrEmpty(r.relic) ? "steadfast" : r.relic;
+                        d.caption = captain.name + " · " + CaptainRecord.TraitName(trait, Zh);
+                        d.detail = CaptainRecord.TraitDesc(trait, Zh);
                         break;
                     case RewardKind.Crystals: d.header = "crystals"; d.icon = "badge_crystals"; d.number = Sgn(r.n); break;
                 }
@@ -292,9 +316,119 @@ namespace WarTable.Campaign
             defs.Add(new() { header = "recruit", icon = "troop_kd_knight", caption = Zh ? "选择兵种" : "Recruit", detail = Zh ? "可解锁轻骑与重锤" : "Unlock riders & hammers", tag = "roster" });
             defs.Add(new() { header = "promote", icon = "badge_promote", caption = Zh ? "分支训练" : "Training", detail = Zh ? "选择晋升方向" : "Choose a path", tag = "train" });
             defs.Add(new() { header = "cap", icon = "badge_cap", name = CampaignArt.L("cap_plus"), number = Run.cap < CampaignRules.MaxCap ? Run.cap + "+5" : Run.cap.ToString(), cost = CampaignRules.CapCost.ToString(), enabled = Run.crystals >= CampaignRules.CapCost && Run.cap < CampaignRules.MaxCap, tag = "cap" });
+            defs.Add(new() { header = "shop", icon = "badge_shop", caption = Zh ? "补兵 · 皮肤" : "Troops & skins", detail = Zh ? "不消耗星晶" : "No crystals needed", tag = "shop" });
             defs.Add(new CampaignCards.Def { header = "depart", icon = "badge_depart", tag = "depart" });
             return defs;
         }
+
+        // ───────────────────────────────────────────── 军需处（12-15 付费项；未接充值，金额无限，卡底只标价）
+        CampaignCards.Def ShopBack() => new() { title = Zh ? "返回" : "BACK", icon = "badge_depart", tag = "shopback" };
+        static string Price(int cents) => Wallet.Label(cents);   // 美元标价，卡底不放货币图标
+
+        void ShopPage()
+        {
+            int miss = Replenish.Missing(Run);
+            var defs = new List<CampaignCards.Def>
+            {
+                new() { header = "replenish", icon = "badge_replenish", caption = Zh ? "补满统率" : "Refill to cap", number = miss > 0 ? "+" + miss : "0",
+                        cost = Price(Wallet.ReplenishPrice), costIcon = null, enabled = miss > 0, tag = "replenish" },
+                new() { header = "skins", icon = "badge_skin", caption = Zh ? "写实涂装" : "Grim liveries", detail = Zh ? "每个兵种一套" : "One per troop", tag = "skins0" },
+                new() { header = "custom_skin", icon = "badge_custom", caption = Zh ? "上传图片" : "Upload a picture", detail = Zh ? "按你的图做专属皮肤" : "A skin made from it", tag = "custom0" },
+                ShopBack(),
+            };
+            Cards.Show(defs);
+        }
+
+        List<string> SkinTroops() => SkinCatalog.Troops.OrderBy(t => Run.unlocked.Contains(t) ? 0 : 1).ToList();
+
+        /// <summary>现成皮肤：每页 4 个兵种。没买 = 标价；买了 = 点一下在原版 / 现成 / 专属之间切换；模型还没做好 = 压暗「制作中」。</summary>
+        void SkinsPage(int page)
+        {
+            var all = SkinTroops(); var defs = new List<CampaignCards.Def>();
+            foreach (var id in all.Skip(page * 4).Take(4))
+            {
+                var d = new CampaignCards.Def { header = "skins", icon = "troop_" + id, caption = SkinCatalog.Name(id, Zh), tag = "skin:" + id + ":" + page };
+                if (!SkinCatalog.Ready(id)) { d.detail = Zh ? "制作中" : "In the works"; d.enabled = false; }
+                else if (!SkinStore.Owned(id)) { d.detail = Zh ? "购买后立即换上" : "Wear it at once"; d.cost = Price(Wallet.SkinPrice); d.costIcon = null; }
+                else d.detail = WearText(id);
+                defs.Add(d);
+            }
+            if (all.Count > 4) defs.Add(new() { title = Zh ? "翻页" : "NEXT", icon = "badge_depart", tag = "skins" + ((page + 1) * 4 < all.Count ? page + 1 : 0) });
+            defs.Add(ShopBack());
+            Cards.Show(defs);
+        }
+
+        string WearText(string id) => SkinStore.Equipped(id) switch
+        {
+            "ready" => Zh ? "已穿上 · 点击换回" : "Worn · tap to switch",
+            "custom" => Zh ? "专属皮肤 · 点击切换" : "Your skin · tap to switch",
+            _ => Zh ? "已拥有 · 点击穿上" : "Owned · tap to wear",
+        };
+
+        /// <summary>定制皮肤：先选兵种；订单在做 = 倒计时；做好了 = 点一下切换；没下过单 = 「上传图片」+ 标价。</summary>
+        void CustomPage(int page)
+        {
+            SkinStore.Deliver();
+            var all = SkinTroops(); var defs = new List<CampaignCards.Def>();
+            foreach (var id in all.Skip(page * 4).Take(4))
+            {
+                var d = new CampaignCards.Def { icon = "troop_" + id, caption = CampaignArt.Has(CampaignArt.L("troop_" + id)) ? null : id, tag = "custom:" + id + ":" + page };
+                if (d.caption == null) d.name = CampaignArt.L("troop_" + id);
+                if (SkinStore.Pending(id))
+                {
+                    int s = SkinStore.SecondsLeft(id);
+                    d.header = "custom_skin"; d.number = null; d.detail = Zh ? $"制作中 · 约 {Mathf.Max(1, (s + 59) / 60)} 分钟" : $"Making · ~{Mathf.Max(1, (s + 59) / 60)} min"; d.enabled = false;
+                }
+                else if (SkinStore.HasCustom(id)) { d.header = "skin_ready"; d.detail = WearText(id); }
+                else
+                {
+                    d.header = "upload"; d.cost = Price(Wallet.CustomSkinPrice); d.costIcon = null;
+                    d.detail = SkinCatalog.Ready(id) ? (Zh ? "选一张图上传" : "Pick a picture") : (Zh ? "底模制作中" : "Base skin in the works");
+                    d.enabled = SkinCatalog.Ready(id);
+                }
+                defs.Add(d);
+            }
+            if (all.Count > 4) defs.Add(new() { title = Zh ? "翻页" : "NEXT", icon = "badge_depart", tag = "custom" + ((page + 1) * 4 < all.Count ? page + 1 : 0) });
+            defs.Add(ShopBack());
+            Cards.Show(defs);
+        }
+
+        void PickSkin(string arg)
+        {
+            var parts = arg.Split(':'); string id = parts[1]; int page = int.Parse(parts[2]);
+            if (!SkinStore.Owned(id)) SkinStore.Buy(id); else SkinStore.Cycle(id);
+            Debug.Log($"[Store] 皮肤 {id} → {SkinStore.Equipped(id)}");
+            SkinsPage(page);
+        }
+
+        void PickCustom(string arg)
+        {
+            var parts = arg.Split(':'); string id = parts[1]; int page = int.Parse(parts[2]);
+            if (SkinStore.HasCustom(id)) { SkinStore.Cycle(id); CustomPage(page); return; }
+            var (bytes, name) = SkinStore.PickImage();
+            if (bytes == null)
+            {
+                // 扫码上传页还没开放：没选到图就什么都不扣，留在这一页
+                Debug.Log("[Store] 未选择图片（扫码上传即将开放；设备上可把图放进 persistentDataPath/skin_uploads）");
+                CustomPage(page); return;
+            }
+            SkinStore.SubmitCustom(id, bytes, name);
+            CustomPage(page);
+        }
+
+        float deliverCheck;
+        void Update()
+        {
+            if (Now == State.Off || (deliverCheck -= Time.unscaledDeltaTime) > 0) return;
+            deliverCheck = 2f;
+            var got = SkinStore.Deliver();
+            if (got.Count == 0) return;
+            Debug.Log("[Store] 专属皮肤到货：" + string.Join(",", got));
+            if (game && game.sound) game.sound.Cue("stamp");
+            // 正在看定制页：就地刷新，卡面换成「专属皮肤」
+            if (Now == State.Supply && Cards.Showing && customPage >= 0) CustomPage(customPage);
+        }
+        int customPage = -1;
 
         CampaignCards.Def Back() => new() { title = Zh ? "返回" : "BACK", icon = "badge_depart", tag = "back" };
 
@@ -385,6 +519,8 @@ namespace WarTable.Campaign
                 new() { header = Run.won ? "victory" : "defeat", icon = "badge_veterans", caption = Zh ? "战争学院" : "Academy", detail = (Zh ? "累计荣誉 " : "Honor ") + Run.honor, tag = "end" },
                 new() { header = "newrun", icon = "badge_depart", tag = "new" },
             };
+            if (!Run.won) defs.Insert(1, new() { header = "replenish", icon = "badge_replenish", caption = Zh ? "重整旗鼓" : "Rally the army", detail = Zh ? "补满兵力，继续这一轮" : "Refill and carry on",
+                cost = Price(Wallet.ReplenishPrice), costIcon = null, tag = "revive" });
             if (Run.honor >= 30) defs.Add(new() { title = Zh ? "挑战" : "HARD", icon = "badge_bulwark", caption = (Zh ? "难度 " : "Tier ") + Mathf.Min(3, Run.honor / 30), tag = "hard" });
             Cards.Show(defs);
         }
@@ -415,6 +551,26 @@ namespace WarTable.Campaign
                     Run.crystals -= cost;
                     Run.tiers.RemoveAll(t => t.id == id);
                     Run.tiers.Add(new TroopCount(id, target));
+                }
+            }
+            customPage = -1;
+            if (d.tag is string st)
+            {
+                if (st == "shop" || st == "shopback") { ShopPage(); return; }
+                if (st.StartsWith("skins")) { SkinsPage(int.Parse(st.Substring(5))); return; }
+                if (st.StartsWith("skin:")) { PickSkin(st); return; }
+                if (st.StartsWith("custom:")) { customPage = int.Parse(st.Split(':')[2]); PickCustom(st); return; }
+                if (st.StartsWith("custom")) { customPage = int.Parse(st.Substring(6)); CustomPage(customPage); return; }
+                if (st == "replenish")
+                {
+                    if (Wallet.Pay("replenish", "campaign", Wallet.ReplenishPrice)) Replenish.Apply(Run);
+                    CampaignStore.Save(Run); muster = CampaignRules.DefaultMuster(Run); Map.muster = muster; Map.Refresh();
+                    ShopPage(); return;
+                }
+                if (st == "revive")
+                {
+                    if (Wallet.Pay("revive", "campaign", Wallet.ReplenishPrice)) { Replenish.Apply(Run); Run.over = false; }
+                    Run.pending = ""; CampaignStore.Save(Run); muster = CampaignRules.DefaultMuster(Run); ShowMap(); return;
                 }
             }
             switch (d.tag as string)
@@ -457,7 +613,7 @@ namespace WarTable.Campaign
         System.Collections.IEnumerator RedrawSupply()
         {
             yield return new WaitForSeconds(1.35f);   // 等章盖完、淡掉再改数字
-            if (Now == State.Supply && Cards.Count == 5) ShowSupplyInPlace();
+            if (Now == State.Supply && Cards.Count == SupplyDefs().Count) ShowSupplyInPlace();
         }
 
         /// <summary>补给站花了钱：卡还是那几张，只把数字 / 能不能点重画（不整排重新入场）。</summary>
