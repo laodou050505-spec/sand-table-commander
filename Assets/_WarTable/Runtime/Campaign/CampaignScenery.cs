@@ -79,6 +79,7 @@ namespace WarTable.Campaign
                 NodeKind.Boss => Keep(run.chapter),
                 NodeKind.Siege => "Kingdom_Gatehouse",
                 NodeKind.Supply => "Wagon_Supply",
+                NodeKind.Armory => "Barrels_Crates",
                 NodeKind.Ruins => "Ruined_Arch",
                 NodeKind.Outpost => "Watchtower_Ruin",
                 _ => null

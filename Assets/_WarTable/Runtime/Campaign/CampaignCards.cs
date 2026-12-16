@@ -66,6 +66,7 @@ namespace WarTable.Campaign
         {
             foreach (var c in cards) if (c.t) Destroy(c.t.gameObject);
             cards.Clear();
+            PointerHitWorld = null;
         }
 
         // ── 卡片版心（米，卡片中心为原点；由 make_campaign_atlas.py card() 的几条线换算：卡高 720 px = CH）
@@ -177,7 +178,7 @@ namespace WarTable.Campaign
         void Update()
         {
             PointerHitWorld = null;
-            if (cards.Count == 0 || owner && owner.Paused) return;
+            if (cards.Count == 0 || owner && (owner.Paused || owner.pause && owner.pause.Captures || owner.tray && owner.tray.Grabbing)) return;
             float dt = Time.deltaTime;
             bool busy = false;
             foreach (var c in cards) if (c.pickT >= 0f && !c.d.repeat) busy = true;
@@ -227,6 +228,7 @@ namespace WarTable.Campaign
 
         void Pick(int i)
         {
+            if (cards.Exists(card => card.pickT >= 0 && !card.d.repeat)) return;
             var c = cards[i];
             if (!c.d.enabled) { if (sound) sound.Cue("deny"); return; }
             if (sound) sound.Cue(c.d.repeat ? "select" : "stamp");

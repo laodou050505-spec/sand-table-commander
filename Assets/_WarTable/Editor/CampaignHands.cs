@@ -173,7 +173,9 @@ namespace WarTable.EditorTools
             Check(peak>0 && moved.Count>0 && changed.Count>0 && motions.Count>3,"FX and character animation");
         }
 
-        static IEnumerator Play()
+        static IEnumerator Play() => CampaignSmoke.AutoCampaign(PlayBody());   // 教学关固定手动，本测试验自动流程
+
+        static IEnumerator PlayBody()
         {
             yield return null;
             g = UnityEngine.Object.FindAnyObjectByType<WarGame>();
@@ -202,8 +204,42 @@ namespace WarTable.EditorTools
             int before = c.Map.muster.Sum(t=>t.n);
             yield return Tap(buttons.First(t=>t.name=="Minus_"+id).position);
             Check(c.Map.muster.Sum(t=>t.n)==before-1, "remove 1 troop");
+            yield return Pinch(g.pause.HudButton.position);
+            Check(g.Paused && g.pause.Open && !c.Map.Moving, "HUD pause captures map input");
+            Shot("03-pause",g.pause.panel.position, 55);
+            Vector3 Option(PauseMenu.Action action)
+            {
+                var item = g.pause.items.First(x => x.action == action);
+                return item.root.TransformPoint(item.hit.center);
+            }
+            yield return Pinch(Option(PauseMenu.Action.Quit));
+            Check(g.Paused && g.pause.ConfirmingQuit, "quit requires confirmation");
+            Shot("03-confirm",g.pause.panel.position,55);
+            yield return Pinch(Option(PauseMenu.Action.Resume));
+            Check(g.Paused && !g.pause.ConfirmingQuit, "cancel quit stays paused");
+            yield return Pinch(Option(PauseMenu.Action.Camp));
+            yield return Until(() => g.Now == WarGame.Phase.Cover && !g.Paused, "exit to main menu");
+            Check(CampaignStore.Load().selected.Sum(t => t.n) == before-1, "save exact roster");
+            yield return Wait(3);
+            yield return Pinch(begin.root.TransformPoint(begin.hit.center));
+            yield return Until(() => g.Now == WarGame.Phase.Camp && c.Map.Live, "resume map");
+            yield return Wait(.5f);
+            Check(c.Map.muster.Sum(t=>t.n)==before-1, "resume exact roster");
+            buttons = c.Map.GetComponentsInChildren<Transform>();
             yield return Tap(buttons.First(t=>t.name=="Plus_"+id).position);
             Check(c.Map.muster.Sum(t=>t.n)==before, "restore troop");
+            yield return Pinch(buttons.First(t => t.name == "Academy").position);
+            yield return Wait(.6f);
+            Check(c.Now == CampaignDirector.State.Academy && c.Cards.Count == 3, "academy opens");
+            Shot("03-academy",c.Cards.transform.Find("Card1").position);
+            yield return Pinch(c.Cards.transform.Find("Card1").position);
+            yield return Wait(1.3f);
+            Check(c.Cards.Count == 2, "unlocked difficulties only");
+            yield return Pinch(c.Cards.transform.Find("Card0").position);
+            yield return Wait(1.3f);
+            Check(c.Cards.Count == 2 && c.Run.seed == 42, "new campaign requires confirmation");
+            yield return Pinch(c.Cards.transform.Find("Card0").position);
+            yield return Until(() => c.Now == CampaignDirector.State.Map && c.Map.Live && c.Run.seed == 42, "cancel restart keeps run");
             var n = c.Run.Reachable().First();
             // Oblique view: the cloth sits above the paper and projects past the circle.
             var paper = c.Map.transform;

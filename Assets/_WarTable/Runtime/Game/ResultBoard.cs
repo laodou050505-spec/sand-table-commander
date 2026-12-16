@@ -94,6 +94,23 @@ namespace WarTable.Game
         Text mobaSummaryText;
         string mobaSummaryStr = "";
 
+        public void SetCampaignReport(Campaign.CampaignRules.Outcome outcome, Campaign.RunState run)
+        {
+            EnsureMobaSummaryUI();
+            mobaSummaryGo.gameObject.SetActive(true);
+            bool zh = Loc.Current == Loc.Lang.Zh;
+            if (!outcome.won)
+            {
+                mobaSummaryText.text = zh ? "本次失败不扣兵力和星晶\n再战可重新布阵，回营可调整出征人数"
+                    : "No troops or crystals lost\nRetry to redeploy or return to change your roster";
+                return;
+            }
+            int resting = run.Total(run.wounded);
+            mobaSummaryText.text = zh
+                ? $"<color=#ffd687>星晶 +{outcome.crystals}    ·    累计荣誉 {run.honor}</color>\n阵亡 {outcome.dead}    ·    养伤 {resting}    ·    可出征 {run.Total(run.roster)}"
+                : $"<color=#ffd687>Crystals +{outcome.crystals}    ·    Total honor {run.honor}</color>\nLost {outcome.dead}    ·    Recovering {resting}    ·    Ready {run.Total(run.roster)}";
+        }
+
         /// <summary>设置 MOBA 模式专属战绩总结（在下沿展示守塔/破塔/断巨神/耗时）。</summary>
         public void SetMobaSummary(int keptTowers, int totalTowers, int brokenTowers, int foeTowers, int bossInterrupts, float fightSec)
         {

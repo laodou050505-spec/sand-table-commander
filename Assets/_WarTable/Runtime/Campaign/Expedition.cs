@@ -92,8 +92,7 @@ namespace WarTable.Campaign
         {
             if (b.Moba != null) throw new InvalidOperationException("Campaign requires an independent battlefield");
             b.ExpeditionChapter = r.chapter;
-            // 精英词缀：1 加甲 / 2 加血 / 3 援军（2/3 兵力在后线分批赶到）/ 4 夜袭（暗夜作战，敌军士气更高）
-            b.Elite = node.kind == NodeKind.Elite ? 1 + node.seed % 4 : 0;
+            b.Elite = CampaignRules.EliteTrait(node);   // 1 重甲 / 2 悍卒 / 3 援军 / 4 夜袭
             foreach (var a in b.Agents)
             {
                 if (a.Team == 1)

@@ -8,15 +8,15 @@ namespace WarTable.Campaign
 {
     /// <summary>
     /// 玩法版（肉鸽战役）的总控：主菜单“出征” → 作战地图（CampaignMap）→ 选下一站 →
-    ///   战斗 / 精英 / Boss：用编成表里的人数开打（WarGame.Begin 向这里要两军和种子），打完结算板“再战”= 重打这一仗（兵力原样）、“回营”= 认下结果；
-    ///   赢了：伤亡落进存档 → 三选一奖励卡 → 回地图；输了“回营”：什么都不扣，回地图（可以换条路，也可以再打）；
-    ///   补给站：一排可以反复点的卡（治疗伤员 / 招募 / 扩编），点“出发”离开；军械库：直接三选一（保底一面纹章）。
+    ///   赢了：胜利即存入战果和奖励 → 继续进军 → 三选一 → 回地图。失败可重试或回地图，不扣兵。
+    ///   补给站：治疗、招募、晋升、扩编。军械库免费三选一，优先纹章。
     /// 战役固定中古风格（Settings.EraOverride，不改演示里选的风格）。每次落定都存档（CampaignStore），下次从当前节点继续。
     /// </summary>
     public class CampaignDirector : MonoBehaviour
     {
-        public enum State { Off, Map, Battle, Reward, Supply, End }
+        public enum State { Off, Map, Battle, Reward, Supply, End, Academy }
         public State Now { get; private set; } = State.Off;
+        public string CardGuide { get; private set; }
         public RunState Run { get; private set; }
         public CampaignMap Map { get; private set; }
         public CampaignCards Cards { get; private set; }
@@ -25,6 +25,7 @@ namespace WarTable.Campaign
         Transform mapRoot, cardsRoot;
         MapNode node;
         List<TroopCount> muster = new(), fought = new();
+        List<BlockPlan> deployment;
         int attempt;
         CampaignRules.Outcome outcome; bool hasOutcome;
         readonly List<(GameObject g, bool was)> hidden = new();
@@ -41,7 +42,7 @@ namespace WarTable.Campaign
             Run = CampaignStore.Load();
             if (Run == null || Run.nodes == null || Run.nodes.Count == 0) { Run = CampaignRules.NewRun(Random.Range(1, 1 << 20)); CampaignStore.Save(Run); Debug.Log("[Campaign] 新战役 种子 " + Run.seed); }
             else Debug.Log($"[Campaign] 继续战役：第 {Run.battles} 场后，停在节点 {Run.at}");
-            muster = CampaignRules.DefaultMuster(Run);
+            muster = Run.hasSelection && Run.selected != null ? Copy(Run.selected) : CampaignRules.DefaultMuster(Run);
             EnsureViews();
             LayOutMap(false);
         }
@@ -55,7 +56,7 @@ namespace WarTable.Campaign
             node = Run.Node(Run.at);
             if (Run.pending == "battle" && Run.Reachable().Any(x => x.id == Run.battleNode))
             {
-                muster = Run.lastMuster.Select(t => new TroopCount(t.id, t.n)).ToList();
+                muster = Copy(Run.lastMuster);
                 Arrive(Run.Node(Run.battleNode)); return;
             }
             if (Run.pending == "supply") { Map.Live = false; Now = State.Supply; ShowSupply(); }
@@ -63,8 +64,30 @@ namespace WarTable.Campaign
             if (Run.pending == "reward" && Run.choices.Count > 0) { Map.Live = false; Now = State.Reward; ShowRewards(Run.choices); }
         }
 
+        static List<TroopCount> Copy(List<TroopCount> from) =>
+            from.Where(t => t.n > 0).Select(t => new TroopCount(t.id, t.n)).ToList();
+
+        // 战斗以布阵为续玩点。奖励/补给在选择时已存盘，不在离开时重算或重抽。
+        void Checkpoint()
+        {
+            if (Now is State.Map or State.Academy)
+            {
+                Run.hasSelection = true;
+                Run.selected = Copy(muster);
+            }
+            else if (Now == State.Battle && Run.pending == "battle" && deployment != null)
+                Expedition.Remember(Run, deployment, IsSiege);
+            else return;
+            CampaignStore.Save(Run);
+        }
+
+        void OnApplicationPause(bool paused) { if (paused) Checkpoint(); }
+
         public void Exit()
         {
+            Checkpoint();
+            deployment = null;
+            hasOutcome = false;
             Settings.EraOverride = -1;
             StopAllCoroutines();
             if (Cards) Cards.StopAllCoroutines();
@@ -81,6 +104,7 @@ namespace WarTable.Campaign
                 mapRoot.SetParent(game.board, false);
                 Map = mapRoot.gameObject.AddComponent<CampaignMap>();
                 Map.OnPick += Arrive;
+                Map.OnAcademy += ShowAcademy;
                 cardsRoot = new GameObject("CampaignCards").transform; cardsRoot.SetParent(game.board, false);   // 不挂在地图下：地图重画时会清掉自己的子物体
                 var cr = cardsRoot;
                 Cards = cr.gameObject.AddComponent<CampaignCards>();
@@ -111,9 +135,9 @@ namespace WarTable.Campaign
             Map.Build(Run, muster);
         }
 
-        void ShowMap()
+        void ShowMap(bool live = true)
         {
-            LayOutMap(!Run.over);
+            LayOutMap(live && !Run.over);
             Now = Run.over ? State.End : State.Map;
             if (Run.over) ShowEnd();
         }
@@ -129,6 +153,8 @@ namespace WarTable.Campaign
         void Arrive(MapNode n)
         {
             node = n;
+            Run.hasSelection = false;
+            Run.selected = null;
             switch (n.kind)
             {
                 case NodeKind.Supply:
@@ -150,8 +176,11 @@ namespace WarTable.Campaign
                     Now = State.Reward; ShowRewards(Run.choices);
                     break;
                 default:
-                    fought = muster.Where(t => t.n > 0).Select(t => new TroopCount(t.id, t.n)).ToList();
-                    attempt = Run.failed.Contains(n.id) ? 1 : 0; hasOutcome = false;
+                    fought = Copy(muster);
+                    attempt = Run.failed.Contains(n.id) ? 1 : 0;
+                    if (Run.pending == "battle" && Run.battleNode == n.id) attempt = Mathf.Max(attempt, Run.battleAttempt);
+                    Run.battleAttempt = attempt;
+                    hasOutcome = false;
                     Run.lastMuster = fought; Run.battleNode = n.id;
                     Run.pending = "battle"; CampaignStore.Save(Run);
                     Now = State.Battle;
@@ -167,8 +196,9 @@ namespace WarTable.Campaign
         public bool IsSiege => Expedition.Siege(Run, node);
         public float Remaining { get; private set; }
         public MapNode Current => node;
-        public void AfterSetup(Battle b)
+        public void AfterSetup(Battle b, List<BlockPlan> blocks)
         {
+            deployment = blocks;
             CampaignRules.ApplyBonuses(b, Run, node);
             Remaining = 0;
         }
@@ -234,15 +264,22 @@ namespace WarTable.Campaign
         }
 
         /// <summary>结算板“再战”：这一仗重来，兵力原样。</summary>
-        public void Retry() { attempt++; Run.retries++; Run.pending = "battle"; hasOutcome = false; CampaignStore.Save(Run); }
+        public void Retry()
+        {
+            if (!hasOutcome || outcome.won) return;
+            Run.battleAttempt = ++attempt;
+            Run.retries++; Run.pending = "battle"; hasOutcome = false;
+            CampaignStore.Save(Run);
+        }
 
-        /// <summary>结算板“回营”：赢了把结果落进存档并发奖励；输了什么都不扣、回地图。</summary>
+        /// <summary>胜利时展示已存好的奖励。失败后回地图，不扣兵力。</summary>
         public void Continue()
         {
+            deployment = null;
             if (hasOutcome && outcome.won)
             {
                 muster = CampaignRules.DefaultMuster(Run);
-                ShowMap(); Map.Live = false;
+                ShowMap(false);
                 if (Run.over) return;   // Boss 打赢了：ShowMap 里出结束卡
                 Now = State.Reward;
                 ShowRewards(Run.choices);
@@ -260,53 +297,66 @@ namespace WarTable.Campaign
 
         void ShowRewards(List<Reward> rw)
         {
+            CardGuide = node?.kind == NodeKind.Armory
+                ? (Zh ? "军械库 · 免费选一张带走" : "Armory · Choose one free reward")
+                : (Zh ? "战利品 · 点选一张，或指向卡片捏合领取" : "Spoils · Tap or point and pinch to claim one reward");
             var defs = new List<CampaignCards.Def>();
             foreach (var r in rw)
-            {
-                var d = new CampaignCards.Def { tag = r };
-                switch (r.kind)
-                {
-                    case RewardKind.Reinforce: d.header = "reinforce"; d.icon = "troop_" + r.troop; d.name = CampaignArt.L("troop_" + r.troop); d.number = Sgn(r.n); break;
-                    case RewardKind.Recruit: d.header = "recruit_new"; d.icon = "troop_" + r.troop; d.name = CampaignArt.L("troop_" + r.troop); d.number = Sgn(r.n); break;
-                    case RewardKind.Promote: d.header = "promote"; d.icon = "badge_promote"; d.name = CampaignArt.L("troop_" + r.troop); d.desc = CampaignArt.D("promote"); break;
-                    case RewardKind.Relic: d.header = "relic"; d.icon = "badge_" + r.relic; d.name = CampaignArt.L("relic_" + r.relic); d.desc = CampaignArt.D("relic_" + r.relic); break;
-                    case RewardKind.Skill:
-                        bool rally = r.relic == "rally";
-                        d.title = Zh ? "指挥技" : "SKILL"; d.icon = "badge_resolve";
-                        d.caption = rally ? (Zh ? "重整" : "Rally") : (Zh ? "强攻" : "Assault");
-                        d.detail = Settings.ManualCombat
-                            ? (rally ? (Zh ? "首次坚守恢复士气" : "First hold restores morale") : (Zh ? "首次冲锋增伤 8 秒" : "First charge +30% for 8s"))
-                            : (rally ? (Zh ? "首次士气低于 30 时全军恢复士气" : "Restore morale when an ally drops below 30") : (Zh ? "首次命中后增伤 30%，持续 8 秒" : "First hit grants +30% damage for 8s"));
-                        break;
-                    case RewardKind.Captain:
-                        var captain = Run.captains.Find(c => c.group == r.troop);
-                        d.title = Zh ? "队长晋升" : "CAPTAIN"; d.icon = "badge_veterans";
-                        string trait = string.IsNullOrEmpty(r.relic) ? "steadfast" : r.relic;
-                        d.caption = captain.name + " · " + CaptainRecord.TraitName(trait, Zh);
-                        d.detail = CaptainRecord.TraitDesc(trait, Zh);
-                        break;
-                    case RewardKind.Crystals: d.header = "crystals"; d.icon = "badge_crystals"; d.number = Sgn(r.n); break;
-                }
-                defs.Add(d);
-            }
+                defs.Add(RewardCard(r));
             Cards.Show(defs);
+        }
+
+        CampaignCards.Def RewardCard(Reward r)
+        {
+            var d = new CampaignCards.Def { tag = r };
+            switch (r.kind)
+            {
+                case RewardKind.Reinforce:
+                case RewardKind.Recruit:
+                    d.header = r.kind == RewardKind.Recruit ? "recruit_new" : "reinforce";
+                    d.icon = "troop_" + r.troop; d.caption = CampaignBriefing.Troop(Run, r.troop); d.number = Sgn(r.n); break;
+                case RewardKind.Promote: d.header = "promote"; d.icon = "badge_promote"; d.caption = CampaignBriefing.Troop(Run, r.troop); d.desc = CampaignArt.D("promote"); break;
+                case RewardKind.Relic: d.header = "relic"; d.icon = "badge_" + r.relic; d.name = CampaignArt.L("relic_" + r.relic); d.desc = CampaignArt.D("relic_" + r.relic); break;
+                case RewardKind.Skill:
+                    bool rally = r.relic == "rally";
+                    d.title = Settings.ManualCombat ? (Zh ? "指挥技" : "SKILL") : (Zh ? "自动技能" : "PASSIVE"); d.icon = "badge_resolve";
+                    d.caption = rally ? (Zh ? "重整" : "Rally") : (Zh ? "强攻" : "Assault");
+                    d.detail = Settings.ManualCombat   // 亲自指挥时由坚守 / 冲锋令触发
+                        ? (rally ? (Zh ? "首次坚守恢复士气" : "First hold restores morale") : (Zh ? "首次冲锋增伤 8 秒" : "First charge +30% for 8s"))
+                        : (rally ? (Zh ? "首次士气低于 30 时全军恢复士气" : "Restore morale when an ally drops below 30") : (Zh ? "首次命中后增伤 30%，持续 8 秒" : "First hit grants +30% damage for 8s"));
+                    break;
+                case RewardKind.Captain:
+                    var captain = Run.captains.Find(c => c.group == r.troop);
+                    d.title = Zh ? "队长晋升" : "CAPTAIN"; d.icon = "badge_veterans";
+                    string trait = string.IsNullOrEmpty(r.relic) ? "steadfast" : r.relic;   // 队长特性：不溃逃 / 坚壁 / 疾行 / 鼓舞
+                    d.caption = CampaignBriefing.Captain(captain) + " · " + CaptainRecord.TraitName(trait, Zh);
+                    d.detail = CaptainRecord.TraitDesc(trait, Zh);
+                    break;
+                case RewardKind.Crystals: d.header = "crystals"; d.icon = "badge_crystals"; d.number = Sgn(r.n); break;
+            }
+            return d;
         }
 
         /// <summary>遗迹：两张卡——左边“交换”（付出什么 → 得到什么），右边“原样离开”。付不起的那张压暗。</summary>
         void ShowDilemma(CampaignRules.Dilemma d)
         {
+            CardGuide = CampaignBriefing.Trade(d) + (d.ok ? "" : Zh ? " · 资源不足" : " · Unavailable");
             var take = new CampaignCards.Def { header = "dilemma_" + d.kind, desc = CampaignArt.D("dilemma_" + d.kind), enabled = d.ok, tag = d };
             switch (d.kind)
             {
                 // 卡中间 = 得到什么，卡底红字 = 付出什么
                 case "shrine": take.header = "shrine"; take.icon = "badge_" + d.relic; take.name = CampaignArt.L("relic_" + d.relic); take.desc = CampaignArt.D("relic_" + d.relic); take.cost = d.cost.ToString(); take.costIcon = "troop_" + d.troop; break;
                 case "ore": take.header = "ore"; take.icon = "badge_crystals"; take.name = CampaignArt.L("crystals"); take.number = "+" + d.gain; take.cost = d.cost.ToString(); take.costIcon = "badge_heal"; take.desc = null; break;   // 卡上放不下三行：说明省掉（抬头 + 卡底的绷带已经说清了）
-                default: take.header = "stragglers"; take.icon = "troop_" + d.troop; take.name = CampaignArt.L("troop_" + d.troop); take.number = "+" + d.gain; take.cost = d.cost.ToString(); take.desc = null; break;
+                default: take.header = "stragglers"; take.icon = "troop_" + d.troop; take.caption = CampaignBriefing.Troop(Run, d.troop); take.number = "+" + d.gain; take.cost = d.cost.ToString(); take.desc = null; break;
             }
             Cards.Show(new List<CampaignCards.Def> { take, new() { header = "pass_by", icon = "badge_depart", tag = "depart" } });
         }
 
-        void ShowSupply() => Cards.Show(SupplyDefs());
+        void ShowSupply()
+        {
+            CardGuide = Zh ? "补给站 · 花费星晶整备，完成后选「出发」" : "Supply · Spend crystals, then select Move Out";
+            Cards.Show(SupplyDefs());
+        }
 
         List<CampaignCards.Def> SupplyDefs()
         {
@@ -432,8 +482,10 @@ namespace WarTable.Campaign
 
         CampaignCards.Def Back() => new() { title = Zh ? "返回" : "BACK", icon = "badge_depart", tag = "back" };
 
-        void RosterPage(bool train, int page)
+        void RosterPage(bool train, int page, bool refresh = false)
         {
+            CardGuide = train ? (Zh ? "选择要训练的兵种 · 金色兵名表示已晋升" : "Choose a unit to train · Gold names indicate promotions")
+                : (Zh ? "点一次招募 1 人 · 首次解锁获得 4 人" : "Tap to recruit one · Unlocks grant four troops");
             var options = (train ? Run.unlocked.Where(Expedition.CanTrain) :
                 Run.unlocked.Concat(new[] { "kd_knight", "kd_hammer" }).Distinct()).ToList();
             var defs = new List<CampaignCards.Def>();
@@ -442,30 +494,34 @@ namespace WarTable.Campaign
                 bool locked = !Run.unlocked.Contains(id);
                 int tier = Run.Get(Run.tiers, id);
                 int cost = locked ? 20 : CampaignRules.RecruitCost + (id == "kd_knight" ? 2 : 0);
-                var d = new CampaignCards.Def { icon = "troop_" + id, name = CampaignArt.L("troop_" + id),
+                var d = new CampaignCards.Def { icon = "troop_" + id, caption = CampaignBriefing.Troop(Run, id),
                     header = train ? "promote" : locked ? "recruit_new" : "recruit" };
                 if (train)
                 {
                     d.tag = "path:" + id; d.enabled = Mathf.Abs(tier) < 2;
-                    d.detail = tier == 0 ? (Zh ? "初阶" : "Tier 1") : Expedition.Title(id, tier, Zh);
-                    d.caption = WeaponsData.Troops[id].Name;
-                    if (!Zh) d.caption = id.Substring(3);
+                    d.detail = tier == 0 ? (Zh ? "初阶训练" : "Basic training") : d.enabled ? (Zh ? "选择专精" : "Specialize") : (Zh ? "已完成专精" : "Fully trained");
                 }
                 else
                 {
-                    d.tag = "buy:" + id; d.cost = cost.ToString(); d.enabled = Run.crystals >= cost;
-                    d.number = locked ? "+4" : Run.Get(Run.roster, id).ToString();
+                    d.tag = (id, page); d.cost = cost.ToString(); d.enabled = Run.crystals >= cost;
+                    d.repeat = true;
+                    d.detail = locked ? (Zh ? "解锁 +4" : "Unlock +4") : (Zh ? "在营 " : "Ready ") + Run.Get(Run.roster, id) + "  +1";
                 }
                 defs.Add(d);
             }
             if (options.Count > 4) defs.Add(new() { title = Zh ? "翻页" : "NEXT", icon = "badge_depart",
                 tag = (train ? "train" : "roster") + ((page + 1) * 4 < options.Count ? (page + 1).ToString() : "") });
             defs.Add(Back());
-            Cards.Show(defs);
+            if (refresh && Cards.Count == defs.Count)
+            {
+                for (int i = 0; i < defs.Count; i++) Cards.Redraw(i, defs[i]);
+            }
+            else Cards.Show(defs);
         }
 
         void Training(string id)
         {
+            CardGuide = Zh ? "专精二选一，本轮无法更改" : "Specializations last for this campaign and cannot be changed";
             int tier = Run.Get(Run.tiers, id);
             var defs = new List<CampaignCards.Def>();
             foreach (var target in tier == 0 ? new[] { 1 } : new[] { 2, -2 })
@@ -514,20 +570,100 @@ namespace WarTable.Campaign
         void ShowEnd()
         {
             Map.Live = false;
+            Now = State.End;
+            CardGuide = Zh ? $"本轮获胜 {Run.wins} 场 · 重试 {Run.retries} 次 · 累计荣誉 {Run.honor}"
+                           : $"{Run.wins} wins · {Run.retries} retries · {Run.honor} total honor";
             var defs = new List<CampaignCards.Def>
             {
-                new() { header = Run.won ? "victory" : "defeat", icon = "badge_veterans", caption = Zh ? "战争学院" : "Academy", detail = (Zh ? "累计荣誉 " : "Honor ") + Run.honor, tag = "end" },
-                new() { header = "newrun", icon = "badge_depart", tag = "new" },
+                new() { header = Run.won ? "victory" : "defeat", icon = "badge_veterans", caption = Zh ? "返回主菜单" : "Main menu", tag = "end" },
+                new() { header = "newrun", icon = "badge_depart", caption = Zh ? "选择难度" : "Select difficulty", tag = "levels" }
             };
+            // 12-15 付费项：战败时「重整旗鼓」补满兵力继续这一轮（未接充值，只标价）
             if (!Run.won) defs.Insert(1, new() { header = "replenish", icon = "badge_replenish", caption = Zh ? "重整旗鼓" : "Rally the army", detail = Zh ? "补满兵力，继续这一轮" : "Refill and carry on",
                 cost = Price(Wallet.ReplenishPrice), costIcon = null, tag = "revive" });
-            if (Run.honor >= 30) defs.Add(new() { title = Zh ? "挑战" : "HARD", icon = "badge_bulwark", caption = (Zh ? "难度 " : "Tier ") + Mathf.Min(3, Run.honor / 30), tag = "hard" });
             Cards.Show(defs);
+        }
+
+        void ShowAcademy()
+        {
+            Map.Live = false;
+            Now = State.Academy;
+            int h = Run.honor;
+            string next = h switch
+            {
+                < 5 => Zh ? "5 荣誉 · 强攻" : "5 · Assault",
+                < 8 => Zh ? "8 荣誉 · 盾墙" : "8 · Shield Wall",
+                < 10 => Zh ? "10 荣誉 · 双手剑士" : "10 · Greatswordsman",
+                < 16 => Zh ? "16 荣誉 · 医官" : "16 · Field Medics",
+                < 20 => Zh ? "20 荣誉 · 矮人弩手" : "20 · Crossbowman",
+                < 90 => (Zh ? "挑战阶 " : "Challenge ") + (CampaignRules.MaxDifficulty(h) + 1) + " · " + (h / 30 + 1) * 30,
+                _ => Zh ? "已全部解锁" : "All unlocked"
+            };
+            CardGuide = (Zh ? "战争学院 · 胜利 +1 荣誉，首领 +5 · " : "Academy · +1 honor per win, +5 for bosses · ") +
+                (h >= 90 ? next : (Zh ? "下项解锁 " : "Next unlock ") + next);
+            int count = Run.relics.Count + Run.skills.Count;
+            Cards.Show(new CampaignCards.Def[]
+            {
+                new() { title = Zh ? "本轮加成" : "BONUSES", icon = "badge_resolve", caption = Zh ? $"纹章 {Run.relics.Count} · 技能 {Run.skills.Count}" : $"{Run.relics.Count} relics · {Run.skills.Count} skills",
+                    detail = count == 0 ? (Zh ? "尚未获得" : "None yet") : (Zh ? "查看效果" : "Inspect"), enabled = count > 0, tag = "bonuses" },
+                new() { header = "newrun", icon = "badge_veterans", caption = (Zh ? "累计荣誉 " : "Honor ") + h,
+                    detail = Zh ? "选择难度 · 保留荣誉" : "Select tier · Keep honor", tag = "levels" },
+                new() { title = Zh ? "返回地图" : "MAP", icon = "badge_depart", tag = "map" }
+            });
+        }
+
+        void ShowBonuses(int page)
+        {
+            CardGuide = Zh ? "已生效的纹章与技能 · 本轮远征结束后重置" : "Active bonuses · Reset on a new campaign";
+            var rewards = Run.relics.Select(id => new Reward { kind = RewardKind.Relic, relic = id })
+                .Concat(Run.skills.Select(id => new Reward { kind = RewardKind.Skill, relic = id })).ToList();
+            var defs = rewards.Skip(page * 3).Take(3).Select(RewardCard).ToList();
+            foreach (var d in defs) d.tag = "academy";
+            if (rewards.Count > 3) defs.Add(new() { title = Zh ? "翻页" : "NEXT", icon = "badge_depart",
+                caption = $"{page + 1} / {(rewards.Count + 2) / 3}", tag = (System.Action)(() => ShowBonuses((page + 1) * 3 < rewards.Count ? page + 1 : 0)) });
+            defs.Add(new() { title = Zh ? "返回" : "BACK", icon = "badge_depart", tag = "academy" });
+            Cards.Show(defs);
+        }
+
+        void ShowLevels()
+        {
+            CardGuide = Zh ? "选择新战役难度 · 每 30 荣誉解锁一阶，最高三阶" : "New campaign · Unlock tiers 1–3 every 30 honor";
+            var defs = new List<CampaignCards.Def>();
+            for (int i = 0; i <= CampaignRules.MaxDifficulty(Run.honor); i++)
+            {
+                int level = i;
+                defs.Add(new() { title = i == 0 ? (Zh ? "普通" : "NORMAL") : (Zh ? "挑战 " : "TIER ") + i, icon = i == 0 ? "badge_recruit" : "badge_bulwark",
+                    caption = i == 0 ? (Zh ? "标准敌军" : "Standard") : (Zh ? "敌军增多" : "More enemies"),
+                    tag = (System.Action)(() => ConfirmRun(level)) });
+            }
+            defs.Add(new() { title = Zh ? "返回" : "BACK", icon = "badge_depart", tag = Run.over ? "summary" : "academy" });
+            Cards.Show(defs);
+        }
+
+        void ConfirmRun(int level)
+        {
+            CardGuide = Zh ? "新战役将覆盖当前进度，保留累计荣誉和解锁内容" : "Replace this campaign? Honor and unlocks carry over.";
+            Cards.Show(new CampaignCards.Def[]
+            {
+                new() { title = Zh ? "取消" : "CANCEL", icon = "badge_depart", tag = Run.over ? "summary" : "map" },
+                new() { title = Zh ? "确认重开" : "RESTART", icon = "badge_recruit",
+                    caption = level == 0 ? (Zh ? "普通" : "Normal") : (Zh ? "挑战 " : "Tier ") + level,
+                    detail = (Zh ? "保留荣誉 " : "Keep honor ") + Run.honor, tag = level }
+            });
         }
 
         void OnCard(CampaignCards.Def d)
         {
-            StopAllCoroutines();
+            if (d.tag is System.Action navigate) { navigate(); return; }
+            if (d.tag is int level)
+            {
+                Run = CampaignRules.NewRun(Random.Range(1, 1 << 20), Run.honor, level);
+                node = null;
+                CampaignStore.Save(Run);
+                muster = CampaignRules.DefaultMuster(Run);
+                ShowMap();
+                return;
+            }
             if (d.tag is CampaignRules.Dilemma dl)
             {
                 Run.pending = ""; CampaignRules.Accept(Run, dl); CampaignStore.Save(Run);
@@ -585,15 +721,17 @@ namespace WarTable.Campaign
                 case "cap": CampaignRules.RaiseCap(Run); break;
                 case "depart":
                     Run.pending = ""; CampaignStore.Save(Run); muster = CampaignRules.DefaultMuster(Run); ShowMap(); return;
-                case "hard":
-                case "new":
-                    Run = CampaignRules.NewRun(Random.Range(1, 1 << 20), Run.honor, (string)d.tag == "hard" ? Mathf.Min(3, Run.honor / 30) : 0); CampaignStore.Save(Run); muster = CampaignRules.DefaultMuster(Run); ShowMap(); return;
+                case "academy": ShowAcademy(); return;
+                case "bonuses": ShowBonuses(0); return;
+                case "levels": ShowLevels(); return;
+                case "summary": ShowEnd(); return;
+                case "map": Now = State.Map; Map.Live = true; return;
                 case "end": game.ShowCover(); return;
                 default:
                     if (d.tag is string path && path.StartsWith("path:")) { Training(path.Substring(5)); return; }
-                    if (d.tag is string buy && buy.StartsWith("buy:"))
+                    if (d.tag is System.ValueTuple<string, int> buy)
                     {
-                        string troop = buy.Substring(4);
+                        var (troop, _) = buy;
                         if (Run.unlocked.Contains(troop)) CampaignRules.Recruit(Run, troop);
                         else if (Run.crystals >= 20)
                         {
@@ -606,22 +744,8 @@ namespace WarTable.Campaign
             // 补给站：花完钱刷新卡面和地图上的数字，留在这一页
             CampaignStore.Save(Run);
             muster = CampaignRules.DefaultMuster(Run); Map.muster = muster; Map.Refresh();
-            if (d.repeat) StartCoroutine(RedrawSupply());
+            if (d.tag is System.ValueTuple<string, int> purchase) RosterPage(false, purchase.Item2, true);
             else ShowSupply();
-        }
-
-        System.Collections.IEnumerator RedrawSupply()
-        {
-            yield return new WaitForSeconds(1.35f);   // 等章盖完、淡掉再改数字
-            if (Now == State.Supply && Cards.Count == SupplyDefs().Count) ShowSupplyInPlace();
-        }
-
-        /// <summary>补给站花了钱：卡还是那几张，只把数字 / 能不能点重画（不整排重新入场）。</summary>
-        void ShowSupplyInPlace()
-        {
-            var defs = SupplyDefs();
-            if (Cards.Count != defs.Count) { Cards.Show(defs); return; }
-            for (int i = 0; i < defs.Count; i++) Cards.Redraw(i, defs[i]);
         }
     }
 }

@@ -287,7 +287,7 @@ namespace WarTable.Game
                     Paused = false; CancelSkybladeAiming(true);
                     if (a == PauseMenu.Action.Camp) ShowCover();
                     else if (a == PauseMenu.Action.Mode) ToggleCombatMode();
-                    else if (a == PauseMenu.Action.Quit) QuitGame();
+                    else if (a == PauseMenu.Action.Quit) { ShowCover(); QuitGame(); }   // 二次确认后才会走到这里
                 };
             }
             if (result) result.OnPick += a =>
@@ -389,6 +389,11 @@ namespace WarTable.Game
 
         public void ShowCover()
         {
+            if (Now == Phase.Place && !setupDone)
+            {
+                placedCue = false;
+                if (tray) { tray.EasyMove = false; tray.Armed = false; }
+            }
             Now = Phase.Cover;
             if (campaign) campaign.Exit();
             CampaignMode = false;
@@ -511,7 +516,7 @@ namespace WarTable.Game
             }
             if (camp) Campaign.Expedition.Restore(campaign.Run, plan.Blocks, terrain);
             var (b, _) = Scenario.SetupBattle(armies, null, seed, deployDist, double.PositiveInfinity, "open", "xs", plan, terrain);
-            if (camp) campaign.AfterSetup(b);
+            if (camp) campaign.AfterSetup(b, plan.Blocks);
             if (skirmish) { skirmish.Show(SkirmishMode); if (!SkirmishMode) skirmish.ClearLifeSize(true); }
             if (tutorial) tutorial.Stop();   // 摆放教学结束，布阵与观战提示由 HUD 显示。
             // 12-15 肉鸽教学：第 1 章前 5 层固定手动指挥，每仗教一项（见 Tutorial.BeginLesson）
@@ -585,7 +590,7 @@ namespace WarTable.Game
                 Listen(true);
             }
             // 兵符合拢后：沙盘已经摆好（编辑器里 / 重开一局）就直接开局，否则等玩家按掌摆好
-            if (Now == Phase.Place)
+            if (Now == Phase.Place && !Paused)
             {
                 if (tray) tray.Armed = !tray.Placed;   // 11-16：沙盘自己出现在玩家正前方（TrayRig），不用手掌按桌面
                 // 11-10 用户：开局要强制先把沙盘挪好再继续 → 沙盘摆出来以后进入“调整”：单手捏把手就能拖（自动正对玩家），
@@ -618,7 +623,7 @@ namespace WarTable.Game
             }
             if (sound) sound.Music(Now switch { Phase.Deploy or Phase.Camp => GameAudio.Track.Deploy, Phase.Fight => GameAudio.Track.Battle, Phase.Over => GameAudio.Track.End, _ => GameAudio.Track.Title });
             if (tutorial && field && Now != Phase.Camp) field.focus = tutorial.Tick(this);   // 交战放战斗曲，其余阶段放安静曲（换曲时交叉淡入淡出）
-            if (pause) pause.Available = Now == Phase.Deploy || Now == Phase.Fight || Now == Phase.Camp;
+            if (pause) pause.Available = Now == Phase.Deploy || Now == Phase.Fight || Now == Phase.Camp || SetupPending;
             if (!CampaignMode && Pressed(Key.Tab) && !Paused && !(mr && mr.Active) && (Now == Phase.Cover || Now == Phase.Deploy))
             {
                 EnsureArmory();
@@ -643,7 +648,7 @@ namespace WarTable.Game
                 deck.orderLive = Now == Phase.Fight && manualCmd;   // 12-15：手动指挥时右台全军令可用
                 deck.nudgeOrders = deck.orderLive && Command.AllOwnIdle && fightTime > 2.0f;
             }
-            if (tray) tray.Blocked = armoryOpen || (orders && orders.Captures) || Command != null && Command.Pinch.Holding.HasValue || deck && deck.Captures;
+            if (tray) tray.Blocked = Paused || armoryOpen || (orders && orders.Captures) || Command != null && Command.Pinch.Holding.HasValue || deck && deck.Captures;
             // 11-06 自查：暂停菜单打开时旗牌、去向箭头、说明牌还在后面亮着，画面乱 → 暂停时一并收起（把手照常显示）
             if (signs)
             {
@@ -654,7 +659,7 @@ namespace WarTable.Game
             }
             // 暂停键 / 暂停菜单 / 军械库打开时，不交给战场（不会误选部队、误划线）
             bool blocked = armoryOpen || (pause && (pause.Captures || pause.Open));
-            if (blocked) { if (Command != null) Command.Pinch.Cancel(); }
+            if (blocked) { if (Command != null) Command.Pinch.Cancel(); if (fingerCue) fingerCue.Tick(false, -1, this); }
             else if (Now == Phase.Fight && Command.Observing)
             {
                 Command.Update(dt, null, false, null);
@@ -936,12 +941,14 @@ namespace WarTable.Game
                 if (result)
                 {
                     var r = res;
+                    Campaign.CampaignRules.Outcome? report = null;
                     if (tutorial) tutorial.Stop();
                     result.board = board;
                     if (CampaignMode && campaign && campaign.Pending)
                     {
                         // 战役：星级、人数按战役规则（出战人数、活下来的人）
                         var o = campaign.BattleOver(Battle);
+                        report = o;
                         r.stars = o.stars; r.survivors = o.alive; r.total = o.sent;
                     }
                     if (Battle.Moba != null)
@@ -957,6 +964,7 @@ namespace WarTable.Game
                     else
                     {
                         result.Show(r.won, r.stars, r.survivors, r.total, r.routed, foeStart, CampaignMode && r.won);   // 战役打赢：“收兵归营”换成“继续进军”
+                        if (report.HasValue) result.SetCampaignReport(report.Value, campaign.Run);
                     }
                     if (sound) sound.Cue(r.won ? "boom" : "tom");
                 }
