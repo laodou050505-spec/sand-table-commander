@@ -18,7 +18,7 @@ namespace WarTable.Game
     /// </summary>
     public class MenuCover : MonoBehaviour
     {
-        public enum Action { Begin, Settings, Quit, Language, Speed, Dim, Back, Tutorial, Era, EraPick, Replace, Demo }   // 新动作只能加在最后（预制体 / 场景里按下标存）
+        public enum Action { Begin, Settings, Quit, Language, Speed, Dim, Back, Tutorial, Era, EraPick, Replace, Demo, Moba, Skirmish }   // 新动作只能加在最后（预制体 / 场景里按下标存）
 
         [System.Serializable]
         public class Item
@@ -622,7 +622,10 @@ namespace WarTable.Game
                 case Action.Dim: Settings.DimLevel++; dim = Settings.Dim; break;
                 case Action.Quit: if (!Application.isEditor) Application.Quit(); break;
                 // 11-19 用户：现在这版（单局对战）是“演示”；“出征”进玩法版（肉鸽战役，WarTable.Campaign）。教学走演示那一局
-                case Action.Demo:
+                // 12-15 用户：「演示」分二级页（第 3 页）——推塔（原单局人机）/ 沙盘对战 / 返回
+                case Action.Demo: page = 3; if (sound) sound.Cue("page"); break;
+                case Action.Moba: pendingBy = Action.Demo; Fire(Action.Begin); break;   // 推塔仍按 StartedBy == Demo 走原单局流程
+                case Action.Skirmish:
                 case Action.Begin:
                     if (Started) return;
                     StartedBy = pendingBy ?? a; pendingBy = null;

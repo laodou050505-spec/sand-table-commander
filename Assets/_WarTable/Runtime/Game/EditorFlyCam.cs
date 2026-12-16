@@ -98,8 +98,8 @@ namespace WarTable.Game
             if (!gameRef) gameRef = FindAnyObjectByType<WarGame>();
             if (gameRef && gameRef.board && (gameRef.Now == WarGame.Phase.Deploy || gameRef.Now == WarGame.Phase.Fight || gameRef.Now == WarGame.Phase.Over))
             {
-                var eyePos = gameRef.board.TransformPoint(new Vector3(0f, 0.72f, 1.18f));
-                var lookAt = gameRef.board.TransformPoint(new Vector3(0f, 0.02f, -0.04f));
+                var eyePos = gameRef.board.TransformPoint(BoardMap.NearLocal(new Vector3(0f, 0.72f, 1.18f)));
+                var lookAt = gameRef.board.TransformPoint(BoardMap.NearLocal(new Vector3(0f, 0.02f, -0.04f)));
                 Place(eyePos, Quaternion.LookRotation((lookAt - eyePos).normalized, Vector3.up));
                 touched = false;
                 return;

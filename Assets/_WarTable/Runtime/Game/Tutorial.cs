@@ -68,8 +68,36 @@ namespace WarTable.Game
             if (CurrentMobaStep != MobaStep.None) CurrentMobaStep = MobaStep.Completed;
         }
 
+        // ── 12-15 肉鸽教学：第 1 章前 5 个节点每仗固定教一项（0 移动 / 1 进攻 / 2 冲锋令 / 3 坚守 / 4 小队令），
+        //    做到这一项之前循环演示幻影手；做到了就收起。整套学完（打赢第 5 层）或按 [K] 跳过后不再出现。
+        const string CampaignKey = "wartable.tutorial.campaign";
+        public static bool CampaignDone
+        {
+            get => PlayerPrefs.GetInt(CampaignKey, 0) == 1;
+            set { if (value) PlayerPrefs.SetInt(CampaignKey, 1); else PlayerPrefs.DeleteKey(CampaignKey); PlayerPrefs.Save(); }
+        }
+        int lesson = -1; bool lessonDone;
+        public bool InLesson => running && lesson >= 0;
+        static Hint LessonHint(int layer) => layer switch { 0 => Hint.Move, 1 => Hint.Attack, 2 => Hint.Charge, 3 => Hint.Hold, _ => Hint.Move };
+        public int Lesson => lesson;
+        static bool LessonAction(int layer, string kind) => layer switch
+        {
+            0 => kind is "move" or "line" or "select_squad",
+            1 => kind is "aim" or "attack",
+            2 => kind is "charge" or "hold" or "retreat",
+            3 => kind is "hold" or "stance",
+            _ => kind is "select" or "select_squad" or "squad",
+        };
+
+        public void BeginLesson(bool headset, int layer)
+        {
+            Begin(headset);
+            lesson = Mathf.Clamp(layer, 0, 4); lessonDone = false;
+        }
+
         public void SkipTutorial()
         {
+            CampaignDone = true; lesson = -1;
             Done = true;
             CurrentMobaStep = MobaStep.Completed;
             Stop();
@@ -129,7 +157,7 @@ namespace WarTable.Game
 
         public void Begin(bool headset)
         {
-            this.headset = headset; running = true;
+            this.headset = headset; running = true; lesson = -1;
             cur = null; learning = null; hiddenT = -99f; lastActT = Time.time; deployT = fightT = -1f;
             CurrentMobaStep = MobaStep.None;
             System.Array.Clear(shows, 0, shows.Length);
@@ -141,6 +169,11 @@ namespace WarTable.Game
         public void OnAction(string kind)
         {
             lastActT = Time.time;
+            if (lesson >= 0 && !lessonDone && LessonAction(lesson, kind))
+            {
+                lessonDone = true; learning = LessonHint(lesson); learnT = Time.time; cur = null; hiddenT = Time.time;
+                return;
+            }
             if (CurrentMobaStep == MobaStep.OrderSquad && kind is "move" or "line" or "aim" or "attack" or "moba_order")
                 CurrentMobaStep = MobaStep.StartBattle;
             else if ((CurrentMobaStep == MobaStep.OrderSquad || CurrentMobaStep == MobaStep.StartBattle) && kind == "fight")
@@ -405,6 +438,7 @@ namespace WarTable.Game
 
         Hint? Pick(WarGame g)
         {
+            if (lesson >= 0) return PickLesson(g);
             if (Done) return null;
             bool fight = g.Now == WarGame.Phase.Fight;
             if (cur.HasValue && cur.Value >= Hint.Move && !Learned(cur.Value) && (cur.Value >= Hint.Attack) == fight)
@@ -423,6 +457,17 @@ namespace WarTable.Game
             bool first = shows[(int)next.Value] == 0;
             if (first ? Time.time - hiddenT > Gap : (Time.time - hiddenT > Cooldown || idle && Time.time - hiddenT > Gap * 2f)) return next;
             return null;
+        }
+
+        Hint? PickLesson(WarGame g)
+        {
+            if (lessonDone) return null;
+            var h = LessonHint(lesson);
+            bool fight = g.Now == WarGame.Phase.Fight;
+            if ((h >= Hint.Attack) != fight) return null;   // 移动 / 小队令在布阵时教，进攻和全军令在开战后教
+            if (cur == h) { if (Time.time - curT < ShowFor) return cur; hiddenT = Time.time; return null; }
+            if (learning.HasValue && Time.time - learnT < LearnShow + Gap) return null;
+            return Time.time - hiddenT > (shows[(int)h] == 0 ? Gap : Cooldown) ? h : null;
         }
 
         static Transform Eye(WarGame g)

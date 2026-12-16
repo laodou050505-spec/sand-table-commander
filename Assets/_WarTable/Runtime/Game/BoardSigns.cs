@@ -378,7 +378,7 @@ namespace WarTable.Game
             if (!ShowReady || !ready || !tex || !tray || !tray.Placed) { if (ready) Show(ready, false); readyShownT = -1f; readyTouchWas = true; return; }
             if (readyShownT < 0f) readyShownT = Time.time;
             var rt = ready.transform;
-            rt.position = board.TransformPoint(new Vector3(0f, 0.03f, hz + 0.02f)) + Vector3.up * 0.05f;
+            rt.position = board.TransformPoint(BoardMap.NearLocal(new Vector3(0f, 0.03f, hz + 0.02f))) + Vector3.up * 0.05f;
             rt.rotation = Quaternion.LookRotation(rt.position - eye.position, Vector3.up);
             bool near = Poke.Near(rt, new Rect(-0.5f, -0.5f, 1f, 1f), mr);
             bool touch = Poke.Touch(rt, new Rect(-0.5f, -0.5f, 1f, 1f), mr);
@@ -404,8 +404,8 @@ namespace WarTable.Game
             // 11-10 用户：面板要离玩家近、伸手就能点 → 放在玩家左前方：沙盘“远离玩家”的方向往左转 LegendYaw 度、离眼睛水平 LegendDist，
             // 高度抬到那个方向上沙盘轮廓之上（不挡部队），最低不低于桌面上方一点。方向按沙盘算（不跟头转），只有距离按眼睛位置算
             var e = eye.position;
-            var away = -board.forward; away.y = 0; away = away.sqrMagnitude < 1e-4f ? Vector3.forward : away.normalized;
-            var left = board.right; left.y = 0; left = left.sqrMagnitude < 1e-4f ? Vector3.left : left.normalized;   // 沙盘本地 +x = 玩家左手边
+            var away = -board.forward * BoardMap.Near; away.y = 0; away = away.sqrMagnitude < 1e-4f ? Vector3.forward : away.normalized;
+            var left = board.right * BoardMap.Near; left.y = 0; left = left.sqrMagnitude < 1e-4f ? Vector3.left : left.normalized;   // 沙盘本地 +x = 玩家左手边（红方反过来）
             float a = LegendYaw * Mathf.Deg2Rad;
             var dir = (away * Mathf.Cos(a) + left * Mathf.Sin(a)).normalized;
             var fwd = eye.forward; fwd.y = 0; fwd = fwd.sqrMagnitude < 1e-4f ? away : fwd.normalized;

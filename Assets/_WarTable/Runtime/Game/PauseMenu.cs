@@ -6,13 +6,14 @@ using WarTable.XR;
 namespace WarTable.Game
 {
     /// <summary>
-    /// 状态栏和木框圆章共用暂停菜单。返回主菜单与退出应用分开，后者需要二次确认。
+    /// 状态栏和木框圆章共用暂停菜单：继续 / 指挥方式（自动作战 ⇄ 亲自指挥）/ 返回主菜单 / 退出游戏。退出游戏需要二次确认，菜单里只有这一个退出。
     /// 暂停键 / 菜单正在被看着或被捏住时，这一捏不传给战场（不会误选部队、误划线）。编辑器里 Esc = 暂停 / 继续。
     /// </summary>
     [DefaultExecutionOrder(-50)] // MRInput 之后、地图和战场之前消费点击
     public class PauseMenu : MonoBehaviour
     {
-        public enum Action { Resume, Camp, Quit }
+        /// <summary>12-15：加「指挥方式」（自动作战 / 亲自指挥切换）和「退出游戏」。追加在末尾，旧场景里序列化的 0/1 不变。</summary>
+        public enum Action { Resume, Camp, Mode, Quit }
         public RectTransform HudButton { get; set; }
         public bool HudHot { get; private set; }
         public bool ConfirmingQuit { get; private set; }
@@ -25,6 +26,7 @@ namespace WarTable.Game
             public Rect hit;
             public Renderer highlight;
             public GameObject zh, en;
+            [Tooltip("第二套字（指挥方式：手动时显示「自动作战」）")] public GameObject zhAlt, enAlt;
             public Renderer[] texts;
             [System.NonSerialized] public Text label;
             [HideInInspector] public float hover;
@@ -40,7 +42,9 @@ namespace WarTable.Game
         [Tooltip("暂停键大小（贴在沙盘木框上）")] public float btnSize = 0.045f;
         public Transform board;
 
-        /// <summary>继续、返回主菜单或确认退出。</summary>
+        /// <summary>这一项是否显示第二套字（WarGame 设置：手动指挥时「指挥方式」写「自动作战」）。</summary>
+        public System.Func<Action, bool> UseAlt;
+        /// <summary>继续、切换指挥方式、返回主菜单或确认退出。</summary>
         public event System.Action<Action> OnPick;
         /// <summary>打开 / 关上暂停菜单（WarGame 据此暂停战场）。</summary>
         public event System.Action<bool> OnToggle;
@@ -75,23 +79,25 @@ namespace WarTable.Game
         // 复用场景生成器的票根，已有场景和打包时重建的场景均生效。
         void BuildExitOptions()
         {
-            if (items == null || System.Array.Exists(items, i => i.action == Action.Quit)) return;
-            var camp = System.Array.Find(items, i => i.action == Action.Camp);
-            if (camp == null || !camp.root || !camp.highlight) return;
-            var copy = Instantiate(camp.root, panel, false);
-            copy.name = "Item_Quit";
-            copy.localPosition = new Vector3(.012f, camp.root.localPosition.y - .061f, camp.root.localPosition.z);
-            copy.localRotation = Quaternion.Euler(0, 0, -2);
-            var quit = new Item { root = copy, action = Action.Quit, hit = camp.hit,
-                highlight = copy.GetChild(camp.highlight.transform.GetSiblingIndex()).GetComponent<Renderer>() };
-            foreach (var word in new[] { camp.zh, camp.en })
-                if (word) copy.GetChild(word.transform.GetSiblingIndex()).gameObject.SetActive(false);
-            System.Array.Resize(ref items, items.Length + 1);
-            items[^1] = quit;
+            if (items == null || System.Array.Exists(items, i => i.label)) return;
+            if (!System.Array.Exists(items, i => i.action == Action.Quit))   // 旧场景只有两项时，复制「回营」票根当「退出游戏」；新场景（12-15 四项）已带，不重复
+            {
+                var camp = System.Array.Find(items, i => i.action == Action.Camp);
+                if (camp == null || !camp.root || !camp.highlight) return;
+                var copy = Instantiate(camp.root, panel, false);
+                copy.name = "Item_Quit";
+                copy.localPosition = new Vector3(.012f, camp.root.localPosition.y - .061f, camp.root.localPosition.z);
+                copy.localRotation = Quaternion.Euler(0, 0, -2);
+                var quit = new Item { root = copy, action = Action.Quit, hit = camp.hit,
+                    highlight = copy.GetChild(camp.highlight.transform.GetSiblingIndex()).GetComponent<Renderer>() };
+                foreach (var word in new[] { camp.zh, camp.en })
+                    if (word) copy.GetChild(word.transform.GetSiblingIndex()).gameObject.SetActive(false);
+                System.Array.Resize(ref items, items.Length + 1);
+                items[^1] = quit;
+            }
             foreach (var it in items)
             {
-                if (it.zh) it.zh.SetActive(false);
-                if (it.en) it.en.SetActive(false);
+                foreach (var word in new[] { it.zh, it.en, it.zhAlt, it.enAlt }) if (word) word.SetActive(false);
                 var go = new GameObject("Label", typeof(RectTransform), typeof(Canvas), typeof(Text));
                 var rect = (RectTransform)go.transform;
                 rect.SetParent(it.root, false);
@@ -122,15 +128,23 @@ namespace WarTable.Game
             {
                 it.hover = 0;
                 if (!it.label) continue;
-                it.root.gameObject.SetActive(!confirm || it.action != Action.Quit);
-                it.label.text = it.action switch
-                {
-                    Action.Resume => confirm ? (zh ? "取消" : "CANCEL") : (zh ? "继续" : "RESUME"),
-                    Action.Camp => confirm ? (zh ? "确认退出游戏" : "QUIT NOW") : (zh ? "返回主菜单" : "MAIN MENU"),
-                    _ => zh ? "退出游戏" : "QUIT GAME"
-                };
+                it.root.gameObject.SetActive(!confirm || it.action == Action.Resume || it.action == Action.Camp);
+                it.label.text = LabelText(it.action);
                 it.label.color = TextIdle;
             }
+        }
+
+        string LabelText(Action action)
+        {
+            bool zh = Loc.Current == Loc.Lang.Zh, confirm = ConfirmingQuit;
+            return action switch
+            {
+                Action.Resume => confirm ? (zh ? "取消" : "CANCEL") : (zh ? "继续" : "RESUME"),
+                Action.Camp => confirm ? (zh ? "确认退出游戏" : "QUIT NOW") : (zh ? "返回主菜单" : "MAIN MENU"),
+                // 自动作战时写「亲自指挥」（按了切到手动），手动时写「自动作战」
+                Action.Mode => UseAlt != null && UseAlt(Action.Mode) ? (zh ? "自动作战" : "AUTO BATTLE") : (zh ? "亲自指挥" : "TAKE COMMAND"),
+                _ => zh ? "退出游戏" : "QUIT GAME"
+            };
         }
 
         void Select(Action action)
@@ -156,7 +170,7 @@ namespace WarTable.Game
         {
             if (!(mr && mr.Active) && FlyCam.On)
                 return ViewClear.DesktopCenterBelow(eye, follow.distance, 0.01f);
-            return ViewClear.Below(eye, follow.distance, 0.16f, 0.18f, 0.12f, 0.08f);
+            return ViewClear.Below(eye, follow.distance, 0.16f, 0.21f, 0.12f, 0.08f);   // 11-17 拼贴版式：上到月轮顶 +0.16；12-15 四项后下到碎纸片底 −0.21
         }
 
         public void Toggle()
@@ -197,7 +211,7 @@ namespace WarTable.Game
             {
                 float s = board.lossyScale.x;
                 float hx = (BoardMap.HalfX * BoardMap.Yard + 0.05f), hz = (BoardMap.HalfZ * BoardMap.Yard + 0.05f);
-                var lp = board.TransformPoint(new Vector3(hx + 0.03f, 0.05f, hz + 0.03f));   // 左前角（玩家左手边、近边）
+                var lp = board.TransformPoint(BoardMap.NearLocal(new Vector3(hx + 0.03f, 0.05f, hz + 0.03f)));   // 左前角（玩家左手边、近边）
                 button.position = lp;
                 var face = lp - eye.position; face.y = 0;
                 if (face.sqrMagnitude > 1e-4f) button.rotation = Quaternion.LookRotation(face.normalized, Vector3.up);
@@ -303,8 +317,15 @@ namespace WarTable.Game
                 else if (it.texts != null) foreach (var r in it.texts) if (r) { r.GetPropertyBlock(mpb); mpb.SetColor(ColorId, col); r.SetPropertyBlock(mpb); }
             }
             bool zh = Loc.Current == Loc.Lang.Zh;
-            foreach (var it in items) if (!it.label) { if (it.zh && it.zh.activeSelf != zh) it.zh.SetActive(zh); if (it.en && it.en.activeSelf == zh) it.en.SetActive(!zh); }
+            foreach (var it in items)
+            {
+                if (it.label) { var t = LabelText(it.action); if (it.label.text != t) it.label.text = t; continue; }
+                bool alt = (it.zhAlt || it.enAlt) && UseAlt != null && UseAlt(it.action);
+                Show(it.zh, zh && !alt); Show(it.en, !zh && !alt); Show(it.zhAlt, zh && alt); Show(it.enAlt, !zh && alt);
+            }
         }
+
+        static void Show(GameObject go, bool on) { if (go && go.activeSelf != on) go.SetActive(on); }
 
         static bool HitSphere(Ray r, Vector3 c, float rad)
         {

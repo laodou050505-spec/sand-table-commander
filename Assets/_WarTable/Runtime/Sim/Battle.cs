@@ -349,6 +349,18 @@ namespace WarTable.Sim
         /// <summary>根据 Id 查找战斗员。</summary>
         public Agent? Get(int id) => byId.TryGetValue(id, out var a) ? a : null;
 
+        /// <summary>
+        /// 12-15 精英「援军」词缀：开局前把这名兵撤回后备（不在场上、不计入初始兵力），
+        /// 之后由增援逻辑在前线减半时从 SpawnLine 分批补上（调用方负责设 FieldCap）。只在布阵前调用。
+        /// </summary>
+        public void HoldInReserve(Agent a)
+        {
+            if (!Agents.Remove(a)) return;
+            byId.Remove(a.Id);
+            Initial[a.Team]--;
+            Reserves[a.Team].Add(a.Troop.Id);
+        }
+
         /// <summary>返回存活且未离场的指定队伍战斗员。</summary>
         public List<Agent> Alive(int team)
         {

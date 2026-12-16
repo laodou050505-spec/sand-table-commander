@@ -103,6 +103,8 @@ namespace WarTable.EditorTools
             // 风格页：剑盾 / 铁誓 / 硝烟 在左，星尘 / 深空 / 返回 在右
             ("era0", new Vector3(0.202f, 0.126f, 0.13f), 0.078f, -8f), ("era1", new Vector3(0.218f, 0.042f, 0.12f), 0.066f, 5f), ("era2", new Vector3(0.21f, -0.042f, 0.145f), 0.066f, -4f),
             ("era3", new Vector3(-0.219f, 0.108f, 0.125f), 0.068f, 8f), ("era4", new Vector3(-0.228f, 0.024f, 0.15f), 0.066f, -4f), ("back", new Vector3(-0.186f, -0.058f, 0.135f), 0.07f, 4f),
+            // 12-15 演示页：推塔 / 沙盘对战 在左，返回 在右
+            ("moba", new Vector3(0.21f, 0.1f, 0.13f), 0.07f, -6f), ("skirmish", new Vector3(0.22f, 0.0f, 0.12f), 0.07f, 5f), ("back", new Vector3(-0.19f, 0.03f, 0.14f), 0.07f, -4f),
         };
         /// <summary>
         /// 11-19 晚 主菜单六项排成放射状（用户：“六个标签要指向中心，别乱”“风格的位置要是演示”“注意它们之间的位置、玩家的视角”）：
@@ -139,6 +141,11 @@ namespace WarTable.EditorTools
         {
             (1, 30f, 0.054f, 0.150f, -15f), (1, 1f, 0.050f, 0.142f, -5f), (1, -27f, 0.050f, 0.150f, 9f),
             (-1, 24f, 0.052f, 0.146f, 14f), (-1, -3f, 0.050f, 0.148f, 4f), (-1, -31f, 0.050f, 0.144f, -11f),
+        };
+        /// <summary>12-15 演示页（推塔 / 沙盘对战 | 返回）：两张大的在左上 / 左下，返回在右边正中，排法同 Fan。</summary>
+        static readonly (int side, float deg, float h, float rin, float tilt)[] FanDemo =
+        {
+            (1, 16f, 0.058f, 0.148f, -9f), (1, -14f, 0.058f, 0.146f, 7f), (-1, 2f, 0.050f, 0.144f, -4f),
         };
         static Dictionary<string, (float zh, float en)> shardW;
         /// <summary>主菜单六张纸片按语言的整张宽（像素，含阴影边）：Tools/cover_shards.json 的 w_zh / w_en。</summary>
@@ -431,6 +438,10 @@ namespace WarTable.EditorTools
                 (MenuCover.Action.EraPick, "word_xingchen", "menu_xingchen", 0f, 0f, 0f),
                 (MenuCover.Action.EraPick, "word_shenkong", "menu_shenkong", 0f, 0f, 0f),   // 11-13 第五个风格：深空（Settings.EraReady[4] 为 false 时点了只亮“敬请期待”）
                 (MenuCover.Action.Back, "word_fanhui", "menu_back", 0f, 0f, 0f),
+                // 12-15 演示页（第 3 页）：推塔（原单局人机）/ 沙盘对战 / 返回（只有拼贴封面用纸片；旧版式的立体字暂借“演示”）
+                (MenuCover.Action.Moba, "word_yanshi", "menu_demo", 0f, 0f, 0f),
+                (MenuCover.Action.Skirmish, "word_yanshi", "menu_demo", 0f, 0f, 0f),
+                (MenuCover.Action.Back, "word_fanhui", "menu_back", 0f, 0f, 0f),
             };
             var curMat = Pbr("M_C6_MenuCurrent", L.collage ? new Color(0.89f, 0.72f, 0.42f) : new Color(0.78f, 0.2f, 0.14f), 0f, 0.35f, 3050);   // “当前 / 敬请期待”：拼贴封面里是黄铜色（原来朱红）
             var plaque = L.collage ? Tex("fx_ticket") : null; var plaqueHi = L.collage ? Tex("fx_ticket_hi") : null;
@@ -443,11 +454,12 @@ namespace WarTable.EditorTools
             var txt = Pbr("M_C6_MenuText", new Color(0.9f, 0.86f, 0.78f), 0f, 0.35f, 3050);
             const int MainCount = 6;       // 主菜单项数（11-10 加“时代”，11-19 加“演示”）
             const int SettingsCount = 5;   // 语言 / 战速 / 暗度 / 重新定位 / 返回
+            const int EraCount = 6;        // 五个风格 / 返回
             for (int i = 0; i < menu.Length; i++)
             {
                 var m = menu[i];
-                int page = i < MainCount ? 0 : i < MainCount + SettingsCount ? 1 : 2;
-                int slot = page == 0 ? i : page == 1 ? i - MainCount : i - MainCount - SettingsCount;
+                int page = i < MainCount ? 0 : i < MainCount + SettingsCount ? 1 : i < MainCount + SettingsCount + EraCount ? 2 : 3;
+                int slot = page == 0 ? i : page == 1 ? i - MainCount : page == 2 ? i - MainCount - SettingsCount : i - MainCount - SettingsCount - EraCount;
                 var it = new GameObject("Item_" + m.a).transform; it.SetParent(root, false);
                 if (L.collage)
                 {
@@ -456,7 +468,7 @@ namespace WarTable.EditorTools
                     {
                         // 放射状（见 Fan / FanSettings / FanEra）：项的原点 = 内端（锚点），纸片沿射线往外伸；翻页时从主角身边往外长出来
                         // 11-19 晚 用户：“其他页也要像标题页一样，按钮都朝向中心” → 三页都这样排
-                        var fs = (page == 0 ? Fan : page == 1 ? FanSettings : FanEra)[slot]; float a = fs.deg * Mathf.Deg2Rad, kk = fs.h / px.h;
+                        var fs = (page == 0 ? Fan : page == 1 ? FanSettings : page == 2 ? FanEra : FanDemo)[slot]; float a = fs.deg * Mathf.Deg2Rad, kk = fs.h / px.h;
                         var outDir = new Vector3(fs.side * Mathf.Cos(a), Mathf.Sin(a), 0f);
                         it.localPosition = new Vector3(0f, FanCY, FanZ + slot * Lz) + outDir * fs.rin;
                         it.localRotation = Quaternion.Euler(0f, 0f, -fs.tilt);

@@ -105,7 +105,8 @@ namespace WarTable.Campaign
         public static readonly string[] PlayerTroops = { "kd_guard", "kd_footman", "kd_spearman", "kd_halberdier", "kd_swordsman", "kd_hammer", "kd_archer", "kd_crossbow", "kd_knight" };
         public const int MaxTier = 2, MaxCap = 25;
         public static bool IsBattle(NodeKind kind) => kind is not (NodeKind.Supply or NodeKind.Armory or NodeKind.Ruins);
-        public static int EliteTrait(MapNode n) => n.kind == NodeKind.Elite ? 1 + n.seed % 2 : 0;
+        // 精英词缀：1 重甲 / 2 悍卒（加血）/ 3 援军（2/3 兵力在后线分批赶到）/ 4 夜袭（暗夜作战，敌军士气更高）
+        public static int EliteTrait(MapNode n) => n.kind == NodeKind.Elite ? 1 + n.seed % 4 : 0;
         public static int MaxDifficulty(int honor) => Mathf.Clamp(honor / 30, 0, 3);
         static IEnumerable<string> Recruits(RunState run) => RecruitPool.Take(1 + run.honor / 10);
         static IEnumerable<string> AvailableRelics(RunState run) =>
@@ -343,8 +344,13 @@ namespace WarTable.Campaign
             if (run.skills.Count < 2)
                 foreach (var skill in new[] { "rally", "rush" }.Take(1 + run.honor / 5))
                     if (!run.skills.Contains(skill)) pool.Add(new Reward { kind = RewardKind.Skill, relic = skill });
-            foreach (var c in run.captains.Where(c => !c.veteran))
-                pool.Add(new Reward { kind = RewardKind.Captain, troop = c.group });
+            for (int ci = 0; ci < run.captains.Count; ci++)
+            {
+                var c = run.captains[ci];
+                if (!string.IsNullOrEmpty(c.trait) || c.veteran) continue;
+                // 队长特性按节点种子定（不动下面抽卡用的随机序列）
+                pool.Add(new Reward { kind = RewardKind.Captain, troop = c.group, relic = CaptainRecord.Traits[(int)((uint)(node.seed * 31 + ci * 7) % CaptainRecord.Traits.Length)] });
+            }
             foreach (var r in AvailableRelics(run)) pool.Add(new Reward { kind = RewardKind.Relic, relic = r });
             // 军械库优先给本轮尚未取得的纹章和技能。已集齐时依次补晋升、新兵种、星晶和补员。
             if (node.kind == NodeKind.Armory)
@@ -394,7 +400,11 @@ namespace WarTable.Campaign
                 case RewardKind.Skill: if (run.skills.Count < 2 && !run.skills.Contains(r.relic)) run.skills.Add(r.relic); break;
                 case RewardKind.Captain:
                     var c = run.captains.Find(x => x.group == r.troop);
-                    if (c != null) c.veteran = true;
+                    if (c != null)
+                    {
+                        c.trait = string.IsNullOrEmpty(r.relic) ? "steadfast" : r.relic;
+                        if (c.trait == "steadfast") c.veteran = true;
+                    }
                     break;
                 case RewardKind.Crystals: run.crystals += r.n; break;
             }
@@ -567,6 +577,7 @@ namespace WarTable.Campaign
                     r.version = 2;
                     r.cap = Mathf.Clamp(r.cap, 20, CampaignRules.MaxCap);
                     r.captains ??= new(); r.skills ??= new(); r.formation ??= new();
+                    foreach (var cap in r.captains) { cap.trait ??= ""; if (cap.veteran && cap.trait == "") cap.trait = "steadfast"; }   // 旧存档：老兵队长 = 坚定
                     r.choices ??= new(); r.failed ??= new();
                     return r;
                 }

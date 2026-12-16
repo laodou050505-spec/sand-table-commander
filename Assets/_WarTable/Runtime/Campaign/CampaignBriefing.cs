@@ -59,8 +59,22 @@ namespace WarTable.Campaign
                 NodeKind.Outpost => zh ? "据点" : "OUTPOST",
                 NodeKind.Siege => zh ? "攻城" : "SIEGE",
                 NodeKind.Boss => zh ? "章节首领" : "BOSS",
-                NodeKind.Elite => CampaignRules.EliteTrait(n) == 1
-                    ? (zh ? "精英 · 强甲" : "ARMORED ELITE") : (zh ? "精英 · 强壮" : "HARDY ELITE"),
+                NodeKind.Elite => CampaignRules.EliteTrait(n) switch
+                {
+                    1 => zh ? "精英 · 强甲" : "ARMORED ELITE",
+                    2 => zh ? "精英 · 强壮" : "HARDY ELITE",
+                    3 => zh ? "精英 · 援军" : "REINFORCED ELITE",
+                    _ => zh ? "精英 · 夜袭" : "NIGHT RAID"
+                },
+                // 第 1 章前 5 层是教学节点，标题写这一仗教什么
+                NodeKind.Battle when run.chapter == 0 && n.layer < 5 => n.layer switch
+                {
+                    0 => zh ? "行军 · 移动" : "MARCH",
+                    1 => zh ? "遭遇 · 进攻" : "ATTACK",
+                    2 => zh ? "会战 · 全军令" : "ARMY ORDERS",
+                    3 => zh ? "侧翼 · 盾墙与包抄" : "FLANKING",
+                    _ => zh ? "分兵 · 小队令" : "SQUAD ORDERS"
+                },
                 _ => zh ? "遭遇战" : "BATTLE"
             };
             string detail = n.kind switch
@@ -68,7 +82,12 @@ namespace WarTable.Campaign
                 NodeKind.Outpost => zh ? "夺取后每场胜利额外获得 3 星晶" : "+3 crystals per future win",
                 NodeKind.Siege => zh ? "破门或登城，击溃守军" : "Breach the gates or climb the walls",
                 NodeKind.Boss => zh ? "击败首领即可获胜 · 双倍星晶" : "Defeat the boss · Double crystals",
-                NodeKind.Elite => zh ? $"主力为{main} · 星晶 ×1.5" : $"{main} · 1.5x crystals",
+                NodeKind.Elite => CampaignRules.EliteTrait(n) switch
+                {
+                    3 => zh ? $"敌军分批增援 · 主力为{main} · 星晶 ×1.5" : $"Foes arrive in waves · {main} · 1.5x crystals",
+                    4 => zh ? $"夜间作战，敌军士气更高 · 星晶 ×1.5" : $"Night battle, bold foes · 1.5x crystals",
+                    _ => zh ? $"主力为{main} · 星晶 ×1.5" : $"{main} · 1.5x crystals"
+                },
                 _ => zh ? $"主力为{main} · 胜后三选一" : $"{main} · Choose 1 of 3 rewards"
             };
             return (zh ? $"{kind}  ·  敌军 {count} 人" : $"{kind}  ·  {count} foes", detail);

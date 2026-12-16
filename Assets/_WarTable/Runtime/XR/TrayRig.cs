@@ -85,7 +85,7 @@ namespace WarTable.XR
         public Vector3 Handle(int side)
         {
             float hz = BoardMap.HalfZ * BoardMap.Yard + 0.05f;
-            return board.TransformPoint(new Vector3(side == 0 ? 0.2f : -0.2f, 0.025f, hz));
+            return board.TransformPoint(BoardMap.NearLocal(new Vector3(side == 0 ? 0.2f : -0.2f, 0.025f, hz)));
         }
 
         /// <summary>这一侧的手正靠在把手上（界面层把把手提亮）。</summary>
@@ -171,7 +171,7 @@ namespace WarTable.XR
         {
             var h = input.Head;
             var local = LocalOf(x, z) * (BoardMap.BoardScale * scale);
-            return new Vector3(h.x, FloorY() - liftMeters, h.z) - Quaternion.Euler(0f, yaw, 0f) * local;
+            return new Vector3(h.x, FloorY() - liftMeters, h.z) - Quaternion.Euler(0f, yaw + FlipYaw, 0f) * local;
         }
 
         /// <summary>亲临 2.0：在城头 4m 俯瞰与 1.7m 贴地随军之间 0.6s 平滑垂直升降切换（不转向防晕）。</summary>
@@ -252,7 +252,7 @@ namespace WarTable.XR
                 Mode = ScaleMode.Immersive;
                 Overlook = true;
                 // 亲临 2.0：默认站在蓝方内城门楼上方高点 (0, 44.0) 俯瞰己方防线与三路主战场
-                Pose = new TrayPose { pos = PosFor(0, 44.0, yaw, s, OverlookLift), yaw = yaw, scale = s };
+                Pose = new TrayPose { pos = PosFor(0, 44.0 * BoardMap.Near, yaw, s, OverlookLift), yaw = yaw, scale = s };
                 Apply();
             }
             else
@@ -451,11 +451,27 @@ namespace WarTable.XR
             Apply();
         }
 
+        /// <summary>12-15 局域网红方：沙盘整体转 180°，让红方阵地（模拟 −z）落在玩家这一侧。Pose 仍按“玩家一侧 = 本地 +z”记。</summary>
+        static float FlipYaw => BoardMap.Near < 0 ? 180f : 0f;
+        bool flipped;
+
+        /// <summary>BoardMap.Near 变了就把沙盘转过来（头显里重新摆一次；编辑器里绕沙盘中心转）。</summary>
+        public void SyncFlip()
+        {
+            bool want = BoardMap.Near < 0;
+            if (!board || want == flipped) return;
+            flipped = want;
+            if (xr && hadPose) Apply();
+            else board.RotateAround(board.position, Vector3.up, 180f);
+            Debug.Log($"[WT-IN] board-flip {(want ? "red" : "blue")}");
+        }
+
         void Apply()
         {
             var p = Pose;
+            flipped = BoardMap.Near < 0;
             // 放大模式没有托盘底座：沙盘地面直接贴着地板
-            board.SetPositionAndRotation(p.pos + Vector3.up * (Immersive ? 0f : lift * p.scale), p.Rot);
+            board.SetPositionAndRotation(p.pos + Vector3.up * (Immersive ? 0f : lift * p.scale), p.Rot * Quaternion.Euler(0f, FlipYaw, 0f));
             board.localScale = Vector3.one * (BoardMap.BoardScale * p.scale);
             if (sun) sun.rotation = p.Rot * sunLocal;
         }

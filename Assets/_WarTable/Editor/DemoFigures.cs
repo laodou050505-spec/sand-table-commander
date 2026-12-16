@@ -204,8 +204,75 @@ namespace WarTable.EditorTools
             return m != null && m.Length > 2 && m[1] == '_' ? m.Substring(2) : m;
         }
         /// <summary>时代的资源前缀：哥特 g_、未来 f_（11-12）、原版没有。</summary>
-        public static string EraPrefix(string era) => era == "gothic" ? "g_" : era == "future" ? "f_" : era == "modern" ? "m_" : era == "space" ? "s_" : "";
-        public static string PrefabPath(string id, string era) => era == null ? $"{PrefabDir}/{id}.prefab" : $"{PrefabDir}/{char.ToUpper(era[0]) + era.Substring(1)}/{id}.prefab";
+        public static string EraPrefix(string era) => era == "gothic" ? "g_" : era == "future" ? "f_" : era == "modern" ? "m_" : era == "space" ? "s_" : era == Skin ? "sk_" : "";
+        public static string PrefabPath(string id, string era) => era == null ? $"{PrefabDir}/{id}.prefab"
+            : era == Skin ? $"{SkinPrefabDir}/{id}.prefab"
+            : $"{PrefabDir}/{char.ToUpper(era[0]) + era.Substring(1)}/{id}.prefab";
+
+        /// <summary>12-15 军需处现成皮肤：模型 troops/sk_&lt;兵种&gt;（Tripo P2 + Grim 组装，骨骼 / 动作 / 挂点同原模），
+        /// 预制体直接出到 Resources/Skins（Campaign.SkinCatalog 按兵种名加载）。武器、盾、坐骑沿用原版。</summary>
+        public const string Skin = "skin";
+        public const string SkinPrefabDir = "Assets/_WarTable/Resources/Skins";
+
+        [MenuItem("WarTable/皮肤：生成现成皮肤预制体")]
+        public static void BuildSkins()
+        {
+            AssetDatabase.Refresh();
+            int n = 0; var miss = new List<string>();
+            foreach (var id in WarTable.Campaign.SkinCatalog.Troops)
+            {
+                if (!File.Exists($"{Dir}/troops/sk_{id}.fbx")) { miss.Add(id); continue; }
+                MatchTextureImport($"{Dir}/troops/{id}_tex", $"{Dir}/troops/sk_{id}_tex");
+                if (Build(id, Skin)) { n++; SkinMaterial(id); } else miss.Add(id);
+            }
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[DemoFigures] 现成皮肤预制体 {n} 个；没有模型的兵种：{string.Join(", ", miss)}");
+        }
+
+        /// <summary>皮肤材质跟写实兵种统一：轻压饱和 0.06（同 GrimDioramaOverhaul 对写实兵种的处理），
+        /// 贴图 Alpha 里烘焙了材质分区遮罩（skins_20261215/&lt;兵种&gt;/matmask.txt）→ 打开 _ClothMask，定制皮肤的布料染色（_ClothTint）才生效。</summary>
+        static void SkinMaterial(string id)
+        {
+            var m = AssetDatabase.LoadAssetAtPath<Material>($"Assets/_WarTable/Art/Materials/M_Demo_sk_{id}.mat");
+            if (!m) { Debug.LogWarning($"[DemoFigures] 皮肤材质缺失 {id}"); return; }
+            var bm = m.HasProperty("_BaseMap") ? m.GetTexture("_BaseMap") : null;
+            var ti = bm ? AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(bm)) as TextureImporter : null;
+            bool mask = ti != null && ti.DoesSourceTextureHaveAlpha() && File.Exists($"ArtSource/Grim/skins_20261215/{id}/matmask.txt");
+            if (mask && (ti.alphaIsTransparency || ti.alphaSource != TextureImporterAlphaSource.FromInput))
+            {
+                ti.alphaIsTransparency = false; ti.alphaSource = TextureImporterAlphaSource.FromInput; ti.SaveAndReimport();
+            }
+            // 不开 _MatMask：分区 PBR 会把贴图画好的暗钢照成亮银（黑曜禁卫变银甲）；只开 _ClothMask 让定制染色生效
+            if (m.HasProperty("_MatMask")) m.SetFloat("_MatMask", 0f);
+            if (m.HasProperty("_ClothMask")) m.SetFloat("_ClothMask", mask ? 1f : 0f);
+            if (m.HasProperty("_Desat")) m.SetFloat("_Desat", 0.06f);
+            EditorUtility.SetDirty(m);
+            AssetDatabase.SaveAssetIfDirty(m);
+            if (!mask) Debug.LogWarning($"[DemoFigures] 皮肤 {id} 没有材质分区遮罩，定制皮肤染色不会生效");
+        }
+
+        /// <summary>皮肤贴图照原兵种贴图的导入设置（尺寸上限、Android ASTC 覆盖）。</summary>
+        static void MatchTextureImport(string srcDir, string dstDir)
+        {
+            if (!Directory.Exists(srcDir) || !Directory.Exists(dstDir)) return;
+            var src = Directory.GetFiles(srcDir, "Color_*.png").Select(p => AssetImporter.GetAtPath(p.Replace('\\', '/')) as TextureImporter).FirstOrDefault(t => t);
+            if (!src) return;
+            foreach (var p in Directory.GetFiles(dstDir, "*.png"))
+            {
+                var ti = AssetImporter.GetAtPath(p.Replace('\\', '/')) as TextureImporter;
+                if (!ti) continue;
+                ti.maxTextureSize = src.maxTextureSize;
+                foreach (var plat in new[] { "Android", "Standalone" })
+                {
+                    var s = src.GetPlatformTextureSettings(plat);
+                    if (!s.overridden) continue;
+                    var d = ti.GetPlatformTextureSettings(plat);
+                    d.overridden = true; d.format = s.format; d.maxTextureSize = s.maxTextureSize; d.compressionQuality = s.compressionQuality;
+                    ti.SetPlatformTextureSettings(d);
+                }
+                ti.SaveAndReimport();
+            }
+        }
 
         /// <summary>
         /// 哥特时代的装备（11-11 用户：哥特和原来太像，武器要配上）：原版道具名 → 哥特版（原型 props/g_*，握点 / 长度同原版，模拟不变）。

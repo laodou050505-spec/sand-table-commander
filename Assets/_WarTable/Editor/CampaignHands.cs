@@ -364,7 +364,9 @@ namespace WarTable.EditorTools
             Check(peak>0 && moved.Count>0 && changed.Count>0 && motions.Count>3,"FX and character animation");
         }
 
-        static IEnumerator Play()
+        static IEnumerator Play() => CampaignSmoke.AutoCampaign(PlayBody());   // 教学关固定手动，本测试验自动流程
+
+        static IEnumerator PlayBody()
         {
             yield return null;
             g = UnityEngine.Object.FindAnyObjectByType<WarGame>();

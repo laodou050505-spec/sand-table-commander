@@ -190,7 +190,8 @@ namespace WarTable.EditorTools
             return n;
         }
 
-        static bool GrimTroop(string id) => System.IO.File.Exists($"ArtSource/Grim/chars/models/{id}/assembled.txt")
+        static bool GrimTroop(string id) => id.StartsWith("sk_")   // 12-15 军需处现成皮肤（skins_20261215，写实 P2）
+                                            || System.IO.File.Exists($"ArtSource/Grim/chars/models/{id}/assembled.txt")
                                             || System.IO.File.Exists($"ArtSource/GrimMJ/chars/models/{id}/assembled.txt")
                                             || System.IO.File.Exists($"ArtSource/Grim/models/{id}/assembled.txt");   // 兵器
 
@@ -314,12 +315,21 @@ namespace WarTable.EditorTools
         {
             var bm = m.HasProperty("_BaseMap") ? m.GetTexture("_BaseMap") : null;
             var ti = bm ? AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(bm)) as TextureImporter : null;
-            bool hasMask = ti != null && ti.DoesSourceTextureHaveAlpha() && System.IO.File.Exists($"ArtSource/Grim/chars/models/{id}/matmask.txt");
+            // 现成皮肤 sk_<兵种> 的遮罩在 skins_20261215/<兵种>/
+            string maskTxt = id.StartsWith("sk_") ? $"ArtSource/Grim/skins_20261215/{id.Substring(3)}/matmask.txt" : $"ArtSource/Grim/chars/models/{id}/matmask.txt";
+            bool hasMask = ti != null && ti.DoesSourceTextureHaveAlpha() && System.IO.File.Exists(maskTxt);
             if (hasMask && (ti.alphaIsTransparency || ti.alphaSource != TextureImporterAlphaSource.FromInput))
             {
                 ti.alphaIsTransparency = false;          // 否则 Unity 会把 Alpha=0（钢）处的颜色当透明边去膨胀改写
                 ti.alphaSource = TextureImporterAlphaSource.FromInput;
                 ti.SaveAndReimport();
+            }
+            if (id.StartsWith("sk_"))
+            {
+                // 现成皮肤：不开分区 PBR（会把暗钢照成亮银），只开布料染色（见 DemoFigures.SkinMaterial）
+                m.SetFloat("_MatMask", 0f);
+                if (m.HasProperty("_ClothMask")) m.SetFloat("_ClothMask", hasMask ? 1f : 0f);
+                return hasMask;
             }
             m.SetFloat("_MatMask", hasMask ? 1f : 0f);
             return hasMask;
