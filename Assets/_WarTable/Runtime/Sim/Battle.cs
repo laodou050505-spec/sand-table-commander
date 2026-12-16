@@ -349,6 +349,18 @@ namespace WarTable.Sim
         /// <summary>根据 Id 查找战斗员。</summary>
         public Agent? Get(int id) => byId.TryGetValue(id, out var a) ? a : null;
 
+        /// <summary>
+        /// 12-15 精英「援军」词缀：开局前把这名兵撤回后备（不在场上、不计入初始兵力），
+        /// 之后由增援逻辑在前线减半时从 SpawnLine 分批补上（调用方负责设 FieldCap）。只在布阵前调用。
+        /// </summary>
+        public void HoldInReserve(Agent a)
+        {
+            if (!Agents.Remove(a)) return;
+            byId.Remove(a.Id);
+            Initial[a.Team]--;
+            Reserves[a.Team].Add(a.Troop.Id);
+        }
+
         /// <summary>返回存活且未离场的指定队伍战斗员。</summary>
         public List<Agent> Alive(int team)
         {
@@ -919,7 +931,7 @@ namespace WarTable.Sim
                 if (a.Stealthed) a.AmbushReadyUntil = Time + 2.6;
             }
 
-            // 1.5) 自动对线兵线（轻 RTS 模式下默认 AutoWaveEnabled=false，彻底零自动小兵）
+            // 1.5) 单机自动对战的两路小兵。战役和对称排位不启用。
             if (Moba.AutoWaveEnabled && Winner == null && Time >= Moba.NextWaveTime)
             {
                 Moba.WaveCount++;
@@ -929,7 +941,7 @@ namespace WarTable.Sim
                 {
                     var kp = team == 0 ? keep0 : keep1;
                     if (kp == null || kp.Destroyed) continue;
-                    int aliveCount = CountAlive(team, excludeRouted: true);
+                    int aliveCount = CountAlive(team, excludeRouted: false);
                     int myTowers = Moba.AliveTowers(team), foeTowers = Moba.AliveTowers(1 - team);
                     bool disadvantaged = myTowers < foeTowers;
                     double yaw = team == 0 ? 0.0 : Math.PI;

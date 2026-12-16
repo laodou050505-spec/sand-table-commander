@@ -21,11 +21,14 @@ namespace WarTable.Command
     /// </summary>
     public class BattleCommand
     {
-        public const int Me = 0, Foe = 1;
+        /// <summary>本机玩家指挥哪一队：单机恒为 0（蓝）；局域网对战里客户端是 1（红），见 Net.LanSession。</summary>
+        public static int Me => LocalTeam;
+        public static int Foe => 1 - LocalTeam;
+        public static int LocalTeam = 0;
         public static readonly string[] AllGroups = { Groups.Inf, Groups.Arch, Groups.Cav, Groups.Ha };
 
         readonly Battle battle;
-        readonly AI ai;
+        readonly CommandAI ai;
         readonly List<BlockPlan> plan;
         readonly Action startFight;
 
@@ -98,14 +101,15 @@ namespace WarTable.Command
         double messageT;
 
         public bool Deploying => battle.Deploying;
-        public bool Automatic { get; }
+        /// <summary>12-15：自动作战 / 亲自指挥可在暂停菜单里随时切换（布阵、交战都行），见 <see cref="SetAutomatic"/>。</summary>
+        public bool Automatic { get; private set; }
         public bool Observing => Automatic && !Deploying;
         public int? Winner => battle.Winner;
 
         public BattleCommand(Battle battle, AI ai, List<BlockPlan> plan, Action startFight, bool automatic = false)
         {
-            Automatic = automatic || battle.IsExpedition;
-            this.battle = battle; this.ai = ai; this.plan = plan; this.startFight = startFight;
+            Automatic = automatic;
+            this.battle = battle; this.ai = new CommandAI(ai); this.plan = plan; this.startFight = startFight;
             RefreshGroups();
             foreach (var team in new[] { Me, Foe })
                 foreach (var g in AllGroups)
@@ -137,8 +141,9 @@ namespace WarTable.Command
         bool IsHover(int team, string g) => HoverTarget is { } h && h.kind == (team == Me ? TargetKind.Own : TargetKind.Foe) && FromGrp(h.group) == g;
 
         /// <summary>部队脚下光环：中心和半径（75% 的人所在范围，掉队的一两个不撑大光环）。也用来判断视线是否落在这支部队上。</summary>
-        public (double x, double z, double r) Ring(string g, int team = Me)
+        public (double x, double z, double r) Ring(string g, int team = -1)
         {
+            if (team < 0) team = Me;
             var list = groupsNow[team][g];
             var c = Centroid(team, g);
             var ds = list.Select(a => Math.Sqrt((a.X - c.x) * (a.X - c.x) + (a.Z - c.z) * (a.Z - c.z))).OrderBy(d => d).ToList();
@@ -243,6 +248,9 @@ namespace WarTable.Command
         {
             foreach (var e in events)
             {
+                // During auto-play keep objective updates, omit prompts for manual actions.
+                if (Observing && battle.Moba != null && e is not (StructureHitEvent or KeepUnshieldedEvent or CommanderEvent))
+                    continue;
                 switch (e)
                 {
                     case AutoRallyEvent:
@@ -1346,27 +1354,62 @@ namespace WarTable.Command
             }
         }
 
+        /// <summary>
+        /// 12-15：切换自动作战 / 亲自指挥。布阵中切换只改开战方式；交战中切到自动 = 全军交给 AI（同开战时的自动流程），
+        /// 切到手动 = 停掉我方 AI 宏观指挥，部队保持当前交战状态，等玩家下令。
+        /// </summary>
+        public void SetAutomatic(bool on)
+        {
+            if (Automatic == on) return;
+            Automatic = on;
+            bool zh = Loc.Current == Loc.Lang.Zh;
+            if (Deploying || Winner != null)
+            {
+                if (on) { Pinch.Cancel(); HoverTarget = null; Hover = null; Selected.Clear(); queued.Clear(); queuedMoba.Clear(); }
+                Say(on ? (zh ? "开战后自动作战" : "Auto battle after the drum") : (zh ? "开战后亲自指挥" : "You command after the drum"));
+                return;
+            }
+            if (on) EnterAuto();
+            else
+            {
+                ai.AutoMacroTeam0 = false;
+                Say(zh ? "亲自指挥 · 部队等待你的命令" : "Manual command · Troops await your orders");
+            }
+        }
+
+        /// <summary>全军交给 AI：清掉玩家的选择与预定，全员自动交战（推塔局同时托管造兵与小兵波次）。</summary>
+        void EnterAuto()
+        {
+            Pinch.Cancel();
+            HoverTarget = null;
+            Hover = null;
+            Selected.Clear();
+            queued.Clear();
+            queuedMoba.Clear();
+            following.Clear();
+            attacking.Clear();
+            holdGround.Clear();
+            falling.Clear();
+            var groups = AllGroups.ToList();
+            ai.SetOrder(Me, groups, Orders.Auto, 0, 0, 0);
+            ai.SetStance(Me, groups, UnitStance.Aggressive);
+            ai.AutoMacroTeam0 = battle.Moba != null;
+            if (battle.Moba is { RuleMode: MobaRuleMode.StandardSinglePlayer } arena && !arena.AutoWaveEnabled)
+            {
+                // The first pair in each lane joins on the first simulation step.
+                arena.AutoWaveEnabled = true;
+                arena.NextWaveTime = battle.Time;
+            }
+            Say(Loc.Current == Loc.Lang.Zh ? "自动战斗中" : "Auto battle");
+        }
+
         void Fight()
         {
             if (!Deploying) return;
             startFight();
             if (Automatic)
             {
-                Pinch.Cancel();
-                HoverTarget = null;
-                Hover = null;
-                Selected.Clear();
-                queued.Clear();
-                queuedMoba.Clear();
-                following.Clear();
-                attacking.Clear();
-                holdGround.Clear();
-                falling.Clear();
-                var groups = AllGroups.ToList();
-                ai.SetOrder(Me, groups, Orders.Auto, 0, 0, 0);
-                ai.SetStance(Me, groups, UnitStance.Aggressive);
-                ai.AutoMacroTeam0 = battle.Moba != null;
-                Say(Loc.Current == Loc.Lang.Zh ? "自动战斗中" : "Auto battle");
+                EnterAuto();
                 return;
             }
             var enemy = Centroid(Foe, null);

@@ -205,29 +205,46 @@ namespace WarTable.EditorTools
             // 11-17：和结算板同一套拼贴。用户看了第一版说“还是有点死板，东西都贴在角上”→ 不再把纸条贴在左上角、票根排成一列：
             //   后面斜垫一张羊皮纸碎片（往右下露出来），藏青纸反方向转一点；左上压一枚月轮纸片（和结算的日轮同一套铜版画，暂停 = 入夜歇兵），
             //   花体纸条从月轮上斜压过去、右端伸出纸外；两张票根一左一右错开成扇形，互相压着一点
-            CoverBuilder.Quad(panel, "P_Paper", CoverBuilder.Tex("fx_paper_s"), Color.white, new Vector3(-0.045f, -0.05f, -6 * Lz), Full("fx_paper_s", 0.235f), 3002, rotZ: -7f);
-            CoverBuilder.Quad(panel, "P_Card", CoverBuilder.Tex("fx_card_s"), Color.white, new Vector3(0.008f, -0.022f, -5 * Lz), Full("fx_card_s", 0.25f), 3004, rotZ: 3f);
+            // 12-15：菜单从两项扩到四项（继续 / 指挥方式 / 回营 / 退出游戏），卡纸和羊皮纸放大、整体往下延伸，版式不变
+            CoverBuilder.Quad(panel, "P_Paper", CoverBuilder.Tex("fx_paper_s"), Color.white, new Vector3(-0.047f, -0.098f, -6 * Lz), Full("fx_paper_s", 0.285f), 3002, rotZ: -7f);
+            CoverBuilder.Quad(panel, "P_Card", CoverBuilder.Tex("fx_card_s"), Color.white, new Vector3(0.008f, -0.066f, -5 * Lz), Full("fx_card_s", 0.30f), 3004, rotZ: 3f);
             CoverBuilder.Quad(panel, "P_Moon", CoverBuilder.Tex("fx_moon"), Color.white, new Vector3(0.074f, 0.097f, -3 * Lz), Full("fx_moon", 0.125f), 3005);
             CoverBuilder.Quad(panel, "P_Strip", CoverBuilder.Tex("fx_strip_pause"), Color.white, new Vector3(-0.038f, 0.045f, -2 * Lz), Full("fx_strip_pause", 0.205f), 3006, rotZ: -4f);
             var txt = CoverBuilder.Pbr("M_P_Text", new Color(0.9f, 0.86f, 0.78f), 0f, 0.35f, 3050);
             var hi = CoverBuilder.Tex("fx_plaque_hi"); var ink = CoverBuilder.Tex("fx_plaque");
-            var menu = new (PauseMenu.Action a, string zh, string en, float y)[] { (PauseMenu.Action.Resume, "word_jixu", "menu_resume", -0.021f), (PauseMenu.Action.Camp, "word_huiying", "menu_camp", -0.083f) };
+            // 「指挥方式」一项两套字：自动作战时写「亲自指挥」（按了切到手动），手动时写「自动作战」（PauseMenu.UseAlt 决定显示哪套）
+            var menu = new (PauseMenu.Action a, string zh, string en, string zhAlt, string enAlt, float y, float x, float rot)[]
+            {
+                (PauseMenu.Action.Resume, "word_jixu", "menu_resume", null, null, -0.019f, 0.016f, -3.5f),
+                (PauseMenu.Action.Mode, "word_zhihui", "menu_manual", "word_zidong", "menu_auto", -0.072f, -0.030f, 3f),
+                (PauseMenu.Action.Camp, "word_huiying", "menu_camp", null, null, -0.125f, 0.012f, -2.5f),
+                (PauseMenu.Action.Quit, "word_tuichu", "menu_quit", null, null, -0.178f, -0.034f, 3.5f),
+            };
             var items = new List<PauseMenu.Item>();
             for (int i = 0; i < menu.Length; i++)
             {
                 var m = menu[i];
                 var it = new GameObject("Item_" + m.a).transform; it.SetParent(panel, false);
-                it.localPosition = new Vector3(i == 0 ? 0.016f : -0.036f, m.y - TextY, (2 + i) * Lz); it.localRotation = Quaternion.Euler(0f, 0f, i == 0 ? -3.5f : 3f); it.localScale = new Vector3(1f, 1f, Thin);
+                it.localPosition = new Vector3(m.x, m.y - TextY, (2 + i) * Lz); it.localRotation = Quaternion.Euler(0f, 0f, m.rot); it.localScale = new Vector3(1f, 1f, Thin);
                 CoverBuilder.Quad(it, "P_Ink_" + m.a, ink, Color.white, new Vector3(TicketDx, PlaqueY, -0.004f), Full("fx_plaque", TicketW), 3020 + i);
                 var h = CoverBuilder.Quad(it, "P_Hi_" + m.a, hi, Color.white, new Vector3(TicketDx, PlaqueY, -0.002f), Full("fx_plaque", TicketW), 3030 + i);
                 var hr = h.GetComponent<Renderer>(); var mpb = new MaterialPropertyBlock(); mpb.SetFloat("_Reveal", 0f); hr.SetPropertyBlock(mpb);
                 var zh = CoverBuilder.Piece(it, Dir, m.zh, WordZh, new Vector3(0, TextY, 0.004f), txt, txt);
                 var en = CoverBuilder.Piece(it, Dir, m.en, WordEn, new Vector3(0, TextY, 0.004f), txt, txt);
+                Transform zhAlt = null, enAlt = null;
+                if (m.zhAlt != null)
+                {
+                    zhAlt = CoverBuilder.Piece(it, Dir, m.zhAlt, WordZh, new Vector3(0, TextY, 0.004f), txt, txt);
+                    enAlt = CoverBuilder.Piece(it, Dir, m.enAlt, WordEn, new Vector3(0, TextY, 0.004f), txt, txt);
+                    if (zhAlt) zhAlt.gameObject.SetActive(false);
+                    if (enAlt) enAlt.gameObject.SetActive(false);
+                }
                 items.Add(new PauseMenu.Item
                 {
                     action = m.a, root = it, highlight = hr, zh = zh ? zh.gameObject : null, en = en ? en.gameObject : null,
+                    zhAlt = zhAlt ? zhAlt.gameObject : null, enAlt = enAlt ? enAlt.gameObject : null,
                     hit = TicketHit,
-                    texts = new[] { zh, en }.Where(x => x).SelectMany(x => x.GetComponentsInChildren<Renderer>(true)).ToArray(),
+                    texts = new[] { zh, en, zhAlt, enAlt }.Where(x => x).SelectMany(x => x.GetComponentsInChildren<Renderer>(true)).ToArray(),
                 });
             }
             pm.items = items.ToArray(); pm.panel = panel;

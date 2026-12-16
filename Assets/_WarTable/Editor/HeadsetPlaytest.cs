@@ -338,7 +338,7 @@ namespace WarTable.EditorTools
             // 1. 通过封面正统入口进入头显摆放与调盘阶段 Phase.Place（单局演示 MOBA）
             Settings.Era = 0;
             RtsProfileStore.ResetToFreshPlayer();
-            if (game.menu) game.menu.FireAction(MenuCover.Action.Demo);
+            if (game.menu) game.menu.FireAction(MenuCover.Action.Moba);
             if (game.tutorial) game.tutorial.Stop();
 
             float waitPlace = Time.realtimeSinceStartup + 8f;

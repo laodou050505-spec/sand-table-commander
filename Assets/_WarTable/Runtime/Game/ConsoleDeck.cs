@@ -1108,10 +1108,11 @@ namespace WarTable.Game
             if (!FloatingDeck)
             {
                 followSet = false; following = false;
-                var away = -board.forward; away.y = 0; away = away.sqrMagnitude < 1e-4f ? Vector3.forward : away.normalized;
-                var right = -board.right; right.y = 0; right = right.sqrMagnitude < 1e-4f ? Vector3.right : right.normalized;
+                // 12-15 局域网红方：沙盘转了 180°，指挥台仍在玩家这一侧（BoardMap.Near）
+                var away = -board.forward * BoardMap.Near; away.y = 0; away = away.sqrMagnitude < 1e-4f ? Vector3.forward : away.normalized;
+                var right = -board.right * BoardMap.Near; right.y = 0; right = right.sqrMagnitude < 1e-4f ? Vector3.right : right.normalized;
                 float frontZ = BoardMap.HalfZ * BoardMap.Yard + 0.052f;
-                var o = board.TransformPoint(new Vector3(0f, 0.0122f, frontZ)) - away * 0.052f - Vector3.up * 0.012f;
+                var o = board.TransformPoint(BoardMap.NearLocal(new Vector3(0f, 0.0122f, frontZ))) - away * 0.052f - Vector3.up * 0.012f;
                 return new Frame { origin = o, right = right, away = away, tilt = 0f };
             }
             var h = eye.position; var f = eye.forward; f.y = 0; f = f.sqrMagnitude < 1e-4f ? followFwd : f.normalized;

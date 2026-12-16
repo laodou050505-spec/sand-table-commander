@@ -187,6 +187,30 @@ namespace WarTable.Game
             FigureView.Victor = null;
         }
 
+        static readonly Dictionary<(Material, Color), Material> clothTinted = new();
+        static readonly int ClothTintId = Shader.PropertyToID("_ClothTint");
+        /// <summary>专属皮肤：布料分区染色。写在材质副本上（按 原材质 + 颜色 缓存），不走 MPB，免得被 FigureView 的状态染色清掉。</summary>
+        static void ApplyClothTint(GameObject root, Color tint)
+        {
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                var ms = r.sharedMaterials; bool changed = false;
+                for (int i = 0; i < ms.Length; i++)
+                {
+                    var m = ms[i];
+                    if (!m || !m.HasProperty(ClothTintId)) continue;
+                    if (!clothTinted.TryGetValue((m, tint), out var t) || !t)
+                    {
+                        t = new Material(m) { name = m.name + "_cloth" };
+                        t.SetColor(ClothTintId, tint);
+                        clothTinted[(m, tint)] = t;
+                    }
+                    ms[i] = t; changed = true;
+                }
+                if (changed) r.sharedMaterials = ms;
+            }
+        }
+
         void Spawn(Agent a)
         {
             if (views.ContainsKey(a.Id)) return;
@@ -204,11 +228,20 @@ namespace WarTable.Game
                 pf = PrefabFor(battle.ExpeditionChapter == 1 ? 1 : 4, a.Troop.Model);
             if (collector)
                 pf = PrefabFor(1, a.Troop.Id) ?? PrefabFor(1, a.Troop.Model);
+            // 12-15 肉鸽战役里己方部队穿军需处买的皮肤（现成 = 换模型；专属 = 换模型 + 布料染色）
+            Color? skinTint = null;
+            if (a.Team == 0 && !a.Rebel && battle.IsExpedition)
+            {
+                var (skinPf, tint) = Campaign.SkinStore.Look(a.Troop.Id);
+                if (skinPf) pf = skinPf;
+                skinTint = tint;
+            }
             if (!pf && (!byTroop.TryGetValue(a.Troop.Id, out pf) || !pf) && (!byTroop.TryGetValue(a.Troop.Model, out pf) || !pf))
                 return;
 
             var v = new FigureView(a, pf, armies, Ground);
             views[a.Id] = v;
+            if (skinTint.HasValue && v.Root) ApplyClothTint(v.Root, skinTint.Value);
             if (a.Troop.ViewScale != 1) v.Root.transform.localScale *= (float)a.Troop.ViewScale;
             if (a == battle.Boss) v.Root.transform.localScale *= battle.ExpeditionChapter == 1 ? 1.65f : 2.35f;
             else if (a.SquadLeader) v.Root.transform.localScale *= 1.12f;

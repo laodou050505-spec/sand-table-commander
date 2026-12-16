@@ -57,7 +57,7 @@ namespace WarTable.EditorTools
             imp.npotScale = TextureImporterNPOTScale.None;
             imp.wrapMode = TextureWrapMode.Clamp;
             imp.filterMode = FilterMode.Trilinear;
-            imp.anisoLevel = 2;
+            imp.anisoLevel = 4;
             var android = imp.GetPlatformTextureSettings("Android");
             android.overridden = true;
             android.maxTextureSize = 2048;

@@ -1,6 +1,4 @@
 using UnityEngine;
-using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 
 namespace WarTable.XR
 {
@@ -85,7 +83,7 @@ namespace WarTable.XR
         public Vector3 Handle(int side)
         {
             float hz = BoardMap.HalfZ * BoardMap.Yard + 0.05f;
-            return board.TransformPoint(new Vector3(side == 0 ? 0.2f : -0.2f, 0.025f, hz));
+            return board.TransformPoint(BoardMap.NearLocal(new Vector3(side == 0 ? 0.2f : -0.2f, 0.025f, hz)));
         }
 
         /// <summary>这一侧的手正靠在把手上（界面层把把手提亮）。</summary>
@@ -116,7 +114,12 @@ namespace WarTable.XR
             halfX = (WarTable.BoardMap.HalfX * WarTable.BoardMap.Yard + 0.05f) * WarTable.BoardMap.BoardScale;
             halfZ = (WarTable.BoardMap.HalfZ * WarTable.BoardMap.Yard + 0.05f) * WarTable.BoardMap.BoardScale;
             started = true;
-            if (sun) sunLocal = Quaternion.Inverse(board.rotation) * sun.rotation;
+            if (sun)
+            {
+                sunLocal = Quaternion.Inverse(board.rotation) * sun.rotation;
+                // Keep the directional lighting on models, but never project a moving cascade over the bake.
+                if (sun.TryGetComponent<Light>(out var key)) key.shadows = LightShadows.None;
+            }
             if (!xr) { Placed = true; return; }   // 编辑器：沙盘在原地（封面阶段由 WarGame 藏起来）
         }
 
@@ -133,7 +136,7 @@ namespace WarTable.XR
         {
             var h = input.Head;
             var local = LocalOf(x, z) * (BoardMap.BoardScale * scale);
-            return new Vector3(h.x, FloorY() - liftMeters, h.z) - Quaternion.Euler(0f, yaw, 0f) * local;
+            return new Vector3(h.x, FloorY() - liftMeters, h.z) - Quaternion.Euler(0f, yaw + FlipYaw, 0f) * local;
         }
 
         /// <summary>亲临 2.0：在城头 4m 俯瞰与 1.7m 贴地随军之间 0.6s 平滑垂直升降切换（不转向防晕）。</summary>
@@ -213,7 +216,7 @@ namespace WarTable.XR
                 Mode = ScaleMode.Immersive;
                 Overlook = true;
                 // 亲临 2.0：默认站在蓝方内城门楼上方高点 (0, 44.0) 俯瞰己方防线与三路主战场
-                Pose = new TrayPose { pos = PosFor(0, 44.0, yaw, s, OverlookLift), yaw = yaw, scale = s };
+                Pose = new TrayPose { pos = PosFor(0, 44.0 * BoardMap.Near, yaw, s, OverlookLift), yaw = yaw, scale = s };
                 Apply();
             }
             else
@@ -237,32 +240,9 @@ namespace WarTable.XR
         /// <summary>兼容旧两态接口：true 切 1:1 全沉浸，false 回桌面微缩。</summary>
         public bool SetImmersive(bool on) => SetScaleMode(on ? ScaleMode.Immersive : ScaleMode.Table, true);
 
-        float shadowT;
-        /// <summary>
-        /// 12-09 领导反馈“光影不够”：URP 阴影距离原来固定 3.8 米，桌面上整块沙盘也就一米多，同一张 1024 阴影图大半浪费在空处。
-        /// 桌面模式改成头到沙盘最远角的距离 + 15 cm（影子更清楚）。放大模式不管：ImmersiveStage 进出时自己设 45 米并还原。
-        /// 只在真机上改（编辑器里改渲染管线资源会写回磁盘）。
-        /// </summary>
-        void UpdateShadowRange()
-        {
-            if (Application.isEditor) return;
-            shadowT -= Time.deltaTime;
-            if (shadowT > 0f) return;
-            shadowT = 0.25f;
-            if (Immersive || !Placed || !board || !board.gameObject.activeInHierarchy) return;
-            if (GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset asset) return;
-            float hx = BoardMap.HalfX * BoardMap.Yard + 0.05f, hz = BoardMap.HalfZ * BoardMap.Yard + 0.05f, far = 0f;
-            var head = input.Head;
-            for (int i = 0; i < 4; i++)
-                far = Mathf.Max(far, Vector3.Distance(head, board.TransformPoint(new Vector3((i & 1) == 0 ? hx : -hx, 0f, (i & 2) == 0 ? hz : -hz))));
-            float dist = Mathf.Clamp(far + (RoomTable ? 0.25f : 0.15f), 1.0f, RoomTable ? 9.5f : 8f);
-            if (Mathf.Abs(asset.shadowDistance - dist) > 0.05f * dist) asset.shadowDistance = dist;
-        }
-
         void Update()
         {
             if (!started || !xr) return;
-            UpdateShadowRange();
             var l = input.Left; var r = input.Right;
 
             // 摆出沙盘：等头的位置稳定一下（刚戴上 / 刚从封面过来）就直接出现在正前方，不用玩家做任何手势
@@ -427,11 +407,27 @@ namespace WarTable.XR
             Apply();
         }
 
+        /// <summary>12-15 局域网红方：沙盘整体转 180°，让红方阵地（模拟 −z）落在玩家这一侧。Pose 仍按“玩家一侧 = 本地 +z”记。</summary>
+        static float FlipYaw => BoardMap.Near < 0 ? 180f : 0f;
+        bool flipped;
+
+        /// <summary>BoardMap.Near 变了就把沙盘转过来（头显里重新摆一次；编辑器里绕沙盘中心转）。</summary>
+        public void SyncFlip()
+        {
+            bool want = BoardMap.Near < 0;
+            if (!board || want == flipped) return;
+            flipped = want;
+            if (xr && hadPose) Apply();
+            else board.RotateAround(board.position, Vector3.up, 180f);
+            Debug.Log($"[WT-IN] board-flip {(want ? "red" : "blue")}");
+        }
+
         void Apply()
         {
             var p = Pose;
+            flipped = BoardMap.Near < 0;
             // 放大模式没有托盘底座：沙盘地面直接贴着地板
-            board.SetPositionAndRotation(p.pos + Vector3.up * (Immersive ? 0f : lift * p.scale), p.Rot);
+            board.SetPositionAndRotation(p.pos + Vector3.up * (Immersive ? 0f : lift * p.scale), p.Rot * Quaternion.Euler(0f, FlipYaw, 0f));
             board.localScale = Vector3.one * (BoardMap.BoardScale * p.scale);
             if (sun) sun.rotation = p.Rot * sunLocal;
         }

@@ -256,10 +256,43 @@ namespace WarTable.EditorTools
             return false;
         }
 
-        public static void Bake(Transform board, int era = 0)
+        [MenuItem("WarTable/地形/烘焙征战野战与攻城光影")]
+        public static void BakeCampaign()
+        {
+            if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            EditorSceneManager.OpenScene("Assets/_WarTable/Scenes/Board.unity", OpenSceneMode.Single);
+            var board = GameObject.Find(BoardBuilder.Root).transform;
+            var scenery = Object.FindAnyObjectByType<Campaign.CampaignScenery>(FindObjectsInactive.Include);
+            var terrain = board.Find("Terrain").GetComponent<MeshFilter>();
+            var arena = board.GetComponentInChildren<Game.MobaArenaView>(true).gameObject;
+            var fort = board.Find("SiegeFortress").gameObject;
+            var look = terrain.GetComponent<Game.EraLook>();
+            var original = terrain.sharedMesh;
+            bool arenaOn = arena.activeSelf, fortOn = fort.activeSelf;
+            try
+            {
+                look.PreviewEra(0);
+                arena.SetActive(false);
+                fort.SetActive(false);
+                terrain.sharedMesh = scenery.field;
+                Bake(board, 0, "BoardLight_Field");
+                terrain.sharedMesh = scenery.siege;
+                fort.SetActive(true);
+                Bake(board, 0, "BoardLight_Siege");
+            }
+            finally
+            {
+                terrain.sharedMesh = original;
+                arena.SetActive(arenaOn);
+                fort.SetActive(fortOn);
+                look.PreviewEra(Settings.Era);
+            }
+        }
+
+        public static void Bake(Transform board, int era = 0, string campaignMap = null)
         {
             int W = era == 0 ? 1024 : 768, H = W;
-            string output = era == 0 ? TexPath : $"Assets/_WarTable/Resources/BoardLight_{era}.png";
+            string output = campaignMap != null ? $"Assets/_WarTable/Resources/{campaignMap}.png" : era == 0 ? TexPath : $"Assets/_WarTable/Resources/BoardLight_{era}.png";
             var sunGo = GameObject.Find("Sun");
             var sun = sunGo ? sunGo.GetComponent<Light>() : null;
             if (!sun) { Debug.LogError("[BoardLight] 没有主光 Sun"); return; }
@@ -367,14 +400,14 @@ namespace WarTable.EditorTools
                 Object.DestroyImmediate(tex);
                 AssetDatabase.ImportAsset(output);
                 var ti = (TextureImporter)AssetImporter.GetAtPath(output);
-                ti.sRGBTexture = false; ti.mipmapEnabled = true; ti.wrapMode = TextureWrapMode.Clamp; ti.filterMode = FilterMode.Bilinear;
+                ti.sRGBTexture = false; ti.mipmapEnabled = true; ti.wrapMode = TextureWrapMode.Clamp; ti.filterMode = FilterMode.Trilinear; ti.anisoLevel = 4;
                 ti.textureCompression = TextureImporterCompression.Compressed; ti.maxTextureSize = 1024;
                 var android = ti.GetPlatformTextureSettings("Android");
                 android.overridden = true; android.maxTextureSize = 1024; android.format = TextureImporterFormat.ASTC_6x6;
                 ti.SetPlatformTextureSettings(android);
                 ti.SaveAndReimport();
 
-                if (era == 0)
+                if (era == 0 && campaignMap == null)
                 {
                     var blm = board.GetComponent<BoardLightMap>();
                     if (!blm) blm = board.gameObject.AddComponent<BoardLightMap>();

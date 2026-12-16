@@ -116,7 +116,7 @@ namespace WarTable.Campaign
             float x = 0f; var parts = new List<(Transform t, float w)>();
             foreach (char ch in s)
             {
-                string k = ch switch { '+' => "d_plus", '-' => "d_minus", '/' => "d_slash", '×' => "d_times", _ => "d_" + ch };
+                string k = ch switch { '+' => "d_plus", '-' => "d_minus", '/' => "d_slash", '×' => "d_times", '$' => "d_dollar", '.' => "d_dot", _ => "d_" + ch };
                 if (!Has(k)) { x += height * 0.3f; continue; }
                 float w = Aspect(k) * height * 0.8f;   // 手写字留的边比较宽，挤一点
                 var r = Quad(root, k, height, color, queue);
@@ -134,7 +134,7 @@ namespace WarTable.Campaign
             float x = 0f;
             foreach (char ch in s)
             {
-                string k = ch switch { '+' => "d_plus", '-' => "d_minus", '/' => "d_slash", '×' => "d_times", _ => "d_" + ch };
+                string k = ch switch { '+' => "d_plus", '-' => "d_minus", '/' => "d_slash", '×' => "d_times", '$' => "d_dollar", '.' => "d_dot", _ => "d_" + ch };
                 x += Has(k) ? Aspect(k) * height * 0.8f : height * 0.3f;
             }
             return x;

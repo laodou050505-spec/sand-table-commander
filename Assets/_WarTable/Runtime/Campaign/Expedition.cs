@@ -11,7 +11,24 @@ namespace WarTable.Campaign
         public string group, name;
         public int battles, kills, falls;
         public bool veteran;
+        /// <summary>12-15 队长特性（奖励「队长晋升」时获得，一人一个）：steadfast 坚定 / bulwark 坚壁 / swift 疾行 / inspire 鼓舞；空 = 还没有。</summary>
+        public string trait = "";
         public int Level => 1 + (battles + kills) / 3;
+
+        public static readonly string[] Traits = { "steadfast", "bulwark", "swift", "inspire" };
+        public static string TraitName(string t, bool zh) => t switch
+        {
+            "steadfast" => zh ? "坚定" : "Steadfast", "bulwark" => zh ? "坚壁" : "Bulwark",
+            "swift" => zh ? "疾行" : "Swift", "inspire" => zh ? "鼓舞" : "Inspiring", _ => "",
+        };
+        public static string TraitDesc(string t, bool zh) => t switch
+        {
+            "steadfast" => zh ? "所部额外抵抗一次溃逃" : "Squad resists one more rout",
+            "bulwark" => zh ? "所部护甲提高 15%" : "Squad armor +15%",
+            "swift" => zh ? "开战 15 秒内所部疾行" : "Squad hastes for 15s",
+            "inspire" => zh ? "所部开战士气 +20" : "Squad starts with +20 morale",
+            _ => "",
+        };
     }
 
     [Serializable]
@@ -75,19 +92,29 @@ namespace WarTable.Campaign
         {
             if (b.Moba != null) throw new InvalidOperationException("Campaign requires an independent battlefield");
             b.ExpeditionChapter = r.chapter;
-            b.Elite = node.kind == NodeKind.Elite ? 1 + node.seed % 2 : 0;
+            b.Elite = CampaignRules.EliteTrait(node);   // 1 重甲 / 2 悍卒 / 3 援军 / 4 夜袭
             foreach (var a in b.Agents)
             {
                 if (a.Team == 1)
                 {
                     if (b.Elite == 1) a.ArmorMul *= 1.22;
                     if (b.Elite == 2) { a.MaxHp *= 1.18; a.Hp = a.MaxHp; }
+                    if (b.Elite == 4) a.Morale = Math.Min(100, a.Morale + 15);
                     if (r.chapter == 0 && node.layer > 1 && node.seed % 3 == 0)
                         a.Rebel = a.Troop.Id is "cl_warrior" or "cl_guardian" or "cl_hunter";
                     continue;
                 }
                 int tier = r.Get(r.tiers, Slot(a));
                 if (Math.Abs(tier) >= 2 && CanTrain(Slot(a))) a.Specialty = Title(Slot(a), tier, false);
+            }
+            if (b.Elite == 4) b.StartMorale[1] += 15;
+            if (b.Elite == 3)
+            {
+                // 援军：离我方最远的 2/3 敌兵开局不在场上；前线打掉一半就从后线补一批，直到补完（不补完不算胜）
+                var foes = b.Agents.Where(a => a.Team == 1 && a.Troop.Id != "cl_standard").OrderBy(a => a.Z).ToList();
+                int keep = Math.Max(2, foes.Count - foes.Count * 2 / 3);
+                foreach (var a in foes.Take(foes.Count - keep)) b.HoldInReserve(a);
+                b.FieldCap[1] = b.Agents.Count(a => a.Team == 1);
             }
             foreach (var squad in b.Agents.Where(a => a.Team == 0).GroupBy(a => Groups.GroupOf(a.Troop.Role)))
             {
@@ -104,6 +131,13 @@ namespace WarTable.Campaign
                 leader.MaxHp *= 1.12 + Math.Min(0.18, c.Level * 0.025);
                 leader.Hp = leader.MaxHp;
                 b.RallyCharges[squad.Key] = c.veteran ? 2 : 1;
+                foreach (var a in squad)
+                    switch (c.trait)
+                    {
+                        case "bulwark": a.ArmorMul *= 1.15; break;
+                        case "swift": a.HasteUntil = Math.Max(a.HasteUntil, 15.0); break;
+                        case "inspire": a.Morale = Math.Min(100, a.Morale + 20); break;
+                    }
             }
             if (node.kind == NodeKind.Boss)
             {

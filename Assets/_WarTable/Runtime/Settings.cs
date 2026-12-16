@@ -43,6 +43,14 @@ namespace WarTable
             set => PlayerPrefs.SetInt(EraKey, Ready(value) ? value : 0);
         }
 
+        const string ManualKey = "wartable.manual";
+        /// <summary>12-15：战斗方式。false = 自动作战（默认，12-14 起的做法），true = 亲自指挥（旗牌 / 全军令 / 小队令）。暂停菜单里切换，存进 PlayerPrefs。</summary>
+        public static bool ManualCombat
+        {
+            get => PlayerPrefs.GetInt(ManualKey, 0) != 0;
+            set { PlayerPrefs.SetInt(ManualKey, value ? 1 : 0); PlayerPrefs.Save(); }
+        }
+
         public static float BattleSpeed => Speeds[SpeedLevel];
         public static float Dim => Dims[DimLevel];
     }

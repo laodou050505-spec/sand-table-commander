@@ -66,6 +66,7 @@ namespace WarTable.Campaign
         {
             foreach (var c in cards) if (c.t) Destroy(c.t.gameObject);
             cards.Clear();
+            PointerHitWorld = null;
         }
 
         // ── 卡片版心（米，卡片中心为原点；由 make_campaign_atlas.py card() 的几条线换算：卡高 720 px = CH）
@@ -138,11 +139,16 @@ namespace WarTable.Campaign
             {
                 // 存根：图标 + 数字作为一组，整组居中
                 const float ih = 0.013f, nh = 0.0135f, gap = 0.0025f;
-                float nw = CampaignArt.NumberWidth(d.cost, nh), total = ih + gap + nw, x0 = -total / 2f;
-                var cb = CampaignArt.Quad(t, d.costIcon, ih, Color.white, CampaignArt.QCard + 1);
-                cb.transform.localPosition = new Vector3(x0 + ih / 2f, StubY, -0.0004f);
+                bool icon = !string.IsNullOrEmpty(d.costIcon);   // 美元标价（$4.99）不带图标
+                float iw = icon ? ih + gap : 0f;
+                float nw = CampaignArt.NumberWidth(d.cost, nh), total = iw + nw, x0 = -total / 2f;
+                if (icon)
+                {
+                    var cb = CampaignArt.Quad(t, d.costIcon, ih, Color.white, CampaignArt.QCard + 1);
+                    cb.transform.localPosition = new Vector3(x0 + ih / 2f, StubY, -0.0004f);
+                }
                 var cn = CampaignArt.Number(t, d.cost, nh, d.enabled ? CampaignMap.Red : CampaignMap.Gray, false, 0f, CampaignArt.QCard + 1);
-                cn.localPosition = new Vector3(x0 + ih + gap, StubY, -0.0004f);
+                cn.localPosition = new Vector3(x0 + iw, StubY, -0.0004f);
             }
             // 选中 = 盖一个棕红色的邮戳（压在卡的右下角内容区里，不压价格）
             c.ring = CampaignArt.Quad(t, "card_ring", 0.06f, Color.white, CampaignArt.QCard + 2);
@@ -172,7 +178,7 @@ namespace WarTable.Campaign
         void Update()
         {
             PointerHitWorld = null;
-            if (cards.Count == 0 || owner && owner.Paused) return;
+            if (cards.Count == 0 || owner && (owner.Paused || owner.pause && owner.pause.Captures || owner.tray && owner.tray.Grabbing)) return;
             float dt = Time.deltaTime;
             bool busy = false;
             foreach (var c in cards) if (c.pickT >= 0f && !c.d.repeat) busy = true;
@@ -222,6 +228,7 @@ namespace WarTable.Campaign
 
         void Pick(int i)
         {
+            if (cards.Exists(card => card.pickT >= 0 && !card.d.repeat)) return;
             var c = cards[i];
             if (!c.d.enabled) { if (sound) sound.Cue("deny"); return; }
             if (sound) sound.Cue(c.d.repeat ? "select" : "stamp");

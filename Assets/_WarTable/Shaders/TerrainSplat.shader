@@ -10,6 +10,8 @@ Shader "WarTable/TerrainSplat"
     {
         [HideInInspector] _Expedition ("Chapter, siege, approach, boss", Vector) = (0,0,0,0)
         [HideInInspector] _SurfaceEra ("时代", Float) = 0
+        [HideInInspector] _TableSurface ("Table", 2D) = "white" {}
+        [HideInInspector] _SurfaceCull ("Cull", Float) = 2
         _GrassTex ("青草", 2D) = "white" {}
         _DryTex ("干草", 2D) = "white" {}
         _DirtTex ("土路", 2D) = "white" {}
@@ -45,6 +47,7 @@ Shader "WarTable/TerrainSplat"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
         #include "WarTableFogOfWar.hlsl"
+        TEXTURE2D(_TableSurface); SAMPLER(sampler_TableSurface);
         TEXTURE2D(_GrassTex); SAMPLER(sampler_GrassTex);
         TEXTURE2D(_DryTex); TEXTURE2D(_DirtTex); TEXTURE2D(_RockTex); TEXTURE2D(_SandTex);
         TEXTURE2D(_GrassNorm); SAMPLER(sampler_GrassNorm);
@@ -77,14 +80,14 @@ Shader "WarTable/TerrainSplat"
         Pass
         {
             Name "Forward"
+            Cull [_SurfaceCull]
             Tags { "LightMode"="UniversalForward" }
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
-            #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
+            #pragma multi_compile_local _ WT_SURFACE_CAPTURE WT_SURFACE_TABLE
 
             struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct V
@@ -102,6 +105,13 @@ Shader "WarTable/TerrainSplat"
                 o.positionCS = p.positionCS; o.positionWS = p.positionWS;
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.positionOS = v.positionOS.xyz; o.normalOS = v.normalOS;
+                #if defined(WT_SURFACE_CAPTURE)
+                    float2 clip = (v.positionOS.xz - _WTBoardLightRect.xy) * _WTBoardLightRect.zw * 2 - 1;
+                    #if UNITY_UV_STARTS_AT_TOP
+                        clip.y = -clip.y;
+                    #endif
+                    o.positionCS = float4(clip, .5, 1);
+                #endif
                 o.w = v.color;
                 o.fog = ComputeFogFactor(p.positionCS.z);
                 return o;
@@ -120,6 +130,22 @@ Shader "WarTable/TerrainSplat"
                 half sc = saturate(_StylizedCartoon);
                 half gm = saturate(_GrimMini);
                 float2 boardUV = (i.positionOS.xz - _WTBoardLightRect.xy) * _WTBoardLightRect.zw;
+                #if defined(WT_SURFACE_TABLE)
+                    half3 surface = SAMPLE_TEXTURE2D(_TableSurface, sampler_TableSurface, boardUV).rgb;
+                    // Restore small-scale grain where the projected footprint is smaller than
+                    // a cached texel. Keep the detail on the surface and filter it during motion.
+                    float footprint = max(length(ddx(uv)), length(ddy(uv)));
+                    half nearDetail = 1 - smoothstep(.002, .006, footprint);
+                    UNITY_BRANCH
+                    if (nearDetail > .001h)
+                    {
+                        half3 detail = SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, uv * 1.75).rgb;
+                        half grain = dot(detail, half3(.25h,.62h,.13h));
+                        surface *= 1 + nearDetail * clamp((grain - .15h) * .77h, -.10h, .12h);
+                    }
+                    surface = ApplyWarTableFogOfWar(surface, i.positionWS, 1);
+                    return half4(FieldGrade(GrimTonemapACES(MixFog(surface, i.fog)), _SurfaceEra > 2.5 ? .13h : .39h), 1);
+                #else
                 // R/G: 不平铺的植被分布与碎土，B: 树根遮蔽，A: 随距离自动过滤的碎石颗粒。
                 half4 soil;
                 if (_WTFieldSurfaceOn > 0.5h)
@@ -330,14 +356,11 @@ Shader "WarTable/TerrainSplat"
                 float3 perturbedOS = normalize(nOSBase + (tOS * normOff.x + bOS * normOff.y));
                 float3 nrm = normalize(TransformObjectToWorldNormal(perturbedOS) + rockWorldOff);
 
-                Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
+                Light main = GetMainLight();
                 half3 baked = half3(1,1,0);
                 if (_WTBoardLightOn > 0.5h)
                     baked = SAMPLE_TEXTURE2D(_WTBoardLight, sampler_WTBoardLight, boardUV).rgb;
-                // Tower shadows are baked for the RTS. Leave only the perimeter bake in campaign.
-                baked = lerp(baked, half3(1,1,0), field);
-                // Keep forest AO separate from the old castle bake. Diffuse skylight
-                // is occluded beneath branches even where realtime sun shadows fade.
+                // Canopy occlusion supplements the terrain bake under alpha-cutout foliage.
                 baked.g *= 1.0h - 0.51h * undergrowth;
                 baked.r = min(baked.r, 1.0h - 0.48h * undergrowth);
                 alb *= 1 - max(rut, wheel) * 0.28h - apron * 0.18h - undergrowth * 0.15h;
@@ -349,7 +372,7 @@ Shader "WarTable/TerrainSplat"
                     alb *= 1.0h - .36h * wet;
                     alb *= lerp(half3(1,1,1), half3(1.15h,1.18h,1.18h), saturate(w.g * invSum) * gm);
                 }
-                main.shadowAttenuation = min(main.shadowAttenuation, lerp(0.16h, 1.0h, baked.r));
+                main.shadowAttenuation = lerp(0.16h, 1.0h, baked.r);
                 half ndlRaw = dot(nrm, main.direction);
                 half wrap = saturate(ndlRaw * 0.5 + 0.5);
                 half cartoonLit = smoothstep(0.5 - _ShadeSoft * 0.5, 0.5 + _ShadeSoft * 0.5, wrap) * lerp(0.18h, 1.0h, main.shadowAttenuation);
@@ -400,10 +423,14 @@ Shader "WarTable/TerrainSplat"
                     if (_SurfaceEra == 4) grimCol += half3(0.14h, 0.026h, 0.003h) * w.a * w.a * baked.g;
                 }
                 half3 col = lerp(cartoonCol, grimCol, gm);
+                #if defined(WT_SURFACE_CAPTURE)
+                    return half4(col, 1);
+                #endif
                 col = ApplyWarTableFogOfWar(col, i.positionWS, 1.0h);
                 col = MixFog(col, i.fog);
                 col = FieldGrade(GrimTonemapACES(col), plated ? 0.13h : 0.39h);
                 return half4(col, 1);
+                #endif
             }
             ENDHLSL
         }

@@ -58,7 +58,7 @@ namespace WarTable.Sim
         );
 
         /// <summary>
-        /// 轻 RTS 开局先遣队编制（9v9 全 T1 对称斥候与基础兵力，无自动兵线，全军由军费造兵与科技升本滚大）。
+        /// 轻 RTS 初始编制（9v9）。单机自动战斗开战后另有两路小兵。
         /// </summary>
         public static readonly (ArmySpec Team0, ArmySpec Team1) RtsStarterArmies = (
             new ArmySpec(

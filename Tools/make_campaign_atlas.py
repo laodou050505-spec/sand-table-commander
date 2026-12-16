@@ -3,7 +3,7 @@
   atlas.png + atlas.json   ——白色（可着色）的油性笔军标、圈、叉、箭头、手写数字、按钮符号；彩色的纹章徽章、星晶、卡片底；中英文字标签
   route_dash.png / route_solid.png ——航线条带的贴图（横向平铺：虚线 / 实线），运行时沿折线拉成条带
 画法：先在 2 倍大小上画，再缩小（线条边缘柔和）；油性笔的蜡质感 = 透明度乘一层细噪声。
-用法：python3 Tools/make_campaign_atlas.py"""
+用法：python3 Tools/make_campaign_atlas.py（整张重出）；ATLAS_APPEND=1 python3 Tools/make_campaign_atlas.py（只追加新条目）"""
 import json, math, os, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -219,18 +219,19 @@ def pm_button(plus):
 add('minus', pm_button(False)); add('plus', pm_button(True))
 
 # ═════════ 数字（Cinzel 粗体：铜版印刷的字，白色，运行时着色） ═════════
-GLYPHS = '0123456789+-/×'
+GLYPHS = '0123456789+-/×$.'   # 12-15：$ 与小数点给付费项的美元标价
 for ch in GLYPHS:
-    f = font('Cinzel.ttf', 150) if ch.isdigit() else font('Marcellus-Regular.ttf', 150)
+    numeric = ch.isdigit() or ch in '$.'
+    f = font('Cinzel.ttf', 150) if numeric else font('Marcellus-Regular.ttf', 150)
     try:
-        if ch.isdigit(): f.set_variation_by_axes([700])
+        if numeric: f.set_variation_by_axes([700])
     except Exception: pass
     sym = {'-': '−'}.get(ch, ch)
     bb = ImageDraw.Draw(Image.new('L', (1, 1))).textbbox((0, 0), sym, font=f)
     w = bb[2] - bb[0] + 24; h = 170
     im = Image.new('L', (w, h), 0)
     ImageDraw.Draw(im).text((12 - bb[0], 140), sym, font=f, fill=255, anchor='ls')
-    add('d_' + {'+': 'plus', '-': 'minus', '/': 'slash', '×': 'times'}.get(ch, ch), white(im))
+    add('d_' + {'+': 'plus', '-': 'minus', '/': 'slash', '×': 'times', '$': 'dollar', '.': 'dot'}.get(ch, ch), white(im))
 
 # ═════════ 兵种纹章盾（彩色：藏青底、金边、象牙白图案） ═════════
 for tid in TROOPS:
@@ -300,6 +301,31 @@ def badge(kind, S=300):
     elif kind == 'recruit':    # 招募：一面小纹章盾 + 加号
         pts = shield_pts(c - s * 0.04, c - s * 0.02, s * 0.3, s * 0.36); d.polygon(pts, fill=col)
         d.rectangle((c + s * 0.14, c + s * 0.06, c + s * 0.18, c + s * 0.24), fill=GOLD); d.rectangle((c + s * 0.07, c + s * 0.13, c + s * 0.25, c + s * 0.17), fill=GOLD)
+    elif kind == 'coin':       # 12-15 付费：一枚金币，币面压一顶三尖冠（付费项价格的图标）
+        d.ellipse((c - s * 0.2, c - s * 0.2, c + s * 0.2, c + s * 0.2), fill=GOLD + (255,))
+        d.ellipse((c - s * 0.155, c - s * 0.155, c + s * 0.155, c + s * 0.155), outline=(150, 120, 72, 255), width=int(s * 0.014))
+        cw = s * 0.16; cy0 = c + s * 0.06
+        d.polygon([(c - cw / 2, cy0), (c - cw / 2, cy0 - s * 0.1), (c - cw / 4, cy0 - s * 0.05), (c, cy0 - s * 0.12), (c + cw / 4, cy0 - s * 0.05), (c + cw / 2, cy0 - s * 0.1), (c + cw / 2, cy0)], fill=(150, 120, 72, 255))
+    elif kind == 'shop':       # 12-15 军需处：一只扎口钱袋
+        d.ellipse((c - s * 0.19, c - s * 0.08, c + s * 0.19, c + s * 0.23), fill=col)
+        d.polygon([(c - s * 0.07, c - s * 0.07), (c - s * 0.12, c - s * 0.2), (c, c - s * 0.13), (c + s * 0.12, c - s * 0.2), (c + s * 0.07, c - s * 0.07)], fill=col)
+        d.line((c - s * 0.09, c - s * 0.065, c + s * 0.09, c - s * 0.065), fill=GOLD + (255,), width=int(s * 0.025))
+        d.ellipse((c - s * 0.05, c + s * 0.04, c + s * 0.05, c + s * 0.14), outline=NAVY, width=int(s * 0.016))
+    elif kind == 'skin':       # 12-15 皮肤：一顶带护鼻的头盔 + 一支画笔（换涂装）
+        d.chord((c - s * 0.17, c - s * 0.2, c + s * 0.13, c + s * 0.14), 180, 360, fill=col)
+        d.rectangle((c - s * 0.17, c - s * 0.03, c + s * 0.13, c + s * 0.12), fill=col)
+        d.rectangle((c - s * 0.03, c - s * 0.04, c - s * 0.01, c + s * 0.12), fill=NAVY)
+        d.line((c + s * 0.06, c + s * 0.22, c + s * 0.22, c - s * 0.02), fill=GOLD + (255,), width=int(s * 0.03))
+        d.ellipse((c + s * 0.19, c - s * 0.07, c + s * 0.25, c - s * 0.01), fill=GOLD + (255,))
+    elif kind == 'custom':     # 12-15 定制皮肤：一面画框 + 四芒星（上传自己的图）
+        d.rectangle((c - s * 0.19, c - s * 0.15, c + s * 0.17, c + s * 0.17), outline=col, width=int(s * 0.03))
+        d.polygon([(c - s * 0.15, c + s * 0.13), (c - s * 0.06, c + s * 0.0), (c + s * 0.0, c + s * 0.07), (c + s * 0.06, c - s * 0.02), (c + s * 0.13, c + s * 0.13)], fill=col)
+        sx, sy, sr = c + s * 0.17, c - s * 0.15, s * 0.09
+        d.polygon([(sx, sy - sr), (sx + sr * 0.25, sy - sr * 0.25), (sx + sr, sy), (sx + sr * 0.25, sy + sr * 0.25), (sx, sy + sr), (sx - sr * 0.25, sy + sr * 0.25), (sx - sr, sy), (sx - sr * 0.25, sy - sr * 0.25)], fill=GOLD + (255,))
+    elif kind == 'replenish':  # 12-15 补兵：三面并排小盾 + 加号
+        for dx in (-0.12, 0.0):
+            d.polygon(shield_pts(c + dx * s - s * 0.03, c - s * 0.02, s * 0.15, s * 0.2), fill=col, outline=NAVY)
+        d.rectangle((c + s * 0.12, c - s * 0.02, c + s * 0.16, c + s * 0.18), fill=GOLD); d.rectangle((c + s * 0.04, c + s * 0.06, c + s * 0.24, c + s * 0.1), fill=GOLD)
     elif kind == 'depart':     # 离开：前进箭头
         d.polygon([(c - s * 0.2, c - s * 0.05), (c + s * 0.04, c - s * 0.05), (c + s * 0.04, c - s * 0.15), (c + s * 0.22, c), (c + s * 0.04, c + s * 0.15), (c + s * 0.04, c + s * 0.05), (c - s * 0.2, c + s * 0.05)], fill=col)
     return im.resize((S, S), Image.LANCZOS)
@@ -307,6 +333,10 @@ def badge(kind, S=300):
 
 for k in ('blank', 'bulwark', 'ironhorse', 'quiver', 'resolve', 'veterans', 'shieldwall', 'medics', 'promote', 'crystals', 'heal', 'cap', 'recruit', 'depart'):
     add('badge_' + k, badge(k))
+# 12-15：付费（金币价格）、军需处、皮肤、定制皮肤、补兵。画法同上，出 190 px（追加进旧图集底部那条 ~190 px 的空白；
+#   图集 Android 上限 2048，撑大会让所有卡面降采样变糊）。卡面上图标只有 4 cm 高，190 px 足够
+for k in ('coin', 'shop', 'skin', 'custom', 'replenish'):
+    add('badge_' + k, badge(k, S=190))
 
 
 # ═════════ 卡片底（11-20 v2：一张撕边羊皮纸“调令”——上沿压一条藏青撕边纸当抬头，金线内框，下面一道齿孔线隔出存根放价格） ═════════
@@ -376,6 +406,9 @@ LABELS = {
     'tier': ('阶', 'TIER'), 'cost': ('花费', 'COST'), 'free': ('免费', 'FREE'),
     'ruins': ('遗迹', 'RUINS'), 'trade': ('交换', 'TRADE'), 'leave': ('离开', 'LEAVE'), 'pass_by': ('原样离开', 'WALK AWAY'),
     'ore': ('富矿', 'RICH ORE'), 'stragglers': ('收编散兵', 'STRAGGLERS'), 'shrine': ('先人祭坛', 'OLD SHRINE'),
+    # 12-15 付费（暂不接充值，金额无限）：军需处、补兵、皮肤商店、定制皮肤
+    'shop': ('军需处', 'QUARTERMASTER'), 'replenish': ('补兵', 'REPLENISH'), 'skins': ('皮肤', 'SKINS'), 'custom_skin': ('定制皮肤', 'CUSTOM SKIN'),
+    'skin_ready': ('专属皮肤', 'YOUR SKIN'), 'upload': ('上传图片', 'UPLOAD'),
 }
 RELIC_DESC = {
     'bulwark': (('坚甲', 'BULWARK'), ('步兵血量 +25%', 'Infantry HP +25%')),
@@ -418,25 +451,55 @@ for tid in TROOPS:
     add(f'L_troop_{tid}_zh', label(z, True, 56)); add(f'L_troop_{tid}_en', label(e.upper(), False, 50))
 
 # ═════════ 打包（按高度排的货架式装箱） ═════════
-names = sorted(ITEMS, key=lambda n: -ITEMS[n].height)
+# 12-15 追加模式（环境变量 ATLAS_APPEND=1；不用命令行参数，因为 make_campaign_map 导入时会把 argv[1] 当随机种子）：不重排旧图集（不同机器的 Pillow / 字体渲染会让旧字块尺寸变，重出会改动已有卡面），
+#   只把旧图集里没有的新条目装进旧图集下方的空白处；旧条目的像素和坐标原样保留。
+APPEND = os.environ.get('ATLAS_APPEND') == '1'
 AW = 4096; pad = 6
 x = y = shelf = 0; rects = {}
+if APPEND:
+    old = json.load(open(OUT + 'atlas.json'))
+    for i, n in enumerate(old['names']): rects[n] = tuple(old['rects'][i * 4:i * 4 + 4])
+    y = max(r[1] + r[3] for r in rects.values()) + pad
+    names = sorted((n for n in ITEMS if n not in rects), key=lambda n: -ITEMS[n].height)
+    print('追加', len(names), '项：', names)
+else:
+    names = sorted(ITEMS, key=lambda n: -ITEMS[n].height)
+if APPEND:
+    # 先往旧图集各行右侧的空隙里塞（行高够、宽度够就放），塞不下的再进底部空白
+    rows = {}
+    for (rx, ry, rw, rh) in list(rects.values()):
+        top, right = rows.get(ry, (0, 0)); rows[ry] = (max(top, rh), max(right, rx + rw))
+    rest = []
+    for n in names:
+        im = ITEMS[n]; spot = None
+        for ry in sorted(rows, key=lambda k: rows[k][0]):
+            rh, right = rows[ry]
+            if im.height <= rh and right + pad + im.width <= AW: spot = ry; break
+        if spot is None: rest.append(n); continue
+        rh, right = rows[spot]; rects[n] = (right + pad, spot, im.width, im.height); rows[spot] = (rh, right + pad + im.width)
+    names = rest
 for n in names:
     im = ITEMS[n]
     if x + im.width + pad > AW: x = 0; y += shelf + pad; shelf = 0
     rects[n] = (x, y, im.width, im.height); x += im.width + pad; shelf = max(shelf, im.height)
+used = max(r[1] + r[3] for r in rects.values())   # 按实际用到的最底边算（追加项都塞进行间空隙时 y 仍停在旧底部）
 AH = 1
-while AH < y + shelf: AH *= 2
+while AH < used: AH *= 2
 atlas = Image.new('RGBA', (AW, AH), (255, 255, 255, 0))
-for n, (x, y, w, h) in rects.items(): atlas.alpha_composite(ITEMS[n], (x, y))
+if APPEND:
+    prev = Image.open(OUT + 'atlas.png').convert('RGBA'); atlas.paste(prev, (0, 0))
+    for n in ITEMS:
+        if n in rects and n not in old['names']: x, y0, w, h = rects[n]; atlas.alpha_composite(ITEMS[n], (x, y0))
+else:
+    for n, (x, y, w, h) in rects.items(): atlas.alpha_composite(ITEMS[n], (x, y))
 os.makedirs(OUT, exist_ok=True)
 atlas.save(OUT + 'atlas.png')
 ks = sorted(rects)
 json.dump({'w': AW, 'h': AH, 'names': ks, 'rects': [v for n in ks for v in rects[n]]}, open(OUT + 'atlas.json', 'w'))   # JsonUtility 能直接读的扁平格式
-print('图集', AW, AH, len(rects), '项，用到高度', y + shelf)
+print('图集', AW, AH, len(rects), '项，用到高度', used)
 
 # ═════════ 航线条带（11-20 v2）：虚线 = 一串墨点（旧地图的行军路线），实线 = 干净的墨线；横向平铺，透明底白色 ═════════
-for nm, dash in (('route_dash', True), ('route_solid', False)):
+for nm, dash in (() if APPEND else (('route_dash', True), ('route_solid', False))):
     im = Image.new('L', (512, 64), 0); d = ImageDraw.Draw(im)
     if dash:
         for cx in (64, 192, 320, 448): d.ellipse((cx - 22, 10, cx + 22, 54), fill=255)

@@ -20,6 +20,13 @@ namespace WarTable
         /// </summary>
         public const float HalfX = 82f, HalfZ = 70f;
         /// <summary>
+        /// 12-15 局域网对战：本机玩家坐在沙盘哪一边。+1 = 沙盘本地 +z 一边（蓝方，单机恒为此值）；−1 = 对面 −z 一边（红方客户端）。
+        /// 只影响“贴着玩家”的东西（指挥台、令架、兵匣、桌边牌子、沙盘摆放朝向），地形与兵不动。
+        /// </summary>
+        public static int Near = 1;
+        /// <summary>把“按玩家坐在 +z 一边写的”沙盘本地坐标换到本机玩家这一边（绕 y 转 180°）。</summary>
+        public static UnityEngine.Vector3 NearLocal(UnityEngine.Vector3 v) => Near > 0 ? v : new UnityEngine.Vector3(-v.x, v.y, -v.z);
+        /// <summary>
         /// 整张沙盘（含棋子、布景）的放大倍数 = 沙盘根节点的缩放。164 × 140 码 → 1.64 × 1.40 m 实景沙盘。
         /// </summary>
         public const float BoardScale = 1.00f;

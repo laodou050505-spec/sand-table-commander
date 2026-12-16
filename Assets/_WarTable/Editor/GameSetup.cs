@@ -445,6 +445,8 @@ namespace WarTable.EditorTools
             var pc = ByteDance.PICO.XR.PXR_ProjectSetting.GetProjectConfig();
             if (pc != null)
             {
+                pxr.lateLatching = pc.latelatching;
+                if (pc.latelatching) camGO.AddComponent<ByteDance.PICO.XR.PXR_LateLatching>();
                 // Match the loader settings when recreating the XR origin during packaging.
                 pxr.sharpeningMode = pc.qualitySharpening ? ByteDance.PICO.XR.SharpeningMode.Quality :
                     pc.normalSharpening ? ByteDance.PICO.XR.SharpeningMode.Normal : ByteDance.PICO.XR.SharpeningMode.None;

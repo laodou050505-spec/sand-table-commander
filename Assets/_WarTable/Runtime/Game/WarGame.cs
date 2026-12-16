@@ -3,6 +3,7 @@ using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using WarTable.Command;
+using WarTable.Net;
 using WarTable.Sim;
 using WarTable.XR;
 
@@ -13,7 +14,7 @@ namespace WarTable.Game
     /// 模拟按原型的节奏推进：每步 1/60 秒，战斗整体放慢到 0.6 倍（原速一局不到一分钟，来不及指挥），另有慢动作和暂停。
     /// 电脑上的试玩操作（鼠标当视线 + 捏合、键盘快捷键）和屏幕上的临时文字只为在编辑器里测玩法，不是头显界面（UI 阶段重做）。
     /// </summary>
-    public class WarGame : MonoBehaviour
+    public partial class WarGame : MonoBehaviour
     {
         /// <summary>封面 → 摆沙盘（头显上按掌放到桌面；编辑器里跳过）→ 布阵 → 交战 → 结算。</summary>
         public enum Phase { Cover, Place, Deploy, Fight, Over, Camp }   // Camp（11-19）：战役的作战地图 / 奖励卡（WarTable.Campaign）
@@ -80,12 +81,19 @@ namespace WarTable.Game
         /// <summary>向测试探针与子系统广播每帧已派发的战斗事件。</summary>
         public event System.Action<BattleEvent> OnBattleEvent;
         public bool CampaignMode { get; private set; }
+        /// <summary>12-15 演示 → 沙盘对战：两边兵力由玩家从桌边兵匣自己摆（SkirmishKit），不开推塔；自动 / 人机由 Settings.ManualCombat 决定。</summary>
+        public bool SkirmishMode { get; private set; }
+        readonly List<BlockPlan> skirmishBlocks = new();
+        public SkirmishKit skirmish;
+        public const int SkirmishMaxBlocks = 8;
         SquadRadial squad;
         double lastSquadT = -1;
         /// <summary>编辑器调试用的屏幕字（战旗标签、军令回报）；头显上不画。</summary>
         public bool debugText;
         /// <summary>本局进入交战阶段以来经过的时间（秒）。</summary>
         public float FightElapsed => fightTime;
+        public const float AutoStartDelay = 6f;
+        public float DeployRemaining { get; private set; }
         /// <summary>返回当前双方存活（未溃逃）与开局初始人数，供空间战术条展示。</summary>
         public (int meAlive, int meInit, int foeAlive, int foeInit) ForceStats()
         {
@@ -94,7 +102,7 @@ namespace WarTable.Game
             foreach (var a in Battle.Agents)
             {
                 if (!a.Alive || a.Gone || a.Routed) continue;
-                if (a.Team == 0) me++; else foe++;
+                if (a.Team == BattleCommand.Me) me++; else foe++;
             }
             return (me, Mathf.Max(1, meStart), foe, Mathf.Max(1, foeStart));
         }
@@ -215,6 +223,8 @@ namespace WarTable.Game
                     tray.SetOverlook(nextHigh);
                 };
                 // 11-17：令牌换成按钮——按哪个就是对全军下哪道令；放大模式里点小战场图 = 站到那里去
+                // 12-15：手动指挥模式下恢复全军令（自动作战时右台不显示，OnOrderToken 也会忽略）
+                deck.OnOrder += i => OnOrderToken((OrderRack.Order)i);
 
                 // 12-09/12-11：点在自己的兵身上 = 自动降落 1.7m 第三人称跟随这个兵（UnitFollow）；点空地 = 站过去并停止跟随
                 deck.OnMapPick += (x, z) =>
@@ -255,6 +265,8 @@ namespace WarTable.Game
                 // 设置里点了“重新定位”：忘掉沙盘的位置，这一局开头重新走“手掌按桌面 → 调整 → 放好了”
                 if (menu.TakeReplace()) { if (tray) tray.Unplace(); setupDone = false; placedCue = false; Debug.Log("[WT-IN] replace-table"); }
                 CampaignMode = menu.StartedBy == MenuCover.Action.Begin && campaign;
+                SkirmishMode = menu.StartedBy == MenuCover.Action.Skirmish;
+                skirmishBlocks.Clear();
                 coverLeaveUntil = !(mr && mr.Active) && menu.hero ? Time.time + 0.55f : -1f;
                 Now = Phase.Place; if (!CampaignMode && tutorial) tutorial.Begin(mr && mr.Active);   // 无论哪种开局均在摆沙盘/开局阶段给出软引导
             };
@@ -268,8 +280,15 @@ namespace WarTable.Game
                     Paused = open;
                     if (open) { CancelSkybladeAiming(true); view?.mobaView?.ClearLandmarks(); }
                 };
+                pause.UseAlt = a => a == PauseMenu.Action.Mode && (Command != null ? !Command.Automatic : Settings.ManualCombat);   // 手动时「指挥方式」票根写「自动作战」
                 pause.OnEscapeOverride = () => { if (!SkybladeAiming) return false; CancelSkybladeAiming(); return true; };
-                pause.OnPick += a => { Paused = false; CancelSkybladeAiming(true); if (a == PauseMenu.Action.Camp) ShowCover(); };
+                pause.OnPick += a =>
+                {
+                    Paused = false; CancelSkybladeAiming(true);
+                    if (a == PauseMenu.Action.Camp) ShowCover();
+                    else if (a == PauseMenu.Action.Mode) ToggleCombatMode();
+                    else if (a == PauseMenu.Action.Quit) { ShowCover(); QuitGame(); }   // 二次确认后才会走到这里
+                };
             }
             if (result) result.OnPick += a =>
             {
@@ -308,6 +327,13 @@ namespace WarTable.Game
                 photoStudio.transform.SetParent(transform, false);
             }
             photoStudio.game = this;
+            if (!skirmish)
+            {
+                skirmish = new GameObject("SkirmishKit").AddComponent<SkirmishKit>();
+                skirmish.transform.SetParent(transform, false);
+            }
+            skirmish.game = this;
+            SetupLan();
             if (!skyUltimate)
             {
                 skyUltimate = new GameObject("SkyUltimateSpectacle").AddComponent<SkyUltimateSpectacle>();
@@ -363,9 +389,17 @@ namespace WarTable.Game
 
         public void ShowCover()
         {
+            if (Now == Phase.Place && !setupDone)
+            {
+                placedCue = false;
+                if (tray) { tray.EasyMove = false; tray.Armed = false; }
+            }
             Now = Phase.Cover;
             if (campaign) campaign.Exit();
             CampaignMode = false;
+            SkirmishMode = false; skirmishBlocks.Clear();
+            LeaveLan();
+            if (skirmish) { skirmish.Show(false); skirmish.ClearLifeSize(true); }
             view.Clear();
             if (sound) sound.StopBattle();
             if (field) field.Clear();
@@ -465,18 +499,32 @@ namespace WarTable.Game
             campaignTitan = null; windup = bossSkin = false;
             SyncDesktopRenderScale();
             ViewClear.Board = board;
-            int seed = Random.Range(1, 1 << 20);
+            int seed = lanSeed ?? Random.Range(1, 1 << 20);   // 局域网开战：主机发来的种子（两边一致）
             bool camp = CampaignMode && campaign && campaign.Pending;
-            var terrain = new BoardTerrain(BoardMap.Half, camp, camp && campaign.IsSiege);
+            var terrain = SkirmishMode ? new BoardTerrain(BoardMap.Half, campaign: true, siege: false)   // 沙盘对战：野战地形，不开推塔
+                : new BoardTerrain(BoardMap.Half, camp, camp && campaign.IsSiege);
             var armies = terrain.Moba != null ? Scenario.RtsStarterArmies : Scenario.DefaultArmies;
+            if (SkirmishMode) armies = SkirmishArmies();
             if (camp) { var (me, foe, sd) = campaign.BattleSetup(); armies = (me, foe); seed = sd; }
             Debug.Log($"[WarGame] 开局 种子 {seed}{(camp ? "（战役）" : "")}");
             double deployDist = terrain.Moba != null ? 48.0 : 34.0;
             var plan = Deploy.DefaultPlan((armies.Team0, armies.Team1), terrain, deployDist);
+            if (SkirmishMode)
+            {
+                if (skirmishBlocks.Count == 0) skirmishBlocks.AddRange(plan.Blocks);   // 第一局：两边各一小队步兵 + 弓手，之后玩家自己从兵匣加
+                plan = new DeployPlan { Blocks = skirmishBlocks };                      // 同一个列表：布阵时拖动旗牌改的位置会留到下次重建
+            }
             if (camp) Campaign.Expedition.Restore(campaign.Run, plan.Blocks, terrain);
             var (b, _) = Scenario.SetupBattle(armies, null, seed, deployDist, double.PositiveInfinity, "open", "xs", plan, terrain);
-            if (camp) campaign.AfterSetup(b);
+            if (camp) campaign.AfterSetup(b, plan.Blocks);
+            if (skirmish) { skirmish.Show(SkirmishMode); if (!SkirmishMode) skirmish.ClearLifeSize(true); }
             if (tutorial) tutorial.Stop();   // 摆放教学结束，布阵与观战提示由 HUD 显示。
+            // 12-15 肉鸽教学：第 1 章前 5 层固定手动指挥，每仗教一项（见 Tutorial.BeginLesson）
+            bool lessonBattle = camp && !Tutorial.CampaignDone && campaign.Run != null && campaign.Run.chapter == 0
+                && campaign.Current != null && campaign.Current.layer < 5;
+            bool manual = Settings.ManualCombat || lessonBattle || LanSession.Linked;   // 局域网对战两边都是真人指挥
+            if (lessonBattle && tutorial) tutorial.BeginLesson(mr && mr.Active, campaign.Current.layer);
+            if (manual && b.Moba != null && tutorial && !Tutorial.Done && !tutorial.Active) tutorial.Begin(mr && mr.Active);   // 12-15：手动指挥的推塔首局恢复 5 步实战引导
             b.Deploying = true;
             if (b.Moba != null)
             {
@@ -490,10 +538,11 @@ namespace WarTable.Game
                 if (camp) campaign.StartClock(plan.Blocks);
                 Battle.Deploying = false;
                 Now = Phase.Fight;
+                if (skirmish) skirmish.Show(false);   // 开战后收起兵匣（真人大小的那位留着看）
                 fightTime = 0;
                 if (field) field.Clear();
                 if (sound) sound.Cue("boom");
-            }, automatic: true);
+            }, automatic: !manual);
             if (signs) signs.SyncLegend();
             if (field) { field.Clear(); Command.Ordered += field.OnOrder; }
             if (sound) { sound.StopBattle(); Command.Ordered += (c, _) => sound.Order(c); }
@@ -512,18 +561,20 @@ namespace WarTable.Game
             if (skyMeteor) skyMeteor.HideAndReset();
             if (megalithSpectacles) megalithSpectacles.HideAndReset();
             if (mythicSpectacle) { mythicSpectacle.EnsureBuilt(board); mythicSpectacle.HideAll(); }
-            if (!camp && steamTank && board) steamTank.Setup(this, board);
+            if (LanSession.Linked) { if (steamTank) steamTank.HideAndReset(); }   // 蒸汽坦克会改战局，联机两边无法对齐：不开
+            else if (!camp && steamTank && board) steamTank.Setup(this, board);
             view.Build(b, board);
             if (camp && TryGetComponent<Campaign.CampaignScenery>(out var scenery))
                 scenery.SetStage(this, campaign.Run, campaign.Current);
-            meStart = b.Agents.Count(a => a.Team == 0);
-            foeStart = b.Agents.Count(a => a.Team == 1);
+            meStart = b.Agents.Count(a => a.Team == BattleCommand.Me);
+            foeStart = b.Agents.Count(a => a.Team == BattleCommand.Foe);
             if (cover) cover.SetActive(false);
             SyncSceneLights(false);
             board.gameObject.SetActive(true);
             foreach (var s in fieldStandards) if (s) s.SetActive(true);
             CancelSkybladeAiming(true);
             Now = Phase.Deploy;
+            DeployRemaining = AutoStartDelay;
             acc = 0; drawSlow = 1f;
         }
 
@@ -539,7 +590,7 @@ namespace WarTable.Game
                 Listen(true);
             }
             // 兵符合拢后：沙盘已经摆好（编辑器里 / 重开一局）就直接开局，否则等玩家按掌摆好
-            if (Now == Phase.Place)
+            if (Now == Phase.Place && !Paused)
             {
                 if (tray) tray.Armed = !tray.Placed;   // 11-16：沙盘自己出现在玩家正前方（TrayRig），不用手掌按桌面
                 // 11-10 用户：开局要强制先把沙盘挪好再继续 → 沙盘摆出来以后进入“调整”：单手捏把手就能拖（自动正对玩家），
@@ -572,7 +623,7 @@ namespace WarTable.Game
             }
             if (sound) sound.Music(Now switch { Phase.Deploy or Phase.Camp => GameAudio.Track.Deploy, Phase.Fight => GameAudio.Track.Battle, Phase.Over => GameAudio.Track.End, _ => GameAudio.Track.Title });
             if (tutorial && field && Now != Phase.Camp) field.focus = tutorial.Tick(this);   // 交战放战斗曲，其余阶段放安静曲（换曲时交叉淡入淡出）
-            if (pause) pause.Available = Now == Phase.Deploy || Now == Phase.Fight || Now == Phase.Camp;
+            if (pause) pause.Available = Now == Phase.Deploy || Now == Phase.Fight || Now == Phase.Camp || SetupPending;
             if (!CampaignMode && Pressed(Key.Tab) && !Paused && !(mr && mr.Active) && (Now == Phase.Cover || Now == Phase.Deploy))
             {
                 EnsureArmory();
@@ -588,25 +639,27 @@ namespace WarTable.Game
                 bool isMoba = Battle?.Moba != null;
                 bool inGame = Now == Phase.Deploy || Now == Phase.Fight || (Now == Phase.Over && !isMoba);
                 deck.show = !Paused && !armoryOpen && (inGame || SetupPending);
-                deck.mobaMode = isMoba && Now == Phase.Deploy;
+                bool manualCmd = Command != null && !Command.Automatic;
+                deck.mobaMode = isMoba && (Now == Phase.Deploy || (Now == Phase.Fight && manualCmd));
                 deck.main = SetupPending ? ConsoleDeck.Main.Ready : Now == Phase.Deploy && !switching && (CampaignMode || !tutorial || tutorial.AllowFight) ? ConsoleDeck.Main.Fight : ConsoleDeck.Main.None;
                 deck.eraLive = !switching && !CampaignMode && (SetupPending || Now == Phase.Deploy || Now == Phase.Over);   // 战役固定中古；保留 5 时代风格切换
                 deck.hideEras = CampaignMode || Now == Phase.Fight;
                 deck.modeLive = inGame && !(stage && stage.Switching);
-                deck.orderLive = false;
-                deck.nudgeOrders = false;
+                deck.orderLive = Now == Phase.Fight && manualCmd;   // 12-15：手动指挥时右台全军令可用
+                deck.nudgeOrders = deck.orderLive && Command.AllOwnIdle && fightTime > 2.0f;
             }
-            if (tray) tray.Blocked = armoryOpen || (orders && orders.Captures) || Command != null && Command.Pinch.Holding.HasValue || deck && deck.Captures;
+            if (tray) tray.Blocked = Paused || armoryOpen || (orders && orders.Captures) || Command != null && Command.Pinch.Holding.HasValue || deck && deck.Captures;
             // 11-06 自查：暂停菜单打开时旗牌、去向箭头、说明牌还在后面亮着，画面乱 → 暂停时一并收起（把手照常显示）
             if (signs)
             {
                 long tSigns = System.Diagnostics.Stopwatch.GetTimestamp();
-                signs.Tick(armoryOpen || Now == Phase.Over || Now == Phase.Cover || Now == Phase.Place || Now == Phase.Camp || Paused ? null : Command, this, tray, false);
+                bool legend = Command != null && !Command.Automatic && (Now == Phase.Deploy || Now == Phase.Fight) && !Paused && !armoryOpen;
+                signs.Tick(armoryOpen || Now == Phase.Over || Now == Phase.Cover || Now == Phase.Place || Now == Phase.Camp || Paused ? null : Command, this, tray, legend);
                 AccProf(ref ProfSignsMs, tSigns);
             }
             // 暂停键 / 暂停菜单 / 军械库打开时，不交给战场（不会误选部队、误划线）
             bool blocked = armoryOpen || (pause && (pause.Captures || pause.Open));
-            if (blocked) { if (Command != null) Command.Pinch.Cancel(); }
+            if (blocked) { if (Command != null) Command.Pinch.Cancel(); if (fingerCue) fingerCue.Tick(false, -1, this); }
             else if (Now == Phase.Fight && Command.Observing)
             {
                 Command.Update(dt, null, false, null);
@@ -650,12 +703,28 @@ namespace WarTable.Game
                 }
             }
             PokeTroops();
-            if (orders) orders.Tick(false, false);
+            // 12-15：手动指挥时恢复右侧令架（11-10 起代替指挥手势），自动作战时收起
+            bool manualOrders = Command != null && !Command.Automatic;
+            if (orders && !ordersHooked) { orders.OnOrder += OnOrderToken; ordersHooked = true; }
+            if (orders) orders.Tick(manualOrders && (Now == Phase.Deploy || Now == Phase.Fight) && !Paused, manualOrders && Now == Phase.Fight && !blocked && !(tray && tray.Grabbing));
             if (Battle == null) return;
-            if (CampaignMode && !Paused && campaign.Pending) campaign.TickClock(Time.unscaledDeltaTime);
+            TickLanLobby();
+            if (!Paused && Now == Phase.Deploy && Command.Automatic)
+            {
+                // Give the player another full window after moving a squad or the board.
+                if (Command.Pinch.Drawing || (tray && (tray.Grabbing || tray.Sliding)) || switching)
+                    DeployRemaining = AutoStartDelay;
+                else if (!blocked && !(stage && stage.Switching))
+                {
+                    DeployRemaining = Mathf.Max(0, DeployRemaining - Mathf.Min(Time.unscaledDeltaTime, .25f));
+                    if (DeployRemaining <= 0) StartFight();
+                }
+            }
+            else if (CampaignMode && !Paused && campaign.Pending) campaign.TickClock(Time.unscaledDeltaTime);
             frameEvents.Clear();
             var events = frameEvents;
-            if (!Paused)
+            bool lanLoop = TickLanFight(dt, events);
+            if (!lanLoop && !Paused)
             {
                 // 划线或方案 A 战略台拖放天剑/援军瞄准时战场自动放慢（松手恢复）
                 bool slowing = Command.Pinch.DragPreview.HasValue || Command.PreviewLine.HasValue || Command.Pinch.Radial.HasValue || (deck && deck.DraggingAction);
@@ -676,7 +745,7 @@ namespace WarTable.Game
                 }
                 if (Now == Phase.Fight) fightTime += steps * Step;
             }
-            if (!CampaignMode && steamTank && board && !Paused && (Now == Phase.Deploy || Now == Phase.Fight || Now == Phase.Over))
+            if (!CampaignMode && !LanSession.Linked && steamTank && board && !Paused && (Now == Phase.Deploy || Now == Phase.Fight || Now == Phase.Over))
                 steamTank.Tick(dt * TimeScale);
             Battle.DrainPendingEvents(events);
             // 小队令生效：眼前闪“某队 · 冲锋”（和令牌对全军下令同一块牌子）
@@ -691,7 +760,7 @@ namespace WarTable.Game
             Command.Events(events);
             long tView = System.Diagnostics.Stopwatch.GetTimestamp();
             if (view && view.mobaView) view.mobaView.HideLandmarksOverlay = Paused || Now == Phase.Over || Now == Phase.Cover;
-            view.Sync(Paused ? 0 : dt * TimeScale, events);
+            view.Sync(lanLoop ? dt * LanSpeed : Paused ? 0 : dt * TimeScale, events);
             if (Battle.Boss != null && !Paused) SyncCampaignBoss();
             Follow.Tick(Battle, tray, view.Bushes, board);
             AccProf(ref ProfViewMs, tView);
@@ -861,6 +930,7 @@ namespace WarTable.Game
             if (Battle.Winner.HasValue && Now == Phase.Fight)   // 11-10：没有练习局了，第一局就分胜负
             {
                 Now = Phase.Over;
+                if (Lan && LanSession.Fighting) Lan.EndFight();   // 局域网：停锁步，连接留着可以再来一局
                 if (view && view.mobaView)
                 {
                     view.mobaView.HideLandmarksOverlay = true;
@@ -871,12 +941,14 @@ namespace WarTable.Game
                 if (result)
                 {
                     var r = res;
+                    Campaign.CampaignRules.Outcome? report = null;
                     if (tutorial) tutorial.Stop();
                     result.board = board;
                     if (CampaignMode && campaign && campaign.Pending)
                     {
                         // 战役：星级、人数按战役规则（出战人数、活下来的人）
                         var o = campaign.BattleOver(Battle);
+                        report = o;
                         r.stars = o.stars; r.survivors = o.alive; r.total = o.sent;
                     }
                     if (Battle.Moba != null)
@@ -892,6 +964,7 @@ namespace WarTable.Game
                     else
                     {
                         result.Show(r.won, r.stars, r.survivors, r.total, r.routed, foeStart, CampaignMode && r.won);   // 战役打赢：“收兵归营”换成“继续进军”
+                        if (report.HasValue) result.SetCampaignReport(report.Value, campaign.Run);
                     }
                     if (sound) sound.Cue(r.won ? "boom" : "tom");
                 }
@@ -1047,7 +1120,7 @@ namespace WarTable.Game
             // 现在只有两只手都靠在各自的把手上才算要拖沙盘（TrayRig 也只认双手），单手捏到把手附近照常交给战场
             if (deck && (Now == Phase.Place || Now == Phase.Deploy || Now == Phase.Fight)) deck.EvaluateRemoteFocus();
             bool onHandles = tray && tray.Placed && tray.HandleHot(0) && tray.HandleHot(1);
-            bool onOrders = (orders && orders.Captures) || (deck && (deck.Captures || deck.HasRemoteFocus || deck.Dragging || deck.PinchConsumedThisFrame));   // 手靠着 / 拿着令牌、悬在或注视控制台按钮上：这一捏不交给战场
+            bool onOrders = (skirmish && skirmish.Captures) || (orders && orders.Captures) || (deck && (deck.Captures || deck.HasRemoteFocus || deck.Dragging || deck.PinchConsumedThisFrame));   // 手靠着 / 拿着令牌、悬在或注视控制台按钮上：这一捏不交给战场
             if (raw && (!rawPinchWas || switched)) { rimPinch = onLegend || onHandles || onOrders; rimWhy = onLegend ? "legend" : onHandles ? "handles" : onOrders ? "orders" : "-"; }
             if (!raw) rimPinch = false;
             rawPinchWas = raw;
@@ -1075,14 +1148,14 @@ namespace WarTable.Game
             {
                 ReachHand = -1; Tether(false, default, default);
                 Vector3? campAim = null; bool campHot = false;
+                int ch = mr.ControllerMode ? activeAimHand : (r.tracked ? 1 : l.tracked ? 0 : -1);
                 if (campaign)
                 {
                     if (campaign.Cards && campaign.Cards.Showing && campaign.Cards.PointerHitWorld.HasValue)
                     { campAim = campaign.Cards.PointerHitWorld; campHot = true; }
                     else if (campaign.Map && campaign.Map.PointerHitWorld.HasValue)
-                    { campAim = campaign.Map.PointerHitWorld; campHot = campaign.Map.HoverNode != null; }
+                    { campAim = campaign.Map.PointerHitWorld; campHot = campaign.Map.PointerHot; ch = campaign.Map.PointerHand; }
                 }
-                int ch = mr.ControllerMode ? activeAimHand : (r.tracked ? 1 : l.tracked ? 0 : -1);
                 if (fingerCue) fingerCue.Tick(!Paused && !grabbing, campHot ? ch : -1, this, campAim, ch, campHot);
                 return;
             }
@@ -1336,6 +1409,17 @@ namespace WarTable.Game
         public void StartFight()
         {
             if (Now != Phase.Deploy || Command == null || switching) return;
+            if (SkirmishMode && LanSession.Linked)
+            {
+                // 局域网：击鼓 = 就位 / 取消就位；两边都就位后由主机发令开战（OnLanStarted）
+                if (Lan.Now == LanSession.State.Lobby)
+                {
+                    Lan.SetReady(!Lan.LocalReady);
+                    if (sound) sound.Cue(Lan.LocalReady ? "stamp" : "select");
+                    Debug.Log($"[WT-IN] lan-ready {Lan.LocalReady}");
+                }
+                return;
+            }
             if (!CampaignMode && tutorial && !tutorial.AllowFight) return;
             if (armory) armory.Hide();
             Command.Exec("fight");
@@ -1494,6 +1578,96 @@ namespace WarTable.Game
 
         void SetImmersive(bool on, bool instant = false) => SetScaleMode(on ? TrayRig.ScaleMode.Immersive : TrayRig.ScaleMode.Table, instant);
 
+        /// <summary>令牌落地：对全军下这道令（临时全选，用完还原），眼前弹“全军 · 冲锋”。12-15：只在手动指挥时生效。</summary>
+        void OnOrderToken(OrderRack.Order o)
+        {
+            if (Command == null || Now != Phase.Fight || Command.Automatic) return;
+            var before = Command.Selected.ToList();
+            Command.SelectAll();
+            Command.Exec(o == OrderRack.Order.Hold ? "hold" : o == OrderRack.Order.Retreat ? "retreat" : "charge");
+            Command.Selected.Clear(); Command.Selected.AddRange(before);
+            if (CampaignMode && campaign) campaign.CommandSkill(o);
+            var g = o == OrderRack.Order.Hold ? Gesture.Hold : o == OrderRack.Order.Retreat ? Gesture.Retreat : Gesture.Charge;
+            LastGesture = (g, Time.time);
+            if (gestureFlash) gestureFlash.Show(g, true, "all");
+            Debug.Log($"[WT-IN] order {o}");
+        }
+
+        /// <summary>12-15：暂停菜单「亲自指挥 / 自动作战」。设置记进 PlayerPrefs，当前这一仗立即切换（布阵、交战都行）。</summary>
+        public void ToggleCombatMode()
+        {
+            if (LanSession.Linked)
+            {
+                Command?.Say(Loc.Current == Loc.Lang.Zh ? "联机对战只能亲自指挥" : "LAN battles are always commanded by hand");
+                if (sound) sound.Cue("deny");
+                return;
+            }
+            bool manual = Command != null ? Command.Automatic : !Settings.ManualCombat;   // 以当前这一仗的实际状态为准（教学关会强制手动）
+            Settings.ManualCombat = manual;
+            if (!manual && tutorial && tutorial.InLesson) tutorial.Stop();   // 教学关里切回自动：收起本节教学
+            if (Command != null)
+            {
+                Command.SetAutomatic(!manual);
+                if (!manual && Now == Phase.Deploy) DeployRemaining = AutoStartDelay;   // 切回自动：重新给满布阵倒计时
+            }
+            if (sound) sound.Cue("stamp");
+            Debug.Log($"[WT-IN] combat-mode {(manual ? "manual" : "auto")}");
+        }
+
+        /// <summary>沙盘对战的兵力：还没摆过 = 两边各一队步兵 + 一队弓手；摆过 = 按 skirmishBlocks 汇总（只用来建预备队表，位置以 skirmishBlocks 为准）。</summary>
+        ArmySpec[] SkirmishSpecs()
+        {
+            var specs = new[] { new ArmySpec(), new ArmySpec() };
+            foreach (var bl in skirmishBlocks) { specs[bl.Team].TryGetValue(bl.Troop, out int n); specs[bl.Team][bl.Troop] = n + bl.Count; }
+            return specs;
+        }
+        (ArmySpec Team0, ArmySpec Team1) SkirmishArmies()
+        {
+            if (skirmishBlocks.Count == 0)
+                return (new ArmySpec(("kd_footman", 6), ("kd_archer", 6)), new ArmySpec(("cl_warrior", 6), ("cl_wolfarcher", 6)));
+            var s = SkirmishSpecs(); return (s[0], s[1]);
+        }
+
+        /// <summary>
+        /// 兵匣里的棋子落到沙盘上（SkirmishKit 调）：在落点加一队该兵种（骑兵 4 人、其余 6 人），队伍按落在哪个半场定；
+        /// 然后整局重建（布阵阶段重建很快，已拖过的旗牌位置保留）。每边最多 SkirmishMaxBlocks 队。
+        /// </summary>
+        public bool AddSkirmishBlock(string troop, int team, double x, double z)
+        {
+            if (!SkirmishMode || Now != Phase.Deploy || !WeaponsData.Troops.TryGetValue(troop, out var def)) return false;
+            if (skirmishBlocks.Count(b => b.Team == team) >= SkirmishMaxBlocks)
+            {
+                Command?.Say(Loc.Current == Loc.Lang.Zh ? $"每边最多 {SkirmishMaxBlocks} 队" : $"Up to {SkirmishMaxBlocks} squads per side");
+                if (sound) sound.Cue("deny");
+                return false;
+            }
+            // 不许压到对方出生区：各自半场里离中线至少 10 码
+            double zz = team == 0 ? System.Math.Max(10.0, z) : System.Math.Min(-10.0, z);
+            double xx = System.Math.Clamp(x, -BoardMap.HalfX + 8, BoardMap.HalfX - 8);
+            zz = System.Math.Clamp(zz, -BoardMap.HalfZ + 8, BoardMap.HalfZ - 8);
+            skirmishBlocks.Add(new BlockPlan
+            {
+                Id = Deploy.NewBlockId(), Team = team, Troop = troop, Count = def.Mount != null ? 4 : 6,
+                X = xx, Z = zz, Yaw = team == 0 ? 0.0 : System.Math.PI,
+            });
+            Debug.Log($"[Skirmish] 加一队 {troop} 队伍 {team} @({xx:F0},{zz:F0})，共 {skirmishBlocks.Count} 队");
+            Begin();
+            if (sound) sound.Cue("stamp");
+            return true;
+        }
+
+        /// <summary>12-15：暂停菜单「退出游戏」。战役每个节点都已存档，直接退出；编辑器里结束 Play。</summary>
+        public void QuitGame()
+        {
+            Debug.Log("[WT-IN] quit");
+            PlayerPrefs.Save();
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+
         /// <summary>某点正下方落在沙盘地形上的位置（没落在沙盘上返回 null）。令牌扔出去时用。</summary>
         public Vector3? DropOnBoard(Vector3 p)
         {
@@ -1511,6 +1685,7 @@ namespace WarTable.Game
         }
 
         [Tooltip("右侧令架（11-10：代替指挥手势）")] public OrderRack orders;
+        bool ordersHooked;
         bool rawPinchWas, rimPinch, diagPinchWas;
         bool pinchGate; float pinchSince = -1f, lockUntil;
         string rimWhy = "-";
@@ -1648,7 +1823,7 @@ namespace WarTable.Game
                 point = new P2(-l.x, l.z);
             }
             lastDesktopPoint = point;
-            bool on3dDeck = deck && (deck.Captures || deck.DraggingAction || deck.IsPointerOverDeck());
+            bool on3dDeck = deck && (deck.Captures || deck.DraggingAction || deck.IsPointerOverDeck()) || skirmish && skirmish.Captures;
             bool leftPressed = !on3dDeck && Mouse.current != null && Mouse.current.leftButton.isPressed;
             bool rightTap = Mouse.current != null && (FlyCam.On ? FlyCam.RightClick : Mouse.current.rightButton.wasPressedThisFrame);
 
@@ -1744,8 +1919,8 @@ namespace WarTable.Game
         public (bool won, int stars, int survivors, int total, int routed, float time) Result()
         {
             bool won = Battle.Winner == BattleCommand.Me;
-            int survivors = Battle.Agents.Count(a => a.Team == 0 && a.Alive && !a.Routed);
-            int routed = Battle.Agents.Count(a => a.Team == 1 && (!a.Alive || a.Routed));
+            int survivors = Battle.Agents.Count(a => a.Team == BattleCommand.Me && a.Alive && !a.Routed);
+            int routed = Battle.Agents.Count(a => a.Team == BattleCommand.Foe && (!a.Alive || a.Routed));
             if (Battle?.Moba != null)
             {
                 int stars = 0;
@@ -1786,7 +1961,7 @@ namespace WarTable.Game
             }
             var top = new GUIStyle(st) { fontSize = 18 };
             string phase = Now == Phase.Deploy ? Loc.T("ui.deploy") + "  [Space] " + Loc.T("ui.fight") : "";
-            int me = Battle.CountAlive(0, excludeRouted: true);
+            int me = Battle.CountAlive(BattleCommand.Me, excludeRouted: true);
             int foe = 0;
             if (Battle.Moba != null)
             {
@@ -1794,7 +1969,7 @@ namespace WarTable.Game
             }
             else
             {
-                foe = Battle.CountAlive(1, excludeRouted: true);
+                foe = Battle.CountAlive(BattleCommand.Foe, excludeRouted: true);
             }
             string mobaInfo = "";
             if (Battle.Moba != null)

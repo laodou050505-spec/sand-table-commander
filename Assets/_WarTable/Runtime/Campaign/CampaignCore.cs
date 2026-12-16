@@ -47,7 +47,10 @@ namespace WarTable.Campaign
         public List<FormationRecord> formation = new();
         public bool formationSiege;
         public string pending = "";
-        public int battleNode;
+        public int battleNode, battleAttempt;
+        // 手动调过的编成需要原样续上，不能像战后默认编成一样自动填满。
+        public List<TroopCount> selected;
+        public bool hasSelection;
         public List<Reward> choices = new();
         public List<int> failed = new();
         public int battles, wins, retries;
@@ -95,19 +98,26 @@ namespace WarTable.Campaign
     public static class CampaignRules
     {
         // ── 兵种 ───────────────────────────────────────────────────────────
-        /// <summary>开局就有的兵种和人数（统率 30）。</summary>
+        /// <summary>开局就有的兵种和人数（统率 20）。</summary>
         public static readonly (string id, int n)[] StartRoster = { ("kd_footman", 8), ("kd_spearman", 6), ("kd_archer", 6) };
         /// <summary>能靠奖励解锁的兵种。</summary>
         public static readonly string[] RecruitPool = { "kd_halberdier", "kd_swordsman", "kd_crossbow" };
         public static readonly string[] PlayerTroops = { "kd_guard", "kd_footman", "kd_spearman", "kd_halberdier", "kd_swordsman", "kd_hammer", "kd_archer", "kd_crossbow", "kd_knight" };
         public const int MaxTier = 2, MaxCap = 25;
+        public static bool IsBattle(NodeKind kind) => kind is not (NodeKind.Supply or NodeKind.Armory or NodeKind.Ruins);
+        // 精英词缀：1 重甲 / 2 悍卒（加血）/ 3 援军（2/3 兵力在后线分批赶到）/ 4 夜袭（暗夜作战，敌军士气更高）
+        public static int EliteTrait(MapNode n) => n.kind == NodeKind.Elite ? 1 + n.seed % 4 : 0;
+        public static int MaxDifficulty(int honor) => Mathf.Clamp(honor / 30, 0, 3);
+        static IEnumerable<string> Recruits(RunState run) => RecruitPool.Take(1 + run.honor / 10);
+        static IEnumerable<string> AvailableRelics(RunState run) =>
+            Relics.All.Take(5 + run.honor / 8).Where(x => !run.Has(x));
 
         public static Role RoleOf(string id) => WeaponsData.Troops.TryGetValue(id, out var t) ? t.Role : Role.Infantry;
 
         // ── 新战役 ─────────────────────────────────────────────────────────
         public static RunState NewRun(int seed, int honor = 0, int difficulty = 0)
         {
-            var r = new RunState { seed = seed, chapter = 0, honor = honor, difficulty = Mathf.Clamp(difficulty, 0, honor / 30), cap = 20 };
+            var r = new RunState { seed = seed, chapter = 0, honor = honor, difficulty = Mathf.Clamp(difficulty, 0, MaxDifficulty(honor)), cap = 20 };
             foreach (var (id, n) in StartRoster) r.Add(r.roster, id, n);
             r.unlocked = StartRoster.Select(s => s.id).ToList();
             r.lastMuster = r.roster.Select(t => new TroopCount(t.id, t.n)).ToList();
@@ -117,10 +127,8 @@ namespace WarTable.Campaign
 
         // ── 敌军 ───────────────────────────────────────────────────────────
         /// <summary>
-        /// 这一仗的敌军：按层数涨人数（第一章 18 → 约 40 人），精英 ×1.3 并加重甲兵种，Boss 是满编精英（第 1 阶段先用它占位，巨型单位第 2 阶段做）。
-        /// 编制按“统帅性格”从几套模板里挑，同一个节点种子永远出同一支军队（重打不变）。
+        /// 敌军规模跟随兵力、章节与挑战阶。双方总人数不超过 50，重打保留编制。
         /// </summary>
-        /// <summary>敌军人数 / 玩家统率：第一层、最后一层、精英倍数、Boss（自动试玩 CampaignTest 调）。</summary>
         public static float Ratio0 = 0.55f, Ratio1 = 0.8f, EliteMul = 1.1f, BossRatio = 0.95f, WoundWin = 0.7f, WoundLose = 0.3f;
         public static ArmySpec EnemyArmy(RunState run, MapNode node)
         {
@@ -132,7 +140,6 @@ namespace WarTable.Campaign
             float k0 = Mathf.Lerp(Ratio0, Ratio1, t);
             if (node.kind == NodeKind.Elite) k0 *= EliteMul;
             if (node.kind == NodeKind.Boss) k0 = BossRatio;
-            // 规模基准 = 一半看统率、一半看现在能上场的人数：兵打少了敌人也略少，免得一路滑坡（第二版自动试玩出现死亡螺旋）；但不完全跟着降，损失仍然有分量
             float basis = Mathf.Min(run.cap, run.Total(run.roster));
             if (run.chapter == 0 && node.layer < 5) k0 = 0.36f + node.layer * 0.05f;
             if (node.kind == NodeKind.Siege) k0 *= 0.82f;
@@ -250,7 +257,7 @@ namespace WarTable.Campaign
         }
 
         /// <summary>
-        /// 结算：倒下的兵按比例分成伤兵（下一场不能上）和阵亡（永久失去）。赢了伤兵比例 55%、输了 25%（纹章“老兵”+20%）。
+        /// 胜利时倒下的兵按存活比例分成伤兵和阵亡，老兵增加 20% 救回率。失败不落账。
         /// 星级按存活比例：≥80% 三星、≥55% 两星、赢了至少一星。星晶 = 基础 10 + 星 × 5，精英 ×1.5，Boss ×2；一次就过（这一仗没重打过）再 +25%。
         /// </summary>
         public static Outcome Resolve(RunState run, MapNode node, List<TroopCount> muster, Dictionary<string, int> aliveByTroop, bool won, bool firstTry)
@@ -283,9 +290,10 @@ namespace WarTable.Campaign
             return o;
         }
 
-        /// <summary>把结算落到存档上（玩家点了“继续”才调；点“重打”就不调，直接用开打前的快照）。</summary>
+        /// <summary>胜利即结算，随待选奖励一起保存。失败重试不扣兵。</summary>
         public static void Commit(RunState run, MapNode node, List<TroopCount> muster, Outcome o)
         {
+            if (!o.won || node.done) return;
             // 上一场的伤兵这一场歇过了：归队（纹章“医官”：本场的伤兵也立刻归队一半）
             foreach (var t in run.wounded.ToList()) { run.Add(run.roster, t.id, t.n); }
             run.wounded.Clear();
@@ -297,23 +305,20 @@ namespace WarTable.Campaign
                 run.Add(run.wounded, t.id, t.n - back);
             }
             run.crystals += o.crystals;
-            run.battles++; if (o.won) run.wins++;
+            run.battles++; run.wins++;
             run.lastMuster = muster.Select(t => new TroopCount(t.id, t.n)).ToList();
             node.done = true; run.at = node.id;
-            if (o.won)
+            if (node.kind == NodeKind.Outpost) run.outposts++;
+            run.honor += node.kind == NodeKind.Boss ? 5 : 1;
+            if (node.kind == NodeKind.Boss)
             {
-                if (node.kind == NodeKind.Outpost) run.outposts++;
-                run.honor += node.kind == NodeKind.Boss ? 5 : 1;
-                if (node.kind == NodeKind.Boss)
+                if (run.chapter == 2) run.over = run.won = true;
+                else
                 {
-                    if (run.chapter == 2) run.over = run.won = true;
-                    else
-                    {
-                        run.chapter++;
-                        run.nodes = MapGen.Generate(run.seed, run.chapter);
-                        run.at = -1;
-                        run.failed.Clear();
-                    }
+                    run.chapter++;
+                    run.nodes = MapGen.Generate(run.seed, run.chapter);
+                    run.at = -1;
+                    run.failed.Clear();
                 }
             }
             if (run.Total(run.roster) == 0 && !run.won)
@@ -328,19 +333,37 @@ namespace WarTable.Campaign
         {
             var rng = new System.Random(node.seed * 7 + 3);
             var pool = new List<Reward>();
-            // 补员：现有兵种 +6（骑兵 +4）
+            // 若只剩伤兵，三项都必须能让玩家继续出征。
             foreach (var id in run.unlocked) pool.Add(new Reward { kind = RewardKind.Reinforce, troop = id, n = RoleOf(id) == Role.Cavalry ? 5 : 8 });
+            if (run.Total(run.roster) == 0) return pool.OrderBy(_ => rng.Next()).Take(3).ToList();
             // 新兵种
-            foreach (var id in RecruitPool.Take(1 + run.honor / 10).Where(x => !run.unlocked.Contains(x))) pool.Add(new Reward { kind = RewardKind.Recruit, troop = id, n = 6 });
+            foreach (var id in Recruits(run).Where(x => !run.unlocked.Contains(x))) pool.Add(new Reward { kind = RewardKind.Recruit, troop = id, n = 6 });
             // 晋升
             foreach (var id in run.unlocked.Where(x => run.Get(run.tiers, x) == 0 && Expedition.CanTrain(x) && run.Get(run.roster, x) > 0)) pool.Add(new Reward { kind = RewardKind.Promote, troop = id, n = 1 });
             // 纹章
             if (run.skills.Count < 2)
                 foreach (var skill in new[] { "rally", "rush" }.Take(1 + run.honor / 5))
                     if (!run.skills.Contains(skill)) pool.Add(new Reward { kind = RewardKind.Skill, relic = skill });
-            foreach (var c in run.captains.Where(c => !c.veteran))
-                pool.Add(new Reward { kind = RewardKind.Captain, troop = c.group });
-            foreach (var r in Relics.All.Take(5 + run.honor / 8).Where(x => !run.relics.Contains(x))) pool.Add(new Reward { kind = RewardKind.Relic, relic = r });
+            for (int ci = 0; ci < run.captains.Count; ci++)
+            {
+                var c = run.captains[ci];
+                if (!string.IsNullOrEmpty(c.trait) || c.veteran) continue;
+                // 队长特性按节点种子定（不动下面抽卡用的随机序列）
+                pool.Add(new Reward { kind = RewardKind.Captain, troop = c.group, relic = CaptainRecord.Traits[(int)((uint)(node.seed * 31 + ci * 7) % CaptainRecord.Traits.Length)] });
+            }
+            foreach (var r in AvailableRelics(run)) pool.Add(new Reward { kind = RewardKind.Relic, relic = r });
+            // 军械库优先给本轮尚未取得的纹章和技能。已集齐时依次补晋升、新兵种、星晶和补员。
+            if (node.kind == NodeKind.Armory)
+            {
+                pool.Add(new Reward { kind = RewardKind.Crystals, n = 30 });
+                return pool.OrderBy(x => x.kind switch
+                    {
+                        RewardKind.Relic => 0, RewardKind.Skill => 1,
+                        RewardKind.Promote or RewardKind.Captain or RewardKind.Recruit => 2,
+                        RewardKind.Crystals => 3, _ => 4
+                    }).ThenBy(_ => rng.Next()).Take(3).ToList();
+            }
+            if (run.crystals < CapCost) pool.Add(new Reward { kind = RewardKind.Crystals, n = 20 });
             var pick = new List<Reward>();
             // 精英 / Boss 保底一个纹章
             if (run.Total(run.roster) < run.cap)
@@ -348,8 +371,6 @@ namespace WarTable.Campaign
                 var extra = pool.Where(p => p.kind == RewardKind.Reinforce).OrderBy(p => run.Get(run.roster, p.troop)).First();
                 pick.Add(extra); pool.Remove(extra);
             }
-            if (run.Total(run.roster) == 0)
-                return pool.Where(p => p.kind == RewardKind.Reinforce).Take(3).ToList();
             if (node.kind != NodeKind.Battle)
             {
                 var rel = pool.Where(p => p.kind == RewardKind.Relic).OrderBy(_ => rng.Next()).FirstOrDefault();
@@ -379,7 +400,11 @@ namespace WarTable.Campaign
                 case RewardKind.Skill: if (run.skills.Count < 2 && !run.skills.Contains(r.relic)) run.skills.Add(r.relic); break;
                 case RewardKind.Captain:
                     var c = run.captains.Find(x => x.group == r.troop);
-                    if (c != null) c.veteran = true;
+                    if (c != null)
+                    {
+                        c.trait = string.IsNullOrEmpty(r.relic) ? "steadfast" : r.relic;
+                        if (c.trait == "steadfast") c.veteran = true;
+                    }
                     break;
                 case RewardKind.Crystals: run.crystals += r.n; break;
             }
@@ -393,19 +418,19 @@ namespace WarTable.Campaign
         {
             var rng = new System.Random(node.seed * 13 + 5);
             var kinds = new List<string> { "ore", "stragglers" };
-            if (Relics.All.Any(r => !run.relics.Contains(r))) kinds.Add("shrine");
+            if (AvailableRelics(run).Any()) kinds.Add("shrine");
             var d = new Dilemma { kind = kinds[rng.Next(kinds.Count)] };
             // 涉及的兵种：现在人最多的那种（献兵 / 受伤都落在它身上，玩家一眼看得出要付出什么）
             var big = run.roster.OrderByDescending(t => t.n).FirstOrDefault();
             switch (d.kind)
             {
                 case "shrine":
-                    d.troop = big?.id; d.cost = 4; d.relic = Relics.All.Where(r => !run.relics.Contains(r)).OrderBy(_ => rng.Next()).First();
+                    d.troop = big?.id; d.cost = 4; d.relic = AvailableRelics(run).OrderBy(_ => rng.Next()).First();
                     d.ok = big != null && run.Total(run.roster) > d.cost && big.n >= d.cost; break;
                 case "ore":
                     d.troop = big?.id; d.cost = 3; d.gain = 40; d.ok = big != null && run.Total(run.roster) > d.cost && big.n >= d.cost; break;
                 default:
-                    var pool = run.unlocked.Concat(RecruitPool).Distinct().ToList();
+                    var pool = run.unlocked.Concat(Recruits(run)).Distinct().ToList();
                     d.troop = pool[rng.Next(pool.Count)]; d.cost = 15; d.gain = RoleOf(d.troop) == Role.Cavalry ? 4 : 6; d.ok = run.crystals >= d.cost; break;
             }
             return d;
@@ -450,8 +475,7 @@ namespace WarTable.Campaign
     }
 
     /// <summary>
-    /// 分支航线图：第 0 层 3 个起点，往远处推进，最后一层是 Boss。每个节点连下一层 1～2 个相邻节点，连线不交叉。
-    /// 节点类型：第 0 层都是普通战；第 2 层以后出现精英；中段和 Boss 前各保证一个补给站；军械库偶尔出现。
+    /// 每章 10 战、2 次休整。休整时两路都可进中央补给站，各自另有一条通向军械库或遗迹的支路。
     /// </summary>
     public static class MapGen
     {
@@ -465,7 +489,7 @@ namespace WarTable.Campaign
             int id = 0;
             for (int L = 0; L < Layers; L++)
             {
-                int count = L == 0 ? 3 : L == Layers - 1 ? 1 : L == Layers - 2 ? 2 : 2 + rng.Next(3);
+                int count = L switch { 0 or 5 or 10 => 3, 4 or 9 => 2, 11 => 1, _ => 2 + rng.Next(3) };
                 var row = new List<MapNode>();
                 for (int i = 0; i < count; i++)
                 {
@@ -481,6 +505,19 @@ namespace WarTable.Campaign
             for (int L = 0; L < Layers - 1; L++)
             {
                 var a = byLayer[L]; var b = byLayer[L + 1];
+                if (L == 4 || L == 9)
+                {
+                    bool swap = rng.Next(2) == 0;
+                    b[0].kind = swap ? NodeKind.Armory : NodeKind.Ruins;
+                    b[1].kind = NodeKind.Supply;
+                    b[2].kind = swap ? NodeKind.Ruins : NodeKind.Armory;
+                    for (int lane = 0; lane < 2; lane++)
+                    {
+                        a[lane].next.Add(b[lane].id);
+                        a[lane].next.Add(b[lane + 1].id);
+                    }
+                    continue;
+                }
                 int i = 0, j = 0;
                 a[0].next.Add(b[0].id);
                 while (i < a.Count - 1 || j < b.Count - 1)
@@ -490,17 +527,15 @@ namespace WarTable.Campaign
                     if (stepA) i++; else j++;
                     if (!a[i].next.Contains(b[j].id)) a[i].next.Add(b[j].id);
                 }
-                // 偶尔加一条斜向的岔路（相邻、不交叉：只在 a[i] 连着 b[j] 且 a[i+1] 也连着 b[j] 时，给 a[i] 加 b[j+1] 会交叉，所以只加“同向扩展”）
             }
             // 类型
             foreach (var n in nodes)
                 n.kind = n.layer switch
                 {
-                    5 => NodeKind.Supply,
+                    5 or 10 => n.kind,
                     6 when n == byLayer[6][0] || rng.Next(2) == 0 => NodeKind.Outpost,
                     7 => NodeKind.Elite,
                     9 => NodeKind.Siege,
-                    10 => n == byLayer[10][0] ? NodeKind.Ruins : NodeKind.Supply,
                     11 => NodeKind.Boss,
                     _ when (chapter > 0 || n.layer > 4) && rng.Next(5) == 0 => NodeKind.Elite,
                     _ => NodeKind.Battle
@@ -542,6 +577,7 @@ namespace WarTable.Campaign
                     r.version = 2;
                     r.cap = Mathf.Clamp(r.cap, 20, CampaignRules.MaxCap);
                     r.captains ??= new(); r.skills ??= new(); r.formation ??= new();
+                    foreach (var cap in r.captains) { cap.trait ??= ""; if (cap.veteran && cap.trait == "") cap.trait = "steadfast"; }   // 旧存档：老兵队长 = 坚定
                     r.choices ??= new(); r.failed ??= new();
                     return r;
                 }
