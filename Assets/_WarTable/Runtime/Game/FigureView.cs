@@ -28,7 +28,7 @@ namespace WarTable.Game
         public FigureRig Rig => rig;
         readonly FigureRig rig;
         readonly Transform figure, rider, mountRoot, mountT;
-        readonly Vector3 riderRest;
+        readonly SoleGrounding soles;
         readonly FigureHandIK handIK;
         readonly bool hasActiveBodyFit;
         readonly string deathClip;
@@ -76,11 +76,11 @@ namespace WarTable.Game
         /// <summary>触发完整欧美卡通五感打击反馈：暖金闪白 + 局部 HitStop 顿帧 + Squash&amp;Stretch 弹性压扁。</summary>
         public void TriggerHitImpact(bool heavy, bool killed)
         {
-            hitFlash = Mathf.Max(hitFlash, killed ? 1f : heavy ? 0.92f : 0.75f);
+            hitFlash = Mathf.Max(hitFlash, killed ? .25f : heavy ? .20f : .12f);
             float freeze = killed ? 0.065f : heavy ? 0.045f : 0.022f;
             hitStopTimer = Mathf.Max(hitStopTimer, freeze);
             squashTimer = 0.22f;
-            squashAmp = Mathf.Max(squashAmp, killed ? 0.30f : heavy ? 0.22f : 0.14f);
+            squashAmp = Mathf.Max(squashAmp, killed ? .095f : heavy ? .065f : .035f);
         }
 
         /// <summary>命中高光瞬间让攻方棋子也局部顿帧 2~4 帧，制造“砍到实处”的阻力停顿感。</summary>
@@ -278,6 +278,11 @@ namespace WarTable.Game
                         || (mf.sharedMesh && mf.sharedMesh.name.IndexOf("ContactShadow", System.StringComparison.OrdinalIgnoreCase) >= 0);
                     if (!isShadow) continue;
                     found = true;
+                    // The prefab shadow faded to zero between the boots. Spread the
+                    // soft edge just past the stance, following the ground normal.
+                    var foot = mf.transform;
+                    var span = foot.localScale;
+                    foot.localScale = new Vector3(span.x * 1.58f, span.y, span.z * 1.52f);
                     var existingMr = mf.GetComponent<MeshRenderer>();
                     if (existingMr)
                     {
@@ -304,7 +309,7 @@ namespace WarTable.Game
             mr.receiveShadows = false;
         }
 
-        public FigureView(Agent a, GameObject prefab, Transform parent, System.Func<float, float, (Vector3, Vector3)> ground)
+        internal FigureView(Agent a, GameObject prefab, Transform parent, System.Func<float, float, (Vector3, Vector3)> ground, SoleGrounding.Buffer bootBuffer)
         {
             Agent = a;
             this.ground = ground;
@@ -318,7 +323,7 @@ namespace WarTable.Game
             if (handIK) handIK.Init(figure);
             var bodyFit = rig.rider.GetComponent<BodyFit>();
             hasActiveBodyFit = bodyFit && (bodyFit.abductL != 0f || bodyFit.flexL != 0f || bodyFit.abductR != 0f || bodyFit.flexR != 0f);
-            riderRest = rider.localPosition;
+            soles = new SoleGrounding(rider, bootBuffer);
             deathClip = a.Id % 2 == 0 ? "Death" : "DeathBack";
             // 棋子在显示层自己管 LOD 之外的事；预制体上的 LODGroup 保留（原模 / 低模）
             rig.rider.Init();
@@ -641,12 +646,15 @@ namespace WarTable.Game
                     }
                 }
             }
+            if (a.Alive && !onHorse && !a.Climbing && act.Kind != "down")
+                soles.Place(rider, Root.transform, riderEvaluated, ground,
+                    isSiegeFoot && Root.transform.localPosition.y > ground(-(float)a.X, (float)a.Z).pos.y + .003f, sizeMul);
             if (reacting && react == Reaction.Rear && mountRoot && onHorse) RearUp(rt);
 
             // ── 受击闪白衰减
             if (hitFlash > 0f)
             {
-                hitFlash = Mathf.Max(0f, hitFlash - dt * 5.8f);
+                hitFlash = Mathf.Max(0f, hitFlash - dt * 2.3f);
                 ApplyTintAndFlash();
             }
 

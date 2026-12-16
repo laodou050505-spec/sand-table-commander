@@ -103,12 +103,12 @@ namespace WarTable.Game
                 {
                     float nx = (x - 63.5f) / 63.5f;
                     // 尖锋高速刀刃拖尾火花：中心白亮锐线 + 外周柔和渐隐晕光
-                    float dist = Mathf.Sqrt(nx * nx * 3.8f + ny * ny * 0.90f);
+                    float dist = Mathf.Sqrt(nx * nx * 2.7f + ny * ny * 0.90f);
                     float halo = Mathf.Pow(Mathf.Clamp01(1f - dist), 2.1f);
-                    float core = Mathf.Exp(-Mathf.Pow(nx * 5.2f, 2f)) * Mathf.Exp(-Mathf.Pow(ny * 2.2f, 2f)) * 0.9f;
+                    float core = Mathf.Exp(-nx * nx * 22f - ny * ny * 3.1f) * .95f;
                     float a = Mathf.Clamp01(halo * 0.72f + core);
-                    float lum = Mathf.Clamp01(0.85f + core * 0.25f);
-                    sparkTex.SetPixel(x, y, new Color(lum, lum, 1f, a));
+                    float hot = Mathf.Clamp01(core + halo * .32f);
+                    sparkTex.SetPixel(x, y, new Color(1f, .78f + hot * .22f, .55f + hot * .45f, a));
                 }
             }
             sparkTex.Apply();
@@ -122,20 +122,21 @@ namespace WarTable.Game
             var sm = sparkPs.main;
             sm.loop = true; sm.playOnAwake = true; sm.maxParticles = 1600;
             sm.simulationSpace = ParticleSystemSimulationSpace.World;
-            sm.gravityModifier = 0.72f;
+            sm.gravityModifier = .51f;
             sm.startLifetime = 0.40f; sm.startSpeed = 0f; sm.startSize = 0.008f;
             var em = sparkPs.emission; em.enabled = false;
             var shMod = sparkPs.shape; shMod.enabled = false;
             var col = sparkPs.colorOverLifetime; col.enabled = true;
             var g = new Gradient();
-            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                      new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.9f, 0.45f), new GradientAlphaKey(0f, 1f) });
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, .38f),
+                              new GradientColorKey(new Color(1f,.57f,.30f),1f) },
+                      new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(.92f,.4f), new GradientAlphaKey(0f,1f) });
             col.color = g;
             var sr = child.GetComponent<ParticleSystemRenderer>();
             sr.sharedMaterial = sparkMat;
             sr.renderMode = ParticleSystemRenderMode.Stretch;
             sr.lengthScale = 2.15f;
-            sr.velocityScale = 0.055f;
+            sr.velocityScale = .035f;
             sr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             sr.receiveShadows = false;
             sparkPs.Play();
@@ -233,7 +234,7 @@ namespace WarTable.Game
             noise.strength = 0.09f;
             noise.frequency = 2.4f;
             noise.scrollSpeed = 0.65f;
-            noise.octaveCount = 2;
+            noise.octaveCount = 1;
             var col = emberPs.colorOverLifetime; col.enabled = true;
             var g = new Gradient();
             g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
@@ -264,7 +265,12 @@ namespace WarTable.Game
                     float ang = Mathf.Atan2(ny, nx);
                     float billow = 0.84f + 0.16f * Mathf.Sin(ang * 3f + r * 4f) * Mathf.Cos(ang * 5f - 1.2f);
                     float soft = Mathf.Pow(Mathf.Clamp01(1f - r * 1.04f), 1.85f) * billow;
-                    float edge = Mathf.Clamp01(1f - Mathf.SmoothStep(0.68f, 0.98f, r));
+                    // Unity's SmoothStep interpolates endpoints. Normalize the radial
+                    // range first, and break up the edge with two noise scales.
+                    float edge = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.64f, .98f, r));
+                    float cloud = Mathf.PerlinNoise(nx * 3f + 5f, ny * 3f + 8f);
+                    float fine = Mathf.PerlinNoise(nx * 9f + 8f, ny * 9f + 4f);
+                    soft *= .38f + cloud * .92f + fine * .38f;
                     float a = Mathf.Clamp01(soft * edge);
                     float shade = Mathf.Clamp01(0.86f + 0.14f * (1f - r) + 0.08f * ny);
                     dustTex.SetPixel(x, y, new Color(shade, shade * 0.97f, shade * 0.92f, a));
@@ -286,16 +292,16 @@ namespace WarTable.Game
             var dm = dustPs.main;
             dm.loop = true; dm.playOnAwake = true; dm.maxParticles = 400;
             dm.simulationSpace = ParticleSystemSimulationSpace.World;
-            dm.gravityModifier = -0.04f;
+            dm.gravityModifier = 0f;
             dm.startLifetime = 0.78f; dm.startSpeed = 0f; dm.startSize = 0.04f;
             var em = dustPs.emission; em.enabled = false;
             var shMod = dustPs.shape; shMod.enabled = false;
             var noise = dustPs.noise;
             noise.enabled = true;
-            noise.strength = 0.045f;
+            noise.strength = .009f;
             noise.frequency = 1.8f;
             noise.scrollSpeed = 0.55f;
-            noise.octaveCount = 2;
+            noise.octaveCount = 1;
             var col = dustPs.colorOverLifetime; col.enabled = true;
             var g = new Gradient();
             g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
@@ -323,7 +329,7 @@ namespace WarTable.Game
             }
         }
 
-        void SparkBurst(Vector3 at, Color c, int n, float speed, float size, float life, float k, float spreadUp = 0.65f)
+        void SparkBurst(Vector3 at, Color c, int n, float speed, float size, float life, float k, float spreadUp = 0.65f, Vector3 direction = default)
         {
             if (!sparkPs) BuildSparkLayer();
             if (!sparkPs.isPlaying) sparkPs.Play();
@@ -333,7 +339,11 @@ namespace WarTable.Game
                 var v = Random.onUnitSphere;
                 v.y = Mathf.Abs(v.y) * spreadUp + 0.25f;
                 ep.position = at;
-                ep.velocity = v.normalized * (speed * Random.Range(0.55f, 1.25f) * k);
+                // Let the first sparks rise past the silhouettes even in a crowded rank.
+                // Keep the remaining sparks low and aligned with the impact.
+                bool high = i < 2 && direction.sqrMagnitude > .001f;
+                var axis = high ? Vector3.up * 1.8f + v + direction * .35f : v + direction;
+                ep.velocity = axis.normalized * (speed * (high ? 1.32f : Random.Range(.55f, 1.15f)) * k);
                 ep.startSize = size * Random.Range(0.65f, 1.25f) * k;
                 ep.startLifetime = life * Random.Range(0.65f, 1.15f);
                 sparkPs.Emit(ep, 1);
@@ -408,6 +418,7 @@ namespace WarTable.Game
                 ep.position = at + dir * rOff + Vector3.up * (Random.Range(0.004f, 0.014f) * k);
                 ep.velocity = (dir * (speedOut * Random.Range(0.70f, 1.28f)) + Vector3.up * (speedUp * Random.Range(0.60f, 1.30f))) * k;
                 float shade = Random.Range(0.84f, 1.08f);
+                ep.rotation = Random.Range(0f,360f);
                 ep.startColor = new Color(col.r * shade, col.g * shade, col.b * shade, col.a);
                 ep.startSize = size * Random.Range(0.78f, 1.28f) * k;
                 ep.startLifetime = life * Random.Range(0.78f, 1.18f);
@@ -650,7 +661,7 @@ namespace WarTable.Game
         }
 
         /// <summary>每帧把这一帧的战斗事件变成四层奇幻打击特效。k = 沙盘缩放。</summary>
-        public void Play(List<BattleEvent> events, Battle b, System.Func<double, double, double, Vector3> toWorld, float k)
+        public void Play(List<BattleEvent> events, Battle b, System.Func<double, double, double, Vector3> toWorld, float k, BattleView view)
         {
             if (b == null) return;
             if (!ps) Build();
@@ -678,47 +689,55 @@ namespace WarTable.Game
                 {
                     case HitEvent h:
                     {
+                        // The table enlarges figures relative to simulation coordinates.
+                        // Anchor the glint to the rendered torso instead of the feet.
                         var at = toWorld(h.X, h.Y, h.Z);
-                        var gPos = GroundWorld(b, h.X, h.Z, toWorld);
-                        if (h.Killed)
+                        if (view && view.Views.TryGetValue(h.Target, out var victim) && victim.Rig &&
+                            h.Part != HitPart.Mount && victim.Root.activeInHierarchy)
                         {
-                            bool foe = byId.TryGetValue(h.Target, out var t) && t.Team == 1;
-                            var c = foe ? FoeDown : OursDown;
-                            Ring(gPos, c, k * 1.10f);
-                            ScorchDecal(gPos, new Color(c.r * 0.45f, c.g * 0.45f, c.b * 0.45f, 0.50f), 0.036f, k);
-                            FlareBurst(at, c, 0.052f, 0.20f, k);
-                            SparkBurst(at, Spark, 12, 0.68f, 0.0052f, 0.36f, k);
-                            EmberBurst(at, c, 7, 0.028f, 0.11f, 0.0055f, 0.62f, k);
-                        }
-                        else
-                        {
-                            bool heavy = h.Damage > 15;
-                            FlareBurst(at, heavy ? Gold : Spark, heavy ? 0.038f : 0.025f, 0.14f, k);
-                            SparkBurst(at, heavy ? LavaCore : Spark, heavy ? 7 : 4, heavy ? 0.62f : 0.48f, heavy ? 0.0050f : 0.0036f, 0.26f, k);
-                            if (heavy)
+                            var chest = victim.Rig.GetSocket(SocketId.Chest);
+                            if (chest)
                             {
-                                EmberBurst(at, LavaCore, 4, 0.02f, 0.08f, 0.0042f, 0.45f, k);
-                                ScorchDecal(gPos, ScorchTint, 0.030f, k);
+                                var head = victim.Rig.GetSocket(SocketId.Head);
+                                at = head ? Vector3.Lerp(chest.position, head.position, .54f) : chest.position;
                             }
                         }
+                        Vector3 bias = Vector3.zero;
+                        if (byId.TryGetValue(h.Attacker, out var source))
+                        {
+                            bias = at - toWorld(source.X, source.Y, source.Z);
+                            bias.y = 0f;
+                            bias = bias.normalized * .72f;
+                            at -= bias * (.011f * k);
+                        }
+                        bool heavy = h.Killed || h.Crush || h.Damage > 15;
+                        bool blunt = h.Kind == HitKind.Bump || h.Kind == HitKind.Kick;
+                        Color hot = Settings.Era == 4 ? new Color(.55f,.83f,1f) : new Color(1f,.78f,.46f);
+                        if (!blunt)
+                        {
+                            FlareBurst(at, new Color(1f,.93f,.77f), heavy ? .039f : .026f, .10f, k);
+                            SparkBurst(at, hot, heavy ? 7 : 4, heavy ? .55f : .42f,
+                                heavy ? .0048f : .0041f, heavy ? .17f : .145f, k, .85f, bias);
+                        }
+                        if (heavy || blunt)
+                            DustBurst(GroundWorld(b,h.X,h.Z,toWorld), new Color(.55f,.44f,.31f,.52f),
+                                h.Killed ? 5 : 3, .005f, .043f, .018f, h.Killed ? .043f : .030f, .42f, k);
                         break;
                     }
                     case BlockEvent bl:
                     {
                         var at = toWorld(bl.X, bl.Y, bl.Z);
-                        FlareBurst(at, Clash, 0.030f, 0.13f, k);
-                        SparkBurst(at, Clash, 6, 0.52f, 0.0042f, 0.24f, k);
+                        FlareBurst(at, Clash, .024f, .095f, k);
+                        SparkBurst(at, Clash, 5, .40f, .0033f, .135f, k);
                         break;
                     }
                     case CommanderEvent ce when b.Commander[ce.Team].HasValue && byId.TryGetValue(b.Commander[ce.Team].Value, out var cm):
                     {
                         var at = toWorld(cm.X, cm.Y + 2.5, cm.Z);
                         var gPos = GroundWorld(b, cm.X, cm.Z, toWorld);
-                        FlareBurst(at, Gold, 0.11f, 0.30f, k);
-                        SparkBurst(at, Gold, 20, 0.84f, 0.0070f, 0.50f, k);
-                        EmberBurst(at, Gold, 14, 0.055f, 0.15f, 0.0065f, 0.85f, k);
-                        ScorchDecal(gPos, ScorchTint, 0.068f, k);
-                        for (int r = 0; r < 3; r++) Ring(gPos + Vector3.up * (r * 0.002f * k), Gold, k * (1.1f + r * 0.55f));
+                        FlareBurst(at, new Color(1f,.84f,.57f), .060f, .18f, k);
+                        SparkBurst(at, Gold, 9, .43f, .004f, .16f, k);
+                        DustBurst(gPos, new Color(.54f,.46f,.34f,.58f), 7, .010f, .067f, .025f, .045f, .52f, k);
                         break;
                     }
                     case RoutEvent re when byId.TryGetValue(re.AgentId, out var ra):

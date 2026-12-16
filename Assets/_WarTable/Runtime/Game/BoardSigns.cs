@@ -361,7 +361,7 @@ namespace WarTable.Game
                 float dist = Vector3.Distance(eye.position, at);
                 float nearK = expandedScale ? 1f : Mathf.Lerp(0.48f, 1f, Mathf.InverseLerp(0.18f, 0.72f, dist));
                 var tr = r.transform; tr.SetPositionAndRotation(at, Quaternion.LookRotation(at - eye.position, Vector3.up));
-                float sz = 0.032f * k * nearK; tr.localScale = new Vector3(sz, sz, 1f);
+                float sz = (g.Battle.IsExpedition ? .017f : .032f) * k * nearK; tr.localScale = new Vector3(sz, sz, 1f);
                 r.GetPropertyBlock(mpb); mpb.SetTexture(MapId, tex); mpb.SetColor(ColorId, Color.white); r.SetPropertyBlock(mpb);
                 Show(r, true);
             }

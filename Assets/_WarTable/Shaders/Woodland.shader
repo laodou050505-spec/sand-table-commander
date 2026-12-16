@@ -61,6 +61,18 @@ Shader "WarTable/Woodland"
             half patch = .5h + .5h * sin(seed * 1.17);
             o.tint.rgb *= lerp(half3(1,1,1),lerp(half3(.83h,.96h,.91h),half3(1.28h,1.15h,.79h),patch),
                                saturate(a.color.a*4) * _WTRainOn * _GrimMini);
+            #if defined(SHADER_API_MOBILE) && !defined(_MAIN_LIGHT_SHADOWS) && !defined(_MAIN_LIGHT_SHADOWS_CASCADE)
+                // With the board's baked shadows, light each spray before rasterizing
+                // its overlapping leaf cards. Alpha coverage still uses the full atlas.
+                Light sun = GetMainLight();
+                half ndl = dot(o.normal, sun.direction);
+                half leaf = saturate(a.color.a * 4);
+                half wrap = lerp(saturate(ndl), saturate(.36h + ndl * .64h), leaf);
+                half trans = leaf * saturate(-ndl) * .20h;
+                half3 diffuse = half3(.21h,.235h,.26h) * (.80h + .24h * o.normal.y) + SampleSH(o.normal) * .28h;
+                diffuse += sun.color * (wrap + half3(.96h,1,.66h)*trans);
+                o.tint.rgb *= diffuse * (1 + leaf * _WTRainOn * _GrimMini * (.31h * wrap - .11h));
+            #endif
             o.uv = a.uv;
             o.fog = ComputeFogFactor(o.pos.z);
             return o;
@@ -93,6 +105,12 @@ Shader "WarTable/Woodland"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 half3 base = sampleTwig(i.uv).rgb * i.tint.rgb * _WorldTint.rgb;
+                // Keep needles cooler and less reflective than broad leaves.
+                half pine = (1-step(0.5h,i.uv.x)) * (1-step(0.5h,i.uv.y));
+                half3 albedo = base * lerp(half3(.76h,.78h,.86h),half3(.51h,.60h,.72h),pine);
+                #if defined(SHADER_API_MOBILE) && !defined(_MAIN_LIGHT_SHADOWS) && !defined(_MAIN_LIGHT_SHADOWS_CASCADE)
+                half3 c = albedo;
+                #else
                 half3 n = normalize(i.normal);
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.world));
                 half ndl = dot(n, sun.direction);
@@ -101,12 +119,10 @@ Shader "WarTable/Woodland"
                 half trans = leaf * saturate(-ndl) * 0.20h;
                 half3 diffuse = half3(0.21h,0.235h,0.26h) * (0.80h+0.24h*n.y) + SampleSH(n)*0.28h;
                 diffuse += sun.color * sun.shadowAttenuation * (wrap + half3(0.96h,1,0.66h)*trans);
-                // Keep needles cooler and less reflective than broad leaves.
-                half pine = (1-step(0.5h,i.uv.x)) * (1-step(0.5h,i.uv.y));
-                half3 albedo = base * lerp(half3(.76h,.78h,.86h),half3(.51h,.60h,.72h),pine);
                 albedo *= 1 + leaf * _WTRainOn * _GrimMini * (.31h * wrap * sun.shadowAttenuation - .11h);
                 half3 c = ApplyWarTableFogOfWar(albedo*diffuse, i.world, 0);
-                return half4(FieldGrade(GrimTonemapACES(MixFog(c,i.fog)),.39h),1);
+                #endif
+                return half4(StudyAir(FieldGrade(GrimTonemapACES(MixFog(c,i.fog)),.39h),i.world),1);
             }
             ENDHLSL
         }

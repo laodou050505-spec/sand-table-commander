@@ -58,6 +58,22 @@ namespace WarTable.EditorTools
             Debug.Log("[CampaignSmoke] " + name);
         }
 
+        static void CheckFigureSizes(WarGame game, float troopScale, float bossScale)
+        {
+            var views = game.view.Views;
+            foreach (var v in views.Values)
+            {
+                var a = v.Agent;
+                bool boss = a == game.Battle.Boss;
+                float role = boss ? (game.Battle.ExpeditionChapter == 1 ? 1.65f : 2.35f) : a.SquadLeader ? 1.12f : 1f;
+                float expected = (float)a.Troop.ViewScale * role * (boss ? bossScale : troopScale);
+                if ((v.Root.transform.localScale - Vector3.one * expected).sqrMagnitude > 1e-8f)
+                    throw new Exception($"Unexpected scale for {v.Root.name}: {v.Root.transform.localScale}, expected {expected}");
+            }
+            Check(views.Count > 0 && (game.Battle.Boss == null || views.ContainsKey(game.Battle.Boss.Id)),
+                $"figure sizes for {views.Count} units at {troopScale:F2}x");
+        }
+
         static IEnumerator Exercise()
         {
             CampaignStore.TestPath = Path.GetFullPath("Logs/SmokeCampaign.json");
@@ -72,11 +88,31 @@ namespace WarTable.EditorTools
             while (game.Now == WarGame.Phase.Place) yield return null;
             Check(game.Now == WarGame.Phase.Camp && c.Map.Live && CampaignArt.Ready, "campaign map");
             yield return null;
+            var lensStudy = Environment.GetEnvironmentVariable("WT_LENS_STUDY");
+            if (!string.IsNullOrEmpty(lensStudy))
+            {
+                c.TestNode(9, NodeKind.Siege);
+                yield return null;
+                game.StartFight();
+                while (game.Now == WarGame.Phase.Fight && game.Battle.Time < 1.05) yield return null;
+                DesktopStudy.Capture(game, lensStudy);
+                yield break;
+            }
+            var grassStudy = Environment.GetEnvironmentVariable("WT_GRASS_STUDY");
+            if (!string.IsNullOrEmpty(grassStudy))
+            {
+                c.TestNode(9, NodeKind.Siege);
+                yield return null;
+                Check(game.Battle.Siege, "grass study in siege");
+                GrassMotionStudy.Capture(game, grassStudy);
+                yield break;
+            }
             WTCapture.Seat("Logs/ExpeditionMap.png", 55);
             c.Map.PickReachable(0);
             while (game.Now == WarGame.Phase.Camp) yield return null;
             Check(game.Now == WarGame.Phase.Deploy && game.Battle.Moba == null && !game.view.mobaView.gameObject.activeInHierarchy, "deploy without RTS");
             yield return null;
+            CheckFigureSizes(game, 1.90f, 2.45f);
             WTCapture.Seat("Logs/ExpeditionField.png", 55);
             float deadline = Time.realtimeSinceStartup + WarGame.AutoStartDelay + 5;
             while (game.Now == WarGame.Phase.Deploy && Time.realtimeSinceStartup < deadline) yield return null;
@@ -164,6 +200,7 @@ namespace WarTable.EditorTools
                 Shader.GetGlobalTexture("_WTBoardLight") == Resources.Load<Texture2D>("BoardLight_Siege"), "siege bake");
             WTCapture.Seat("Logs/ExpeditionSiege.png", 55);
             Check(game.Battle.Siege && game.view.gateView.gameObject.activeInHierarchy, "siege view");
+            CheckFigureSizes(game, 1.90f, 2.45f);
             game.ShowCover();
             yield return null;
             for (int chapter = 0; chapter < 3; chapter++)
@@ -179,6 +216,7 @@ namespace WarTable.EditorTools
                 yield return null;
                 var target = game.Battle.Boss;
                 Check(target != null && game.Battle.Siege == (chapter == 1), "boss " + (chapter + 1));
+                CheckFigureSizes(game, 1.90f, 2.45f);
                 game.Battle.BossPulse = game.Battle.Time + 2.6;
                 double windup = EditorApplication.timeSinceStartup + 1.25;
                 while (EditorApplication.timeSinceStartup < windup) yield return null;
@@ -191,6 +229,7 @@ namespace WarTable.EditorTools
             game.menu.FireAction(MenuCover.Action.Demo);
             while (game.Now == WarGame.Phase.Place) yield return null;
             Check(!game.CampaignMode && game.Battle.Moba != null && game.view.mobaView.gameObject.activeInHierarchy && !game.view.gateView.gameObject.activeInHierarchy, "demo isolation");
+            CheckFigureSizes(game, 2.45f, 2.45f);
             CampaignStore.Clear();
         }
     }

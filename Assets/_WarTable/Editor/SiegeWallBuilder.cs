@@ -44,6 +44,32 @@ namespace WarTable.EditorTools
                 throw new System.Exception("Could not save campaign fort");
         }
 
+        [MenuItem("WarTable/美术/刷新攻城建筑材质")]
+        public static void RefreshFinishes()
+        {
+            Material Load(string name) => AssetDatabase.LoadAssetAtPath<Material>($"Assets/_WarTable/Art/Materials/M_Siege{name}.mat");
+            ApplyFinishes(Load("Stone"), Load("Roof"), Load("Wood"));
+        }
+
+        static void ApplyFinishes(Material wall, Material roof, Material wood)
+        {
+            var detail = BoardBuilder.Tex("Grim/grim_stone_detail");
+            wall.EnableKeyword("_SIEGE_STONE");
+            wall.SetTexture("_DetailMap", detail);
+            roof.EnableKeyword("_SIEGE_ROOF");
+            roof.SetTexture("_BaseMap", detail);
+            roof.SetTextureScale("_BaseMap", Vector2.one);
+            roof.SetColor("_BaseColor", new Color(.54f,.37f,.275f));
+            roof.SetFloat("_Gloss", .105f);
+            wood.EnableKeyword("_SIEGE_WOOD");
+            wood.SetColor("_BaseColor", new Color(.94f,.805f,.67f));
+            foreach (var mat in new[] { wall, roof, wood })
+            {
+                EditorUtility.SetDirty(mat);
+                AssetDatabase.SaveAssetIfDirty(mat);
+            }
+        }
+
         public static GameObject Build(Transform board)
         {
             var old = board.Find(Root);
@@ -139,6 +165,8 @@ namespace WarTable.EditorTools
                 m.EnableKeyword("_NORMALMAP");
                 EditorUtility.SetDirty(m);
             }
+
+            ApplyFinishes(stoneWallMat, roofMat, woodMat);
 
             Mesh WorldBox(string key, Vector3 sizeYards, float yardsPerTile = 3.8f)
             {

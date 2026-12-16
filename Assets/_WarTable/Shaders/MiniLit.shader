@@ -93,6 +93,7 @@ Shader "WarTable/MiniLit"
             #pragma shader_feature_local _ALPHATEST_ON
             #pragma shader_feature_local _NORMALMAP
             #pragma shader_feature_local_fragment _STONE_DETAIL
+            #pragma shader_feature_local_fragment _ _SIEGE_STONE _SIEGE_ROOF _SIEGE_WOOD
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
@@ -146,7 +147,34 @@ Shader "WarTable/MiniLit"
             {
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                #if defined(_SIEGE_WOOD)
+                // Orient walnut along the door boards and soften the grooves at distance.
+                float plank = i.uv.x * 7;
+                float edge = abs(frac(plank + .5) - .5);
+                float aa = max(.015, fwidth(plank));
+                float visible = 1 - smoothstep(.20, .65, aa);
+                half4 baseTex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv.yx * float2(1, 1.8));
+                float grain = frac(floor(plank) * .618 + .35);
+                float groove = 1 - smoothstep(.018, .028 + aa, edge);
+                float lip = 1 - smoothstep(.018, .045 + aa, abs(edge - .065));
+                baseTex.rgb *= lerp(1, .84 + .34 * grain - .72 * groove + .19 * lip, visible);
+                baseTex.rgb *= .73 + .27 * smoothstep(0,.23,i.uv.y);
+                #elif defined(_SIEGE_ROOF)
+                // Staggered overlapping courses. Reduce joint contrast as tiles approach a pixel.
+                float2 tile = i.uv * float2(7, 5);
+                float2 aa = max(fwidth(tile), .012);
+                float visible = 1 - smoothstep(.22, .7, max(aa.x, aa.y));
+                tile.x += .5 * fmod(floor(tile.y), 2);
+                float2 f = frac(tile);
+                float seed = frac(dot(floor(tile),float2(.618,.383)));
+                float gap = 1 - smoothstep(.012,.03 + aa.x,min(f.x,1-f.x));
+                float rim = 1 - smoothstep(.025,.062 + aa.y,f.y);
+                float shade = smoothstep(.69,1,f.y);
+                half4 baseTex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv * 2.7);
+                baseTex.rgb *= lerp(1, 1.01 + .38 * (seed-.5) - .43*gap + .34*rim - .51*shade, visible);
+                #else
                 half4 baseTex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv);
+                #endif
                 half4 tex = baseTex * _BaseColor * i.color;
                 half gm = saturate(_GrimMini);
                 half texL = dot(tex.rgb, half3(0.299h, 0.587h, 0.114h));
@@ -160,6 +188,15 @@ Shader "WarTable/MiniLit"
                 half stoneW = (1.0h - smoothstep(0.22h, 0.40h, relC)) * (1.0h - smoothstep(0.04h, 0.12h, (baseTex.b - baseTex.r) * bInv));
                 half sd = SAMPLE_TEXTURE2D(_DetailMap, sampler_DetailMap, i.uv * _DetailScale).r;
                 tex.rgb *= 1.0h + (sd - 0.5h) * 2.0h * _DetailStrength * stoneW;
+                #endif
+                #if defined(_SIEGE_STONE)
+                // Board-relative foundations stay damp. Preserve the original stone normal map.
+                float2 stainUV = i.uv * float2(.33, .53);
+                half stain = SAMPLE_TEXTURE2D(_DetailMap, sampler_DetailMap, stainUV).r;
+                half grit = SAMPLE_TEXTURE2D(_DetailMap, sampler_DetailMap, i.uv * 3.25).r;
+                half damp = 1 - smoothstep(-.025, -.006, i.localY + .042 * (stain-.5) + .009 * (grit-.5));
+                tex.rgb *= 1 + .48 * (grit-.5) + .68 * (stain-.5);
+                tex.rgb *= lerp(half3(1,1,1), half3(.53,.66,.38), damp);
                 #endif
                 #if defined(_ALPHATEST_ON)
                 if (_Cutoff > 0) clip(tex.a - _Cutoff);
@@ -278,7 +315,10 @@ Shader "WarTable/MiniLit"
                 col *= _WorldTint.rgb;
                 if (max(_EmissionColor.r, max(_EmissionColor.g, _EmissionColor.b)) > 0.001h)
                     col += SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, i.uv).rgb * _EmissionColor.rgb;
-                col = lerp(col, lerp(1.0.xxx, half3(1.0, 0.95, 0.82), sc), _Flash);
+                // A warm highlight keeps the metal and cloth relief legible during a hit.
+                half3 hit = lerp(1.0.xxx, half3(1.0, 0.95, 0.82), sc);
+                half3 litHit = col * half3(2.1h, 1.65h, 1.32h) + half3(.028h, .016h, .006h);
+                col = lerp(col, lerp(hit, litHit, gm), _Flash);
                 if (_HazeAmount > 0.001h)
                 {
                     float dist = distance(GetCameraPositionWS(), i.positionWS);
@@ -287,7 +327,7 @@ Shader "WarTable/MiniLit"
                 col = ApplyWarTableFogOfWar(col, i.positionWS, 0.0h);
                 col = MixFog(col, i.fog);
                 col = FieldGrade(GrimTonemapACES(col), 0.22h);
-                return half4(col, tex.a * _Alpha);
+                return half4(StudyAir(col,i.positionWS), tex.a * _Alpha);
             }
             ENDHLSL
         }

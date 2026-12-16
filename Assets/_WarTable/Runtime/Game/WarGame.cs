@@ -5,6 +5,9 @@ using UnityEngine.InputSystem;
 using WarTable.Command;
 using WarTable.Sim;
 using WarTable.XR;
+#if UNITY_ANDROID && !UNITY_EDITOR
+using Pico = ByteDance.PICO.XR;
+#endif
 
 namespace WarTable.Game
 {
@@ -161,16 +164,19 @@ namespace WarTable.Game
 
         void SyncDesktopRenderScale()
         {
-            if (UnityEngine.XR.XRSettings.isDeviceActive || (mr && mr.Active)) return;
+            // Android can reach Start before the headset finishes XR startup.
+            if (Application.platform == RuntimePlatform.Android || UnityEngine.XR.XRSettings.isDeviceActive || (mr && mr.Active)) return;
             Application.targetFrameRate = 120;
-            if (Screen.width > 2200 && UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline is UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset urp)
+            if ((Application.isEditor || Screen.width > 2200) && UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline is UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset urp)
             {
                 if (!modifiedUrp)
                 {
                     modifiedUrp = urp;
                     savedRenderScale = urp.renderScale;
                 }
-                urp.renderScale = Mathf.Clamp(2200f / Screen.width, 0.72f, 1f);
+                urp.renderScale = Application.isEditor
+                    ? Mathf.Max(1f, urp.renderScale)
+                    : Mathf.Clamp(2200f / Screen.width, 0.72f, 1f);
                 if (!loggedDesktopScale)
                 {
                     loggedDesktopScale = true;
@@ -190,8 +196,44 @@ namespace WarTable.Game
 
         void OnDestroy() => RestoreRenderScale();
 
+#if UNITY_ANDROID && !UNITY_EDITOR
+        // Keep the same stereo buffers and MSAA. Only adjust the periphery in
+        // a live tabletop battle, leaving the menu and immersive view alone.
+        bool tableFight, raisedFoveation;
+
+        void LateUpdate()
+        {
+            bool fighting = CampaignMode && Now == Phase.Fight && !Paused && tray &&
+                tray.Mode == TrayRig.ScaleMode.Table && mr && mr.Active;
+            if (fighting == tableFight) return;
+            if (!fighting) { RestoreFoveation(); return; }
+            tableFight = true;
+            var settings = Pico.PXR_ProjectSetting.GetProjectConfig();
+            if (!settings || settings.enableETFR || settings.foveationLevel != Pico.FoveationLevel.Med) return;
+            var current = Pico.PXR_FoveationRendering.GetFoveationLevel();
+            if (current != Pico.FoveationLevel.Med) return;
+            raisedFoveation = Pico.PXR_FoveationRendering.SetFoveationLevel(Pico.FoveationLevel.High, false);
+            Debug.Log($"[TableQuality] fight FFR High accepted={raisedFoveation}");
+        }
+
+        void RestoreFoveation()
+        {
+            tableFight = false;
+            if (!raisedFoveation) return;
+            raisedFoveation = false;
+            if (!Pico.PXR_FoveationRendering.SetFoveationLevel(Pico.FoveationLevel.Med, false))
+                Debug.LogWarning("[TableQuality] could not restore FFR Med");
+        }
+
+        void OnDisable() => RestoreFoveation();
+        void OnApplicationPause(bool paused) { if (paused) RestoreFoveation(); }
+#endif
+
+        System.Func<double, double, double, Vector3> effectPosition;
+
         void Start()
         {
+            effectPosition = SimToWorld;
             EnsureArmory();
             ProfSimMs = ProfAiMs = ProfPhysMs = ProfViewMs = ProfFieldMs = ProfSignsMs = 0f;
             SyncDesktopRenderScale();
@@ -489,7 +531,7 @@ namespace WarTable.Game
             if (camp) { var (me, foe, sd) = campaign.BattleSetup(); armies = (me, foe); seed = sd; }
             Debug.Log($"[WarGame] 开局 种子 {seed}{(camp ? "（战役）" : "")}");
             double deployDist = terrain.Moba != null ? 48.0 : 34.0;
-            var plan = Deploy.DefaultPlan((armies.Team0, armies.Team1), terrain, deployDist);
+            var plan = Deploy.DefaultPlan((armies.Team0, armies.Team1), terrain, deployDist, expedition: camp);
             if (camp) Campaign.Expedition.Restore(campaign.Run, plan.Blocks, terrain);
             var (b, _) = Scenario.SetupBattle(armies, null, seed, deployDist, double.PositiveInfinity, "open", "xs", plan, terrain);
             if (camp) campaign.AfterSetup(b, plan.Blocks);
@@ -724,8 +766,8 @@ namespace WarTable.Game
             if (Battle.Boss != null && !Paused) SyncCampaignBoss();
             Follow.Tick(Battle, tray, view.Bushes, board);
             AccProf(ref ProfViewMs, tView);
-            if (sound) sound.Battle(events, Battle, SimToWorld);
-            if (hitFx) hitFx.Play(events, Battle, SimToWorld, board.lossyScale.x / BoardMap.BoardScale);
+            if (sound) sound.Battle(events, Battle, effectPosition);
+            if (hitFx) hitFx.Play(events, Battle, effectPosition, board.lossyScale.x / BoardMap.BoardScale, view);
             // 11-20 爆破兵自爆 + 4A 高空破界大招 + 纯正欧美奇幻 MR 三大奇观事件驱动
             foreach (var ev in events)
             {

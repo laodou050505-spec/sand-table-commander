@@ -128,14 +128,66 @@ namespace WarTable.Game
             return cam;
         }
 
+        DesktopLens lens;
+        public Vector3 MiniatureTarget { get; private set; }
+        Pose previousPose;
+        float previousSpeed, previousFov;
+        bool previousTouched;
+
+        bool CanFrame => gameRef && gameRef.board && gameRef.view &&
+            (gameRef.Now == WarGame.Phase.Deploy || gameRef.Now == WarGame.Phase.Fight);
+
+        public bool SetMiniature(bool enable)
+        {
+            if (enable == (lens != null)) return true;
+            if (!enable)
+            {
+                lens.Dispose();
+                lens = null;
+                if (cam) cam.fieldOfView = previousFov;
+                Place(previousPose.position, previousPose.rotation);
+                speed = previousSpeed;
+                touched = previousTouched;
+                return true;
+            }
+            if (!gameRef) gameRef = FindAnyObjectByType<WarGame>();
+            if (!FlyCam.On || !CanFrame || UnityEngine.XR.XRSettings.isDeviceActive) return false;
+            previousPose = new Pose(transform.position, transform.rotation);
+            previousFov = cam.fieldOfView;
+            previousSpeed = speed;
+            previousTouched = touched;
+            speed = .36f * gameRef.board.lossyScale.x;
+            cam.fieldOfView = 25f;
+            lens = new DesktopLens();
+            try
+            {
+                MiniatureTarget = lens.Open(gameRef, cam);
+                Look(MiniatureTarget + gameRef.board.TransformVector(new Vector3(.105f, .320f, .375f)), MiniatureTarget);
+            }
+            catch
+            {
+                SetMiniature(false);
+                throw;
+            }
+            return true;
+        }
+
+        void OnDisable() => SetMiniature(false);
+
         void Update()
         {
             FlyCam.RightClick = false;
             var kb = UnityEngine.InputSystem.Keyboard.current;
             var ms = UnityEngine.InputSystem.Mouse.current;
+            if (lens != null && !CanFrame) SetMiniature(false);
+            if (UnityEngine.XR.XRSettings.isDeviceActive)
+            {
+                SetMiniature(false);
+                if (FlyCam.On) Toggle(false);
+                return;
+            }
             if (kb == null || ms == null) return;
-            if (UnityEngine.XR.XRSettings.isDeviceActive) { if (FlyCam.On) Toggle(false); return; }   // 编辑器里连着头显串流时不抢视角
-            if (kb.tabKey.wasPressedThisFrame) Toggle(!FlyCam.On);
+            if (kb.tabKey.wasPressedThisFrame) { SetMiniature(false); Toggle(!FlyCam.On); }
             if (!FlyCam.On) return;
 
             var s = Seat();
@@ -148,7 +200,8 @@ namespace WarTable.Game
                 if (fromMenu && onBoard) ResetView();
                 lastPhase = gameRef.Now;
             }
-            if (kb.backspaceKey.wasPressedThisFrame) ResetView();
+            if (kb.f8Key.wasPressedThisFrame) SetMiniature(lens == null);
+            if (kb.backspaceKey.wasPressedThisFrame) { SetMiniature(false); ResetView(); }
             if (!touched && Time.timeSinceLevelLoad < 3f && (!gameRef || gameRef.Now == WarGame.Phase.Cover)) ResetView();   // 开场封面阶段保持对准封面，进入沙盘不再覆盖
 
             float dt = Time.unscaledDeltaTime;   // 游戏暂停 / 慢放时相机照样能动
@@ -197,6 +250,7 @@ namespace WarTable.Game
 
         void OnGUI()
         {
+            if (lens != null) return;
             if (!gameRef) gameRef = FindAnyObjectByType<WarGame>();
             if (gameRef && (gameRef.Now == WarGame.Phase.Cover || gameRef.Now == WarGame.Phase.Over)) return;
             if (style == null)
@@ -207,7 +261,7 @@ namespace WarTable.Game
                 barTex.Apply();
             }
             string t = FlyCam.On
-                ? "<b>自由视角</b> 右键拖转·滚轮推拉 ｜ 左键选兵·右键下令 · [1-4/0]选队 · [Z/X/B/M]军费造兵 · [E]升本 · [H]姿态 · [G]天剑 · [Tab]军械库 · [Esc]暂停"
+                ? "<b>自由视角</b> [F8]微缩镜头 右键拖转·滚轮推拉 ｜ 左键选兵·右键下令 · [1-4/0]选队 · [Z/X/B/M]军费造兵 · [E]升本 · [H]姿态 · [G]天剑 · [Tab]军械库 · [Esc]暂停"
                 : "座位视角（[Tab]军械库 · [Esc]暂停）";
             var w = Mathf.Min(Screen.width - 24f, FlyCam.On ? 1160f : 230f);
             var bgRect = new Rect(12, 10, w, 24);

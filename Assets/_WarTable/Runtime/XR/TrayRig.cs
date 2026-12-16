@@ -48,6 +48,8 @@ namespace WarTable.XR
         bool hotL, hotR;
         bool oneHandByRay; float oneRayDist; Vector3 oneRayStart;
         TrayPose smoothPose; bool smoothInit;
+        float dualPinchStart = -1f;
+        bool leftOpen, rightOpen;
         /// <summary>调整阶段通过远距射线悬停在把手上时记录命中世界位置与手编号，供 FingerCue 高亮连线。</summary>
         public Vector3? ActiveHandleRayPoint { get; private set; }
         public int ActiveHandleRayHand { get; private set; } = -1;
@@ -96,6 +98,18 @@ namespace WarTable.XR
         bool xr => input && input.Active;
         bool hadPose, started;
 
+        void ReleaseHandles()
+        {
+            Grabbing = smoothInit = leftOpen = rightOpen = false;
+            oneHand = -1;
+            dualPinchStart = -1f;
+        }
+
+        void OnApplicationPause(bool paused)
+        {
+            if (paused) ReleaseHandles();
+        }
+
         /// <summary>
         /// 重新定位（设置里）：忘掉现在的位置，沙盘收起来，下一局开头重新出现在玩家正前方（玩家可能换了座位 / 站起来了）。
         /// 之前调好的大小留着。编辑器里沙盘固定在原地，不做任何事。
@@ -104,9 +118,23 @@ namespace WarTable.XR
         {
             if (!xr || !Placed) return;
             if (Mode != ScaleMode.Table) { Mode = ScaleMode.Table; Overlook = true; Pose = tablePose; slideT = -1f; animT = -1f; }
-            hadPose = true; Placed = false; Grabbing = false; EasyMove = false; oneHand = -1; armT = 0f;
+            ReleaseHandles();
+            hadPose = true; Placed = false; EasyMove = false; armT = 0f;
             if (board) board.gameObject.SetActive(false);
         }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+        // Allocate stereo targets once. Keep the supersampled photo profile in DesktopLens.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void ConfigureHeadsetQuality()
+        {
+            if (UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline is not
+                UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset urp) return;
+            urp.renderScale = 1f;
+            urp.msaaSampleCount = 2;
+            Debug.Log($"[TableQuality] {urp.name} scale={urp.renderScale} MSAA={urp.msaaSampleCount} shadows=baked+contact");
+        }
+#endif
 
         void Start()
         {
@@ -117,8 +145,15 @@ namespace WarTable.XR
             if (sun)
             {
                 sunLocal = Quaternion.Inverse(board.rotation) * sun.rotation;
-                // Keep the directional lighting on models, but never project a moving cascade over the bake.
-                if (sun.TryGetComponent<Light>(out var key)) key.shadows = LightShadows.None;
+                if (sun.TryGetComponent<Light>(out var key))
+                {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                    sunLocal = Quaternion.LookRotation(new Vector3(1f, -1f, -.35f), Vector3.up);
+                    sun.rotation = board.rotation * sunLocal;
+                    key.color = new Color(1f, .96f, .885f);
+#endif
+                    key.shadows = LightShadows.None;
+                }
             }
             if (!xr) { Placed = true; return; }   // 编辑器：沙盘在原地（封面阶段由 WarGame 藏起来）
         }
@@ -199,7 +234,8 @@ namespace WarTable.XR
             if (!xr || !Placed || target == Mode) return false;
             var prev = Mode;
             if (prev == ScaleMode.Table) tablePose = Pose;
-            Grabbing = false; oneHand = -1; slideT = -1f; animT = -1f;
+            ReleaseHandles();
+            slideT = -1f; animT = -1f;
 
             if (target == ScaleMode.RoomTable)
             {
@@ -242,7 +278,7 @@ namespace WarTable.XR
 
         void Update()
         {
-            if (!started || !xr) return;
+            if (!started || !xr) { ReleaseHandles(); return; }
             var l = input.Left; var r = input.Right;
 
             // 摆出沙盘：等头的位置稳定一下（刚戴上 / 刚从封面过来）就直接出现在正前方，不用玩家做任何手势
@@ -336,14 +372,22 @@ namespace WarTable.XR
                 hotR = nearR;
             }
             bool twoNow = Grabbing && oneHand < 0;
-            if (both && !twoNow && nearL && nearR && !Blocked)
+            // A pinch already held when tracking resumes or a hand enters a
+            // handle must not move a placed table. Keep setup gestures immediate.
+            bool eligible = both && nearL && nearR && !Blocked && !twoNow;
+            if (!eligible) dualPinchStart = -1f;
+            else if (leftOpen || rightOpen) dualPinchStart = Time.unscaledTime;
+            leftOpen = l.tracked && !l.pinch && !Blocked;
+            rightOpen = r.tracked && !r.pinch && !Blocked;
+            if (eligible && (EasyMove || MRInput.Sim ||
+                dualPinchStart >= 0f && Time.unscaledTime - dualPinchStart >= .08f))
             {
                 Grabbing = true; oneHand = -1; oneHandByRay = false;
                 smoothPose = Pose; smoothInit = true;
                 grab.Begin(l.pinchPoint, r.pinchPoint, Pose);
             }
-            else if (twoNow && !both) Grabbing = false;
-            else if (EasyMove && !Grabbing)
+            else if (Grabbing && (Blocked || (twoNow ? !both : !EasyMove))) Grabbing = false;
+            else if (EasyMove && !Blocked && !Grabbing)
             {
                 // 单手：刚捏下去且捏点落在近手把手上
                 for (int i = 0; i < 2 && oneHand < 0; i++)

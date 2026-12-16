@@ -42,6 +42,41 @@ namespace WarTable.Game
         bool appliedGrim;
         MaterialPropertyBlock mpb;
 
+        // Loaded together on first use. Retain the original terrain for chapters
+        // with their own soil, and for scenes missing the scan set.
+        Texture2D meadow, meadowN, verge, vergeN, loam, loamN, track, trackSurface;
+
+        void ApplyFieldGround()
+        {
+            if (!meadow)
+            {
+                Texture2D Load(string name) => Resources.Load<Texture2D>("FieldGround/" + name);
+                meadow = Load("Meadow");
+                meadowN = Load("MeadowNormal");
+                verge = Load("Verge");
+                vergeN = Load("VergeNormal");
+                loam = Load("Loam");
+                loamN = Load("LoamNormal");
+                track = Load("Track");
+                trackSurface = Load("TrackSurface");
+            }
+            if (!meadow || !meadowN || !verge || !vergeN || !loam || !loamN ||
+                !track || !trackSurface) return;
+            mpb.SetFloat("_ScanGround", 1f);
+            mpb.SetTexture("_GrassTex", meadow);
+            mpb.SetTexture("_GrassNorm", meadowN);
+            mpb.SetTexture("_DryTex", verge);
+            mpb.SetTexture("_DryNorm", vergeN);
+            mpb.SetTexture("_DirtTex", loam);
+            mpb.SetTexture("_DirtNorm", loamN);
+            mpb.SetTexture("_TrackColor", track);
+            mpb.SetTexture("_TrackSurface", trackSurface);
+            mpb.SetColor("_GrassColor", new Color(.64f, .79f, .66f));
+            mpb.SetColor("_GrassColor2", new Color(.79f, .84f, .65f));
+            mpb.SetColor("_DryColor", new Color(.95f, 1.06f, 1.18f));
+            mpb.SetColor("_DirtColor", new Color(.93f, .87f, .79f));
+        }
+
         Vector4 expedition;
         public void SetExpedition(Vector4 stage)
         {
@@ -93,6 +128,7 @@ namespace WarTable.Game
                     mpb.SetColor("_DirtColor", new Color(0.55f, 0.49f, 0.45f));
                     mpb.SetColor("_RockColor", new Color(0.70f, 0.76f, 0.80f));
                     mpb.SetColor("_SandColor", new Color(0.60f, 0.58f, 0.56f));
+                    if (expedition.x <= 1f) ApplyFieldGround();
                 }
                 else if (era == 0)
                 {

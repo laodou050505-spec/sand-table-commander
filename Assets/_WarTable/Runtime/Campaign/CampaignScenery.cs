@@ -116,6 +116,84 @@ namespace WarTable.Campaign
             if (small) item.transform.localRotation = Quaternion.FromToRotation(Vector3.up, normal) * item.transform.localRotation;
         }
 
+        void PlantGroves(RoadVerge road)
+        {
+            var rng = new System.Random(2063);
+            var foliage = new MaterialPropertyBlock();
+            float R(float lo, float hi) => Mathf.Lerp(lo,hi,(float)rng.NextDouble());
+            void Plant(string id, Vector2 p, float scale, bool tree)
+            {
+                if (road.Gate(p.y)) return;
+                var item = Model(id,scenery,scale,R(0,360));
+                if (!item) return;
+                float height = road.Ground(p.x,p.y);
+                float sink = (tree ? .13f : .24f)*scale;
+                item.transform.localPosition = new Vector3(p.x,height-sink,p.y)*BoardMap.Yard;
+                var shape = tree ? new Vector3(R(.9f,1.16f),R(.84f,1.09f),R(.85f,1.15f))
+                                 : new Vector3(R(1.14f,1.63f),R(.71f,1.01f),R(.68f,.94f));
+                item.transform.localScale = shape * scale;
+                if (!tree)
+                {
+                    // Tiny shrubs can otherwise submit a whole mesh down to a
+                    // single pixel. Keep both close foliage levels intact.
+                    if (road.Headset && item.TryGetComponent<LODGroup>(out var group) && group.lodCount >= 2)
+                    {
+                        var levels = group.GetLODs();
+                        int last = levels.Length - 1;
+                        if (levels[last].screenRelativeTransitionHeight < .006f &&
+                            levels[last - 1].screenRelativeTransitionHeight > .006f)
+                        {
+                            levels[last].screenRelativeTransitionHeight = .006f;
+                            group.SetLODs(levels);
+                        }
+                    }
+                    // The shrub scan has deep baked shade. Let more sky light
+                    // reach it and carry the grass colour into the outer leaves.
+                    float dry = road.Chapter==1 ? 1 : Mathf.InverseLerp(.27f,.73f,road.Exposure(p.x,p.y));
+                    var tint = Color.Lerp(new Color(.87f,1.025f,.75f),new Color(1.085f,.96f,.71f),dry);
+                    foliage.SetColor("_BaseColor",tint);
+                    foliage.SetFloat("_Ambient",1.24f);
+                    foliage.SetFloat("_Gloss",0);
+                    // Small, warm reflected-light floor for the nearly black
+                    // cavities in this atlas. Values are linear, before grading.
+                    foliage.SetVector("_EmissionColor",new Vector4(.006f,.007f,.0028f,0));
+                    foreach (var part in item.GetComponentsInChildren<MeshRenderer>(true))
+                        part.SetPropertyBlock(foliage);
+                }
+                road.RootShadows.Add(new Vector3(p.x,scale*(tree ? 2.5f : 1.89f),p.y));
+            }
+
+            foreach (var (centre,size,trees) in road.Groves)
+            {
+                float side = Mathf.Sign(centre.x);
+                if (trees)
+                {
+                    int count = rng.Next(3,6);
+                    for (int i=0; i<count; i++)
+                    {
+                        // Stagger successors on either side, then step away
+                        // from the road so their crowns remain distinct.
+                        float tier = i>2 ? 3.3f : 0;
+                        var offset = i==0 ? Vector2.zero : new Vector2(
+                            side*(tier+R(.95f,3.45f)),(i%2==0 ? -1 : 1)*R(1.75f,4.1f));
+                        float scale = size*(i==0 ? R(.64f,.85f) : R(.31f,.60f));
+                        Plant(road.Chapter==1 ? "Tree_Dead" : "Tree_Pine_A",centre+offset,scale,true);
+                    }
+                }
+                int shrubs = trees ? rng.Next(5,10) : rng.Next(3,7);
+                for (int i=0; i<shrubs; i++)
+                {
+                    float along = R(-1,1);
+                    var offset = new Vector2(side*R(-1.38f,.45f),along*(trees ? 4.4f : 2.9f));
+                    float scale = size*R(.39f,.87f)*(1-.5f*Mathf.Abs(along));
+                    Plant("Bush_A",centre+offset,scale,false);
+                    // Low suckers follow the parent rather than filling the gaps uniformly.
+                    if (scale > .41f)
+                        Plant("Bush_A",centre+offset+new Vector2(-side*1.37f,along*1.85f)*scale,scale*.56f,false);
+                }
+            }
+        }
+
         void Fire(Vector3 at, float scale)
         {
             if (!smoke || !flame) return;
@@ -147,6 +225,21 @@ namespace WarTable.Campaign
             terrain = view.terrainCollider.GetComponent<Renderer>();
             var look = terrain.GetComponent<EraLook>();
             if (look) look.SetExpedition(new Vector4(chapter + 1, battle.Siege ? 1 : 0, side, boss ? 1 : 0));
+
+            if (look && (look.modRoad || look.grimRockTex))
+            {
+                var stones = new GameObject("Roadside stones");
+                stones.transform.SetParent(scenery, false);
+                // Use the fine gravel texture for hand-size fragments. The cliff
+                // texture has metre-wide joints that dwarf the little stones.
+                var grain = look.modRoad ? look.modRoad : look.grimRockTex;
+                var verge = new RoadVerge(view, side, battle.Siege, boss, chapter);
+                PlantGroves(verge);
+                var contact = stones.AddComponent<RoadStones>().Build(verge, grain);
+                var grass = new GameObject("Roadside grass");
+                grass.transform.SetParent(scenery, false);
+                grass.AddComponent<RoadGrass>().Build(verge, game.board.Find("Scatter"), contact);
+            }
 
             // Ambient braziers are siblings of their towers in older board scenes.
             var ambient = game.board.Find("Ambient");

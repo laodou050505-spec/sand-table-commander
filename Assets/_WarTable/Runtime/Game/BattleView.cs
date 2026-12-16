@@ -45,19 +45,20 @@ namespace WarTable.Game
         public BushVeil Bushes { get; private set; }
         /// <summary>桌面与 4m MR 巨台模式棋子外观放大倍数（模拟层碰撞不变，仅放大渲染尺度以增强棋子辨识度与压迫感）。</summary>
         public const float TableFigureMul = 2.45f;
-        // Expedition formations use tighter ranks than the lane battles.
+        // 征战普通兵和队长沿用 12 月 15 日的桌面尺寸，首领保留完整的模式倍率。
         const float CampaignFigureMul = 1.90f;
         /// <summary>1:1 全沉浸战场模式棋子外观倍数：适度放大至 1.35x 增强战场压迫感，同时保留真人比例体量感。</summary>
         public const float ImmersiveFigureMul = 1.35f;
         float sizeMul = TableFigureMul;
         float FigureScale(Agent agent) =>
             battle.IsExpedition && agent != battle.Boss ? Mathf.Min(sizeMul, CampaignFigureMul) : sizeMul;
-        /// <summary>当前生效的棋子外观缩放倍数，供部队旗牌与主将牌自适应抬高挂点。</summary>
+        // 旗牌挂点需要给最高的棋子留出空间。
         public float CurrentFigureMul => sizeMul;
         const int GridW = 165, GridH = 141;
         float[] groundY;
         Vector3[] groundN;
         bool groundBaked;
+        readonly SoleGrounding.Buffer bootBuffer = new();
         Material collectorRingMat, bannerPoleMat, bannerClothBlueMat, bannerClothRedMat;
 
         public IReadOnlyDictionary<int, FigureView> Views => views;
@@ -129,6 +130,9 @@ namespace WarTable.Game
                 {
                     terrainCollider.GetComponent<MeshFilter>().sharedMesh = surface;
                     terrainCollider.sharedMesh = surface;
+                    // A mode switch can change the mesh after EraLook has run.
+                    if (terrainCollider.TryGetComponent<TableSurface>(out var cache))
+                        cache.Refresh(terrainCollider.GetComponent<Renderer>());
                     groundBaked = false;
                 }
             }
@@ -152,6 +156,7 @@ namespace WarTable.Game
             missiles = new GameObject("Missiles").transform;
             missiles.SetParent(boardRoot, false);
             BakeGroundTable();
+            bootBuffer.SetSurface(terrainCollider, board);
             if (b.Moba != null && boardRoot)
             {
                 var fogGo = new GameObject("FogOfWarOverlay");
@@ -174,11 +179,14 @@ namespace WarTable.Game
             }
         }
 
+        void OnDestroy() => bootBuffer.Clear();
+
         public void Clear()
         {
             if (TryGetComponent<Campaign.CampaignScenery>(out var scenery)) scenery.Clear();
             foreach (var v in views.Values) v.Destroy();
             views.Clear();
+            bootBuffer.Clear();
             arrowPool.Clear(); javelinPool.Clear(); boltPool.Clear(); boltR.Clear(); boltTeam.Clear();
             if (fogView) { Destroy(fogView.gameObject); fogView = null; }
             if (armies) Destroy(armies.gameObject);
@@ -207,15 +215,14 @@ namespace WarTable.Game
             if (!pf && (!byTroop.TryGetValue(a.Troop.Id, out pf) || !pf) && (!byTroop.TryGetValue(a.Troop.Model, out pf) || !pf))
                 return;
 
-            var v = new FigureView(a, pf, armies, Ground);
+            var v = new FigureView(a, pf, armies, Ground, bootBuffer);
             views[a.Id] = v;
-            if (a.Troop.ViewScale != 1) v.Root.transform.localScale *= (float)a.Troop.ViewScale;
-            if (a == battle.Boss) v.Root.transform.localScale *= battle.ExpeditionChapter == 1 ? 1.65f : 2.35f;
-            else if (a.SquadLeader) v.Root.transform.localScale *= 1.12f;
+            v.Root.transform.localScale *= (float)battle.FigureSize(a);
             v.RebaseScale();
             v.SetSizeMul(FigureScale(a));
 
-            if ((collector || a.SquadLeader) && v.Root)
+            // Expedition leaders already have a crown. A second solid base obscures nearby feet.
+            if ((collector || (a.SquadLeader && !battle.IsExpedition)) && v.Root)
             {
                 // 典藏鎏金底座（v.Root 为 1m 米制棋盘坐标，与 ContactShadow 0.015~0.032m 同尺度）
                 float ringDia = a.Mount != null ? 0.028f : 0.019f;
@@ -305,6 +312,9 @@ namespace WarTable.Game
             }
         }
 
+        internal float SurfaceY(float x, float z) =>
+            bootBuffer.Height(new Vector3(x, 0, z) * BoardMap.Yard, Ground);
+
         void BakeGroundTable()
         {
             if (groundBaked || !board) return;
@@ -381,8 +391,6 @@ namespace WarTable.Game
                     else if (e is AmbushEvent abe && views.TryGetValue(abe.TargetId, out var abTgt))
                     {
                         abTgt.TriggerHitImpact(true, false);
-                        if (SocketVfxSystem.Instance)
-                            SocketVfxSystem.Instance.PlayChestHit(abTgt.Rig, 1 - abTgt.Agent.Team, boardK * 1.45f);
                     }
                     else if (e is HitEvent he && views.TryGetValue(he.Target, out var tfv))
                     {
@@ -390,11 +398,8 @@ namespace WarTable.Game
                         tfv.TriggerHitImpact(heavy, he.Killed);
                         if ((heavy || he.Killed) && views.TryGetValue(he.Attacker, out var afv))
                             afv.TriggerAttackFreeze(he.Killed ? 0.055f : 0.032f);
-                        if (SocketVfxSystem.Instance)
-                        {
-                            var atk = battle.Get(he.Attacker);
-                            SocketVfxSystem.Instance.PlayChestHit(tfv.Rig, atk != null ? atk.Team : 1 - tfv.Agent.Team, boardK * (he.Killed ? 1.35f : 1f));
-                        }
+                        // HitFx owns the contact flash. Don't also put a glowing disc
+                        // and a separate white mesh over every soldier's chest.
                     }
                 }
             if (views.Count < battle.Agents.Count)
@@ -409,6 +414,7 @@ namespace WarTable.Game
             float wantMul = board && board.lossyScale.x > 3f ? ImmersiveFigureMul : TableFigureMul;
             bool resize = !Mathf.Approximately(wantMul, sizeMul);
             sizeMul = wantMul;
+            bootBuffer.Shadows.Begin(armies);
             foreach (var v in views.Values)
             {
                 if (resize) v.SetSizeMul(FigureScale(v.Agent));
@@ -425,6 +431,7 @@ namespace WarTable.Game
                 }
                 v.Update(dt);
             }
+            bootBuffer.Shadows.End();
             SyncMissiles();
         }
 

@@ -79,6 +79,23 @@ namespace WarTable.Sim
 
     public static class Formation
     {
+        // 征战 1.90 倍棋子的待机肩宽和抬臂空间（码）。横排按兵种留位，前后排按身体纵深留位。
+        public const double InfantryRadius = 1.24;
+        public static double ExpeditionWidth(TroopDef troop)
+        {
+            if (troop.Role == Role.Cavalry || troop.Role == Role.HorseArcher) return 0;
+            double width = troop.Model switch
+            {
+                "kd_footman" => 3.30,
+                "kd_archer" => 3.85,
+                "cl_warrior" => 3.80,
+                "cl_guardian" => 4.10,
+                "cl_pikeman" => 3.30,
+                _ => 2.95
+            };
+            return width * Math.Max(1, troop.ViewScale);
+        }
+
         // 前向分量：yaw 轴朝 −Z 时 forward = (−sin, −cos)
         private static double Fx(double yaw) => -Math.Sin(yaw);
         private static double Fz(double yaw) => -Math.Cos(yaw);
@@ -89,7 +106,7 @@ namespace WarTable.Sim
         /// 返回列表中 Slot 0.. 为前排优先。
         /// </summary>
         public static List<Slot> Arrange(Arrangement kind, int n, double x, double z,
-            double yaw, double spacing, bool cavalry, int files = 0)
+            double yaw, double spacing, bool cavalry, int files = 0, double minWidth = 0)
         {
             var out_ = new List<Slot>(n);
             if (n == 0) return out_;
@@ -103,6 +120,12 @@ namespace WarTable.Sim
 
             // 骑兵纵深更大
             double depth = cavalry ? 4.5 : 1.9;
+            double minDepth = minWidth > 0 ? Math.Max(2.80, minWidth * .74) : 0;
+            if (kind != Arrangement.Line && kind != Arrangement.Shieldwall && kind != Arrangement.Loose)
+            {
+                spacing = Math.Max(spacing, minWidth / .8);
+                depth = Math.Max(depth, minDepth / .75);
+            }
 
             // 辅助：在 (side*right + fwd*forward) 偏移处放一个槽
             void Put(double side, double fwd, double faceYaw, bool front)
@@ -124,6 +147,8 @@ namespace WarTable.Sim
                 {
                     double gap = spacing * (kind == Arrangement.Shieldwall ? 0.62 : kind == Arrangement.Loose ? 2.0 : 1.0);
                     double rowGap = depth * (kind == Arrangement.Shieldwall ? 0.7 : kind == Arrangement.Loose ? 1.6 : 1.0);
+                    gap = Math.Max(gap, minWidth);
+                    rowGap = Math.Max(rowGap, minDepth);
                     // 约为宽 4 倍于深：每排约 √(4n) 人
                     int perRow = files > 0
                         ? Math.Max(1, Math.Min(n, files))

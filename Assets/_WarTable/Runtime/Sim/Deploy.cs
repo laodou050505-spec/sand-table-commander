@@ -36,6 +36,7 @@ namespace WarTable.Sim
         public double Yaw { get; set; }
         /// <summary>横排人数（0 = 由阵型自行决定）。</summary>
         public int Files { get; set; }
+        public double MinWidth { get; set; }
         /// <summary>本块阵型（null = 使用该组的默认阵型）。</summary>
         public string? Arrangement { get; set; }
     }
@@ -138,7 +139,7 @@ namespace WarTable.Sim
             double px = at?.X ?? b.X, pz = at?.Z ?? b.Z, pyaw = at?.Yaw ?? b.Yaw;
             // siege 已删除，骑乘状态仅按兵种判断
             bool cav = IsMountedRole(WeaponsData.Troops[b.Troop].Role);
-            return Formation.Arrange(ParseArrStr(kind!), n, px, pz, pyaw, SpacingOf(b) * spacingMul, cav, b.Files);
+            return Formation.Arrange(ParseArrStr(kind!), n, px, pz, pyaw, SpacingOf(b) * spacingMul, cav, b.Files, b.MinWidth);
         }
 
         /// <summary>
@@ -235,7 +236,7 @@ namespace WarTable.Sim
             (Dictionary<string, int> Team0, Dictionary<string, int> Team1) armies,
             Terrain t,
             double distance,
-            double cap = double.PositiveInfinity)
+            double cap = double.PositiveInfinity, bool expedition = false)
         {
             var blocks   = new List<BlockPlan>();
             var reserves = new[] { new List<string>(), new List<string>() };
@@ -267,6 +268,7 @@ namespace WarTable.Sim
                 BlockPlan Mk(string troop, int n) => new BlockPlan
                 {
                     Id = NewBlockId(), Team = team, Troop = troop,
+                    MinWidth = expedition ? Formation.ExpeditionWidth(WeaponsData.Troops[troop]) : 0,
                     Count = n, X = 0, Z = 0, Yaw = yaw, Files = 0, Arrangement = null
                 };
 
@@ -483,6 +485,7 @@ namespace WarTable.Sim
             b.Plan = plan.Select(p => new BlockPlan
             {
                 Id = p.Id, Team = p.Team, Troop = p.Troop, Count = p.Count,
+                MinWidth = p.MinWidth,
                 X = p.X, Z = p.Z, Yaw = p.Yaw, Files = p.Files, Arrangement = p.Arrangement
             }).ToList();
 

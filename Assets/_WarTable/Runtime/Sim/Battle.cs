@@ -1635,37 +1635,78 @@ namespace WarTable.Sim
         }
 
         // ── 分离/碰撞 ────────────────────────────────────────────────────
+        // 敌我接触距离保持原值。友军另留肩宽，给队长、重甲和首领多留空间。
+        const float ContactScale = 1.30f;
+        const double MaxAllyRadius = 1.55;
+        public double FigureSize(Agent a) => a.Troop.ViewScale *
+            (a == Boss ? (ExpeditionChapter == 1 ? 1.65 : 2.35) : a.SquadLeader ? 1.12 : 1.0);
+
+        double InfantryRadius(Agent a, bool allied)
+        {
+            double size = Math.Max(1.0, FigureSize(a));
+            return allied ? Math.Min(MaxAllyRadius, Formation.InfantryRadius * size)
+                          : Math.Min(.89, a.Radius * ContactScale * size);
+        }
+
         private void Separate(bool deploying = false)
         {
-            foreach (var a in Agents)
+            // An agent pushed by its rear neighbour may now overlap its front one.
+            // Iterate constraints, never replaying speed loss / damage on later passes.
+            int passes = IsExpedition ? 6 : 1;
+            for (int pass = 0; pass < passes; pass++)
             {
-                if (!a.Alive || a.Gone) continue;
-                foreach (var b in Grid.Near(a.X, a.Z, 2.1))
+                if (pass != 0) Grid.Build(Agents);
+                double worst = 0;
+                foreach (var a in Agents)
                 {
-                    if (b.Id <= a.Id || !b.Alive || b.Gone) continue;
-                    double ra = AgentOps.Mounted(a) ? 1.0 : a.Radius;
-                    double rb = AgentOps.Mounted(b) ? 1.0 : b.Radius;
-                    double dx = b.X - a.X, dz = b.Z - a.Z;
-                    double d = Math.Sqrt(dx * dx + dz * dz);
-                    double min = ra + rb;
-                    if (d >= min || d < 1e-5) continue;
-                    if (Math.Abs(a.Y - b.Y) > 1.5) continue;
-                    double nx2 = dx / d, nz2 = dz / d;
-                    bool am = AgentOps.Mounted(a), bm = AgentOps.Mounted(b);
-                    if (!deploying)
+                    if (!a.Alive || a.Gone) continue;
+                    bool am = AgentOps.Mounted(a);
+                    if (pass != 0 && am) continue;
+                    foreach (var b in Grid.Near(a.X, a.Z, IsExpedition && !am ? 2 * MaxAllyRadius : 2.1))
                     {
-                        if (am != bm)
-                        { var rider = am ? a : b; var foot = am ? b : a; if (MountImpact(rider, foot)) continue; }
-                        else if (am && bm)
-                        { HorseCollision(a, b, nx2, nz2); }
+                        if (b.Id <= a.Id || !b.Alive || b.Gone || Math.Abs(a.Y - b.Y) > 1.5) continue;
+                        bool bm = AgentOps.Mounted(b);
+                        // Keep mounted contact at its original gameplay radius. Extra
+                        // infantry spacing must never cause an early charge or slowdown.
+                        if (pass != 0 && bm) continue;
+                        double min = (am ? 1.0 : a.Radius) + (bm ? 1.0 : b.Radius);
+                        if (IsExpedition && !am && !bm)
+                        {
+                            bool allied = a.Team == b.Team;
+                            min = InfantryRadius(a, allied) + InfantryRadius(b, allied);
+                        }
+                        double dx = b.X - a.X, dz = b.Z - a.Z;
+                        double d2 = dx * dx + dz * dz;
+                        if (d2 >= min * min) continue;
+                        double d = Math.Sqrt(d2);
+                        double nx, nz;
+                        if (d > 1e-6) { nx = dx / d; nz = dz / d; }
+                        else
+                        {
+                            // Same spawn slot. A stable pair direction leaves the battle RNG untouched.
+                            double angle = ((a.Id * 73 + b.Id * 151) & 255) * (Math.PI / 128);
+                            nx = Math.Cos(angle); nz = Math.Sin(angle);
+                        }
+                        if (!deploying && pass == 0 && (am || bm))
+                        {
+                            if (am != bm)
+                            {
+                                if (MountImpact(am ? a : b, am ? b : a)) continue;
+                            }
+                            else HorseCollision(a, b, nx, nz);
+                        }
+                        double wa = am && !bm ? 0.1 : !am && bm ? 0.9 : 0.5;
+                        if (a.Action is DownAction && !(b.Action is DownAction)) wa = 0.95;
+                        if (b.Action is DownAction && !(a.Action is DownAction)) wa = 0.05;
+                        double push = min - d;
+                        worst = Math.Max(worst, push);
+                        bool freeA = Shove(a, -nx * push * wa, -nz * push * wa);
+                        double wb = freeA || !IsExpedition ? 1 - wa : 1;
+                        if (!Shove(b, nx * push * wb, nz * push * wb) && freeA && IsExpedition)
+                            Shove(a, -nx * push * wb, -nz * push * wb);
                     }
-                    double wa = am && !bm ? 0.1 : !am && bm ? 0.9 : 0.5;
-                    if (a.Action is DownAction && !(b.Action is DownAction)) wa = 0.95;
-                    if (b.Action is DownAction && !(a.Action is DownAction)) wa = 0.05;
-                    double push = min - d;
-                    Shove(a, -nx2 * push * wa, -nz2 * push * wa);
-                    Shove(b,  nx2 * push * (1 - wa),  nz2 * push * (1 - wa));
                 }
+                if (worst < .002) break;
             }
         }
 
@@ -1678,12 +1719,13 @@ namespace WarTable.Sim
             }
         }
 
-        private void Shove(Agent a, double dx, double dz)
+        private bool Shove(Agent a, double dx, double dz)
         {
             double nx = a.X + dx, nz = a.Z + dz;
-            if (a.Climbing) return;
-            if (!(Terrain?.Passable(nx, nz, a.Y, AgentOps.Mounted(a), false) ?? true)) return;
+            if (a.Climbing) return false;
+            if (!(Terrain?.Passable(nx, nz, a.Y, AgentOps.Mounted(a), false) ?? true)) return false;
             a.X = nx; a.Z = nz;
+            return true;
         }
 
         private void HorseCollision(Agent a, Agent b, double nx, double nz)
