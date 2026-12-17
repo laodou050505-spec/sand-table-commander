@@ -72,6 +72,8 @@ namespace WarTable.EditorTools
             PieceStore.NoWrite = true;
             PieceCatalog.Synthesize(n);
             PieceStore.DebugOwnAll();
+            PieceStore.ClearFilters();   // 存档里可能留着上次的筛选（NoWrite 下不落盘，结尾重读存档会还原）
+            PieceStore.SortMode = 0;
             sw.Stop();
             sb.AppendLine($"造 {n} 个假棋子 + 全部拥有：目录 {PieceCatalog.Count} 条，已拥有 {PieceStore.OwnedCount}，耗时 {sw.Elapsed.TotalMilliseconds:0.0} ms");
 
@@ -118,6 +120,33 @@ namespace WarTable.EditorTools
 
             yield return Wait(0.6f);
             sb.AppendLine($"停在这一页：内存里棋子模型 {PieceAssets.Source.Live} 个");
+
+            // 12-17 千件下的筛选 + 首字母：每一步重排要多久、最长一帧、筛完剩几页、架子上是不是每尊都对得上
+            foreach (var step in new[] { "阵营卡", "首字母+1", "首字母+3", "品质卡", "阵营卡再翻" })
+            {
+                float tf = Time.realtimeSinceStartup; float worstF = 0f; int lf = Time.frameCount;
+                if (step.StartsWith("阵营")) lib.DebugPress("fc_");
+                else if (step == "品质卡") lib.DebugPress("fq_");
+                else lib.DebugRiffle(step.EndsWith("3") ? 3 : 1);
+                yield return null;
+                for (float w = 0f; (lib.Busy || lib.SlotStats().loading > 0) && w < 6f; w += 0.016f)
+                {
+                    if (Time.frameCount != lf) { worstF = Mathf.Max(worstF, Time.unscaledDeltaTime); lf = Time.frameCount; }
+                    yield return null;
+                }
+                float took = Time.realtimeSinceStartup - tf;
+                string fi = PieceStore.FilterInitial, ff = PieceStore.FilterFaction, fq = PieceStore.FilterQuality;
+                int bad = 0, shown = 0;
+                foreach (var id in lib.DebugShelfIds())
+                {
+                    var d = PieceCatalog.Get(id); shown++;
+                    if (fi.Length > 0 && PieceCatalog.Initial(d) != fi || ff.Length > 0 && d.faction != ff || fq.Length > 0 && PieceStore.QualityKey(d.quality) != fq) bad++;
+                }
+                string keys = lib.DebugDrawerKeys(); int mi = keys.IndexOf("匹配=");
+                sb.AppendLine($"筛选·{step}：阵营={(ff == "" ? "全部" : ff)} 品质={(fq == "" ? "全部" : fq)} 首字母={(fi == "" ? "全部" : fi)} → {(mi >= 0 ? keys.Substring(mi) : "?")}，共 {lib.PageCount} 页，" +
+                    $"重排 {took:0.00} s（含收起 / 冒出动画），最长一帧 {worstF * 1000f:0} ms；本页 {shown} 尊，不符 {bad} 尊");
+            }
+            sb.AppendLine($"首字母能翻到：{lib.DebugIniOptions()}");
 
             // 拿一个上转台：应多一个细看档（3 万面 + 2048 贴图）并顶替货架档；放回后还掉
             int live0 = PieceAssets.Source.Live;

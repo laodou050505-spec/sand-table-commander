@@ -25,13 +25,15 @@ namespace WarTable.Game
         public struct Def
         {
             public string id, troop, sku, faction, asset, label;
+            /// <summary>名字和名字首字母（中文取拼音首字母，大写 A–Z）：“首字母”索引卡（头显里不打字的搜索）按它找。</summary>
+            public string nameZh, nameEn, iniZh, iniEn;
             public PieceRole role; public PieceSource origin; public PieceQuality quality;
             /// <summary>压测用的假棋子（PieceCatalog.Synthesize），不进存档。</summary>
             public bool synthetic;
             public bool Valid => !string.IsNullOrEmpty(id);
         }
 
-        [System.Serializable] class Row { public string id, faction, role, quality, origin, troop, sku, asset, label; }
+        [System.Serializable] class Row { public string id, faction, role, quality, origin, troop, sku, asset, label, name_zh, name_en, ini_zh, ini_en; }
         [System.Serializable] class CatalogFile { public Row[] pieces; }
 
         public const string ResPath = "Pieces/catalog";
@@ -56,6 +58,8 @@ namespace WarTable.Game
                         sku = string.IsNullOrEmpty(r.sku) ? null : r.sku,
                         asset = string.IsNullOrEmpty(r.asset) ? r.id : r.asset,
                         label = string.IsNullOrEmpty(r.label) ? r.id : r.label,
+                        nameZh = r.name_zh ?? "", nameEn = r.name_en ?? "",
+                        iniZh = Ini(r.ini_zh, r.name_en), iniEn = Ini(r.ini_en, r.name_en),
                     };
                     System.Enum.TryParse(r.role, out d.role);
                     System.Enum.TryParse(r.quality, out d.quality);
@@ -64,6 +68,17 @@ namespace WarTable.Game
                 }
             Resources.UnloadAsset(ta);
         }
+
+        /// <summary>首字母：目录给了就用（取第一个字母、大写）；没给就用英文名的第一个字母；都没有记 #。</summary>
+        static string Ini(string given, string en)
+        {
+            string src = string.IsNullOrEmpty(given) ? en : given;
+            if (!string.IsNullOrEmpty(src)) foreach (char ch in src) if (ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z') return char.ToUpperInvariant(ch).ToString();
+            return "#";
+        }
+
+        /// <summary>当前语言下的名字首字母（中文 = 拼音首字母，英文 = 英文名首字母）。</summary>
+        public static string Initial(Def d) => Loc.Current == Loc.Lang.Zh ? d.iniZh : d.iniEn;
 
         static void Add(Def d)
         {
@@ -99,6 +114,7 @@ namespace WarTable.Game
                 {
                     id = $"syn_{i:0000}", troop = src.troop, faction = facs[rng.Next(facs.Length)], asset = src.asset, label = src.label,
                     role = src.role, origin = PieceSource.Order, quality = (PieceQuality)rng.Next(4), synthetic = true,
+                    iniZh = ((char)('A' + rng.Next(26))).ToString(), iniEn = ((char)('A' + rng.Next(26))).ToString(),
                 });
             }
         }
@@ -169,6 +185,8 @@ namespace WarTable.Game
             public bool fav;
             /// <summary>在所在区域里的摆放：x, y, z, 朝向（度）；空 = 区域自动排。</summary>
             public float[] pose;
+            /// <summary>在沙盘边缘搁板上的位置（12-17 反馈 5.1“摆在沙盘边缘”）：边（+1 = 玩家左手 +x 一侧 / -1 = 右手）、沿边 z（沙盘本地米）、朝向（度）；空 = 按托盘格位自动排。</summary>
+            public float[] rim;
         }
 
         /// <summary>重复拿到的同款，等着换同品级的另一个（规则待定）。</summary>
@@ -187,7 +205,8 @@ namespace WarTable.Game
             public List<string> redeemed = new();
             public List<Swap> swaps = new();
             /// <summary>12-17 第 3 步：陈列架的筛选（阵营 / 品质 / 只看收藏，空 = 全部）、排序（0 入手 / 1 品质 / 2 阵营）、托盘当前编组（1–3）。旧存档没有这几项 = 默认值。</summary>
-            public string fFaction = "", fQuality = "";
+            public string fFaction = "", fQuality = "", fIni = "";
+            public int fIniLang;
             public bool fFav;
             public int sort, trayGroup = 1;
         }
@@ -277,13 +296,18 @@ namespace WarTable.Game
         /// <summary>品质筛选：PieceQuality 的小写名（common / fine / rare / legendary），空 = 全部。</summary>
         public static string FilterQuality { get => D.fQuality ?? ""; set { D.fQuality = value ?? ""; Write(); } }
         public static bool FilterFav { get => D.fFav; set { D.fFav = value; Write(); } }
-        public static bool FilterActive => FilterFaction.Length > 0 || FilterQuality.Length > 0 || FilterFav;
-        public static void ClearFilters() { D.fFaction = ""; D.fQuality = ""; D.fFav = false; Write(); }
+        /// <summary>名字首字母筛选（A–Z），空 = 全部。和语言一起存：换了语言就当没选（中英文首字母不是一套）。</summary>
+        public static string FilterInitial { get => D.fIniLang == (int)Loc.Current ? D.fIni ?? "" : ""; set { D.fIni = value ?? ""; D.fIniLang = (int)Loc.Current; Write(); } }
+        public static bool FilterActive => FilterFaction.Length > 0 || FilterQuality.Length > 0 || FilterFav || FilterInitial.Length > 0;
+        public static void ClearFilters() { D.fFaction = ""; D.fQuality = ""; D.fFav = false; D.fIni = ""; Write(); }
         /// <summary>每列（职业）里的顺序：0 = 入手先后，1 = 品质高的在前，2 = 按阵营。</summary>
         public static int SortMode { get => Mathf.Clamp(D.sort, 0, 2); set { D.sort = Mathf.Clamp(value, 0, 2); Write(); } }
         /// <summary>备战托盘现在摆的是第几组（1–3）；托盘上的棋子 group = "1" / "2" / "3"（旧存档没有 = "1"）。</summary>
         public static int TrayGroup { get => Mathf.Clamp(D.trayGroup, 1, 3); set { D.trayGroup = Mathf.Clamp(value, 1, 3); Write(); } }
         public static string GroupOf(OwnedPiece r) => string.IsNullOrEmpty(r?.group) ? "1" : r.group;
+        /// <summary>记下棋子在沙盘边缘搁板上的位置（side, z, yaw）。</summary>
+        public static void SetRim(string id, float side, float z, float yaw) { var r = Record(id); if (r == null) return; r.rim = new[] { side, z, yaw }; Write(); }
+
         public static bool Fav(string id) => Record(id)?.fav ?? false;
         public static void SetFav(string id, bool on) { var r = Record(id); if (r == null || r.fav == on) return; r.fav = on; Write(); }
         public static string QualityKey(PieceQuality q) => q.ToString().ToLowerInvariant();

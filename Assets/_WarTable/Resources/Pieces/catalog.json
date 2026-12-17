@@ -1,18 +1,18 @@
 {
-  "note": "棋子库目录（PieceCatalog 读）。一行一个棋子：faction 阵营 / role 职业（Shield Spear Ranged Cavalry Heavy Support）/ quality 品质（Common Fine Rare Legendary，12-17 暂定）/ origin 来源（Starter 自带、Order 手办卡、Forged 上传图片定制）/ troop 上场借哪个兵种 / sku 手办卡编号 / asset 模型（Resources/Pieces/sculpts/<asset>[_lo]，不填 = id）/ label 名字纸片（name_<label>，不填 = id）",
+  "note": "棋子库目录（PieceCatalog 读）。一行一个棋子：faction 阵营 / role 职业（Shield Spear Ranged Cavalry Heavy Support）/ quality 品质（Common Fine Rare Legendary，12-17 暂定）/ origin 来源（Starter 自带、Order 手办卡、Forged 上传图片定制）/ troop 上场借哪个兵种 / sku 手办卡编号 / asset 模型（Resources/Pieces/sculpts/<asset>[_lo]，不填 = id）/ label 名字纸片（name_<label>，不填 = id） / name_zh name_en 名字 / ini_zh ini_en 名字首字母（中文取拼音首字母，大写 A–Z；“首字母”索引卡按它找棋子，12-17 头显里不打字的搜索；批量出货时必须一起填）",
   "pieces": [
-    { "id": "vd_shield", "faction": "vd", "role": "Shield", "quality": "Common", "origin": "Starter", "troop": "kd_guard" },
-    { "id": "vd_spear", "faction": "vd", "role": "Spear", "quality": "Common", "origin": "Starter", "troop": "kd_halberdier" },
-    { "id": "vd_archer", "faction": "vd", "role": "Ranged", "quality": "Common", "origin": "Starter", "troop": "kd_crossbow" },
-    { "id": "vd_rider", "faction": "vd", "role": "Cavalry", "quality": "Common", "origin": "Starter", "troop": "kd_knight" },
-    { "id": "vd_heavy", "faction": "vd", "role": "Heavy", "quality": "Common", "origin": "Starter", "troop": "kd_hammer" },
-    { "id": "vd_banner", "faction": "vd", "role": "Support", "quality": "Common", "origin": "Starter", "troop": "cl_skirmisher" },
-    { "id": "ag_shield", "faction": "ag", "role": "Shield", "quality": "Fine", "origin": "Order", "troop": "kd_footman", "sku": "S02A01" },
-    { "id": "ag_spear", "faction": "ag", "role": "Spear", "quality": "Fine", "origin": "Order", "troop": "kd_spearman", "sku": "S02A02" },
-    { "id": "ag_archer", "faction": "ag", "role": "Ranged", "quality": "Fine", "origin": "Order", "troop": "kd_archer", "sku": "S02A03" },
-    { "id": "ag_rider", "faction": "ag", "role": "Cavalry", "quality": "Fine", "origin": "Order", "troop": "kd_knight", "sku": "S02A04" },
-    { "id": "ag_heavy", "faction": "ag", "role": "Heavy", "quality": "Fine", "origin": "Order", "troop": "kd_swordsman", "sku": "S02A05" },
-    { "id": "ag_banner", "faction": "ag", "role": "Support", "quality": "Fine", "origin": "Order", "troop": "cl_warrior", "sku": "S02A06" },
-    { "id": "user_sample", "faction": "custom", "role": "Shield", "quality": "Rare", "origin": "Forged", "troop": "kd_footman" }
+    {"id": "vd_shield", "faction": "vd", "role": "Shield", "quality": "Common", "origin": "Starter", "troop": "kd_guard", "name_zh": "铁幕卫士", "name_en": "Bulwark Sentinel", "ini_zh": "T", "ini_en": "B"},
+    {"id": "vd_spear", "faction": "vd", "role": "Spear", "quality": "Common", "origin": "Starter", "troop": "kd_halberdier", "name_zh": "虚空戟士", "name_en": "Void Halberdier", "ini_zh": "X", "ini_en": "V"},
+    {"id": "vd_archer", "faction": "vd", "role": "Ranged", "quality": "Common", "origin": "Starter", "troop": "kd_crossbow", "name_zh": "灰烬枪手", "name_en": "Ashen Gunner", "ini_zh": "H", "ini_en": "A"},
+    {"id": "vd_rider", "faction": "vd", "role": "Cavalry", "quality": "Common", "origin": "Starter", "troop": "kd_knight", "name_zh": "雷霆跃兵", "name_en": "Thunder Vaulter", "ini_zh": "L", "ini_en": "T"},
+    {"id": "vd_heavy", "faction": "vd", "role": "Heavy", "quality": "Common", "origin": "Starter", "troop": "kd_hammer", "name_zh": "钢铁巨像", "name_en": "Iron Colossus", "ini_zh": "G", "ini_en": "I"},
+    {"id": "vd_banner", "faction": "vd", "role": "Support", "quality": "Common", "origin": "Starter", "troop": "cl_skirmisher", "name_zh": "号令祭司", "name_en": "Litany Herald", "ini_zh": "H", "ini_en": "L"},
+    {"id": "ag_shield", "faction": "ag", "role": "Shield", "quality": "Fine", "origin": "Order", "troop": "kd_footman", "sku": "S02A01", "name_zh": "白垩壁卫", "name_en": "Chalkwall Warden", "ini_zh": "B", "ini_en": "C"},
+    {"id": "ag_spear", "faction": "ag", "role": "Spear", "quality": "Fine", "origin": "Order", "troop": "kd_spearman", "sku": "S02A02", "name_zh": "誓锋戟卫", "name_en": "Oathbound Lancer", "ini_zh": "S", "ini_en": "O"},
+    {"id": "ag_archer", "faction": "ag", "role": "Ranged", "quality": "Fine", "origin": "Order", "troop": "kd_archer", "sku": "S02A03", "name_zh": "寒星射手", "name_en": "Rimelight Marksman", "ini_zh": "H", "ini_en": "R"},
+    {"id": "ag_rider", "faction": "ag", "role": "Cavalry", "quality": "Fine", "origin": "Order", "troop": "kd_knight", "sku": "S02A04", "name_zh": "银翼突击兵", "name_en": "Silverwing Striker", "ini_zh": "Y", "ini_en": "S"},
+    {"id": "ag_heavy", "faction": "ag", "role": "Heavy", "quality": "Fine", "origin": "Order", "troop": "kd_swordsman", "sku": "S02A05", "name_zh": "攻城圣甲", "name_en": "Siege Paladin", "ini_zh": "G", "ini_en": "S"},
+    {"id": "ag_banner", "faction": "ag", "role": "Support", "quality": "Fine", "origin": "Order", "troop": "cl_warrior", "sku": "S02A06", "name_zh": "战地医修", "name_en": "Field Chirurgeon", "ini_zh": "Z", "ini_en": "F"},
+    {"id": "user_sample", "faction": "custom", "role": "Shield", "quality": "Rare", "origin": "Forged", "troop": "kd_footman", "name_zh": "翠铠骑士", "name_en": "Emerald Paladin", "ini_zh": "C", "ini_en": "E"}
   ]
 }

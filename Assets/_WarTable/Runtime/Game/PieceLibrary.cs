@@ -171,8 +171,33 @@ namespace WarTable.Game
             gameObject.SetActive(false);
         }
 
-        void OnEnable() => Loc.Changed += ApplyLang;
-        void OnDisable() => Loc.Changed -= ApplyLang;
+        void OnEnable() { Loc.Changed += ApplyLang; WidenLights(true); }
+        void OnDisable() { Loc.Changed -= ApplyLang; WidenLights(false); }
+
+        /// <summary>
+        /// 12-17：棋子库开着时，把“每个物体最多吃几盏附加灯”从 2 临时提到 4，关上还原。
+        /// 陈列架两盏 + 展示台两盏聚光灯离得很近（主光离柜子只有约 0.4 m），上限 2 时每个木件 / 铁件吃哪两盏说不准，
+        /// 同一个机位每次进来颜色都不一样（抽屉前板一次暖棕一次发暗、横杆一次棕一次灰蓝）。开着库时封面 / 巨像的灯都关着，
+        /// 附近就这 4 盏，提到 4 = 每件都吃全，次次一样。雕塑本来就按光照层只认自己那两盏，不受影响。
+        /// </summary>
+        static int savedLightLimit = -1;
+
+        static void WidenLights(bool on)
+        {
+            var a = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline as UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
+            if (!a) return;
+            if (on)
+            {
+                if (savedLightLimit >= 0) return;
+                savedLightLimit = a.maxAdditionalLightsCount;
+                a.maxAdditionalLightsCount = Mathf.Max(savedLightLimit, 4);
+            }
+            else if (savedLightLimit >= 0)
+            {
+                a.maxAdditionalLightsCount = savedLightLimit;
+                savedLightLimit = -1;
+            }
+        }
 
         // ================================================================ 搭架子
 
@@ -305,6 +330,7 @@ namespace WarTable.Game
             jobStamp = MakeChip(face, "st_queued", 0.028f, JobPos, 6f);
             bReceive = MakeBtn(face, "act_receive", 0.03f, JobPos, -2f, () => StartCoroutine(ReceiveSeq()));
             LayoutJob();
+            LayoutPlaque();
             foreach (var c in new[] { inspectName, srcStamp, orderStamp, orderSlip, forgeTip, scanTip, madeStamp, uploadStamp, jobHdr, jobPaper, jobStamp, jobTag }) SetChip(c, 0f);
 
             // 12-17 翻页：两侧侧板外各伸出一块胡桃木小牌（铁包边），纸签贴在牌上（左 = 上一页，右 = 下一页），右牌下半写页码；
@@ -344,6 +370,64 @@ namespace WarTable.Game
             PlaceJobStamp();
             bReceive.rest = TagPos + new Vector3(jobTag.w * 0.5f + 0.012f + bReceive.chip.w * 0.5f, -0.001f, 0f);
             bReceive.chip.root.localPosition = bReceive.rest;
+        }
+
+        Vector3 slipPos = SlipPos;
+        bool plaqueTwoRow;
+        const float PlaqueH = 0.055f;
+
+        /// <summary>下单后的进度章（已下单 / 打印中 / 已发货）：一行版式盖在单号纸条上方（12-15 的位置）；两行版式挨在纸条右边，不压名字。</summary>
+        Vector3 OrderStampPos() => plaqueTwoRow
+            ? new Vector3(slipPos.x + orderSlip.w * 0.5f + 0.004f + orderStamp.w * 0.5f, slipPos.y + 0.002f, -0.004f)
+            : new Vector3(0.095f, 0.01f, -0.004f);
+
+        /// <summary>
+        /// 12-17 展牌排版：中文一行排得下（章 · 名字 · 放回 · 下单，12-15 定的位置不动）；
+        /// 英文大写字同字高宽 2～3 倍，一行 0.3 m 放不下（会压住“放回”、章跑出牌外）→ 牌子往下加高成两行：
+        /// 上行章 + 名字，下行放回 + 下单（下单后单号纸条就贴在下单的位置）。顶边不动，免得挡住转台上的雕塑。
+        /// </summary>
+        void LayoutPlaque()
+        {
+            if (!plaque || bPut == null || bOrder == null || inspectName == null || srcStamp == null) return;
+            const float Span = 0.284f;   // 牌面 0.3，两边各留 8 mm
+            float nw = inspectName.w, sw = srcStamp.w, pw = bPut.chip.w, ow = Mathf.Max(bOrder.chip.w, orderSlip.w);
+            // 一行的老位置：名字中心 NamePos，章贴在名字左边；放回 0.033、下单 0.095
+            float nameL = NamePos.x - nw * 0.5f, stampL = nameL - 0.006f - sw, putL = 0.033f - pw * 0.5f, orderR = 0.095f + ow * 0.5f;
+            bool oneRow = stampL >= -Span * 0.5f && NamePos.x + nw * 0.5f <= putL - 0.004f && 0.033f + pw * 0.5f <= 0.095f - bOrder.chip.w * 0.5f + 0.004f && orderR <= Span * 0.5f + 0.004f;
+            float h;
+            Vector3 put, order;
+            if (oneRow)
+            {
+                h = PlaqueH;
+                inspectName.root.localPosition = NamePos;
+                srcStamp.root.localPosition = NamePos + new Vector3(-(nw * 0.5f + sw * 0.5f + 0.006f), 0.002f, -0.001f);
+                put = new Vector3(0.033f, 0.004f, -0.003f); order = new Vector3(0.095f, 0.004f, -0.003f);
+                slipPos = SlipPos;
+            }
+            else
+            {
+                h = 0.088f;
+                const float y1 = 0.006f, y2 = -0.027f;
+                float g1 = sw + 0.006f + nw, x1 = -g1 * 0.5f;
+                srcStamp.root.localPosition = new Vector3(x1 + sw * 0.5f, y1 + 0.002f, -0.004f);
+                inspectName.root.localPosition = new Vector3(x1 + sw + 0.006f + nw * 0.5f, y1, -0.003f);
+                float g2 = pw + 0.014f + ow, x2 = -g2 * 0.5f;
+                put = new Vector3(x2 + pw * 0.5f, y2, -0.003f);
+                order = new Vector3(x2 + pw + 0.014f + ow * 0.5f, y2, -0.003f);
+                slipPos = new Vector3(order.x - ow * 0.5f + orderSlip.w * 0.5f, y2, -0.003f);   // 单号纸条靠左，右边留给进度章
+            }
+            plaqueTwoRow = !oneRow;
+            bPut.rest = put; bPut.chip.root.localPosition = put;
+            bOrder.rest = order; bOrder.chip.root.localPosition = order;
+            if (orderSlip.alpha > 0.01f) orderSlip.root.localPosition = slipPos;
+            if (orderStamp.alpha > 0.01f && orderStamp.key != "st_redeemed" && orderStamp.key != "st_dup") orderStamp.root.localPosition = OrderStampPos();
+            if (orderNum) orderNum.localPosition = slipPos + new Vector3(0f, 0f, -0.002f);
+            // 牌子：顶边不动，往下长
+            float drop = (h - PlaqueH) * 0.5f;
+            var board = plaque.Find("Board"); var rail = plaque.Find("Rail"); var low = plaque.Find("RailLow");
+            if (board) { board.localScale = new Vector3(1f, h / PlaqueH, 1f); board.localPosition = new Vector3(0f, -drop, 0.004f); }   // Build 里的中心是 (0, 0, 0.004)
+            if (rail) rail.localPosition = new Vector3(0f, PlaqueH * 0.5f + 0.001f, 0.004f);
+            if (low) low.localPosition = new Vector3(0f, -PlaqueH * 0.5f - 0.001f - 2f * drop, 0.004f);
         }
 
         Vector3 TagPos => JobPos + new Vector3(jobPaper.w * 0.5f + 0.008f + jobTag.w * 0.5f, 0.001f, 0f);
@@ -703,7 +787,7 @@ namespace WarTable.Game
             var o = PieceStore.OrderOf(inspected.def.id);
             if (o == null) return;
             string k = PieceStore.Stage(o) switch { 2 => "st_shipped", 1 => "st_printing", _ => "st_ordered" };
-            if (orderStamp.key != k) { orderStamp.key = k; ApplyChip(orderStamp); Slam(orderStamp); }
+            if (orderStamp.key != k) { orderStamp.key = k; ApplyChip(orderStamp); orderStamp.root.localPosition = OrderStampPos(); Slam(orderStamp); }
         }
 
         // ================================================================ 输入
@@ -903,9 +987,9 @@ namespace WarTable.Game
             var o = inspected != null ? PieceStore.OrderOf(inspected.def.id) : null;
             bOrder.visible = o == null;
             if (o == null) { SetChip(orderStamp, 0f); SetChip(orderSlip, 0f); ClearOrderNum(); return; }
-            orderSlip.root.localPosition = SlipPos; SetChip(orderSlip, 1f);
+            orderSlip.root.localPosition = slipPos; SetChip(orderSlip, 1f);
             orderStamp.key = PieceStore.Stage(o) switch { 2 => "st_shipped", 1 => "st_printing", _ => "st_ordered" };
-            ApplyChip(orderStamp); SetChip(orderStamp, 1f);
+            ApplyChip(orderStamp); orderStamp.root.localPosition = OrderStampPos(); SetChip(orderStamp, 1f);
             if (slam) Slam(orderStamp);
             string digits = o.no.Length > 6 ? o.no.Substring(2, 4) + "-" + o.no.Substring(6) : o.no;
             if (digits != orderShown || !orderNum)
@@ -913,7 +997,7 @@ namespace WarTable.Game
                 ClearOrderNum();
                 orderShown = digits;
                 orderNum = CampaignArt.Number(plaque, digits, 0.011f, Ink, false, 0.5f, CampaignArt.QCard, "orderNo");
-                orderNum.localPosition = SlipPos + new Vector3(0f, 0f, -0.002f);
+                orderNum.localPosition = slipPos + new Vector3(0f, 0f, -0.002f);
             }
         }
 
@@ -923,10 +1007,9 @@ namespace WarTable.Game
         IEnumerator ShowLabel(Piece p, string stampKey)
         {
             inspectName.key = "name_" + p.def.label; ApplyChip(inspectName);
-            inspectName.root.localPosition = NamePos;
-            SetChip(inspectName, 1f); Slam(inspectName, 1.15f);
             srcStamp.key = stampKey; ApplyChip(srcStamp);
-            srcStamp.root.localPosition = NamePos + new Vector3(-(inspectName.w * 0.5f + srcStamp.w * 0.5f + 0.006f), 0.002f, -0.001f);
+            LayoutPlaque();   // 名字宽窄每尊不一样：先排好再盖
+            SetChip(inspectName, 1f); Slam(inspectName, 1.15f);
             yield return new WaitForSeconds(0.15f);
             SetChip(srcStamp, 1f); Slam(srcStamp);
             if (sound) sound.Cue("stamp");
@@ -1147,9 +1230,9 @@ namespace WarTable.Game
             SetChip(scanTip, 0f);
             ClearOrderNum();
             orderShown = PieceStore.CardDigits(card);
-            orderSlip.root.localPosition = SlipPos; SetChip(orderSlip, 1f); Slam(orderSlip, 1.2f);
+            orderSlip.root.localPosition = slipPos; SetChip(orderSlip, 1f); Slam(orderSlip, 1.2f);
             orderNum = CampaignArt.Number(plaque, orderShown, 0.011f, Ink, false, 0.5f, CampaignArt.QCard, "orderNo");
-            orderNum.localPosition = SlipPos + new Vector3(0f, 0f, -0.002f);
+            orderNum.localPosition = slipPos + new Vector3(0f, 0f, -0.002f);
             if (sound) sound.Cue("select");
             yield return new WaitForSeconds(0.5f);
             var res = PieceStore.Redeem(card, out string id);
@@ -1158,7 +1241,7 @@ namespace WarTable.Game
                 // 一卡一次：这张卡兑换过了 → 纸条上盖“已兑换”；
                 // 12-17 已经有这个棋子了 → 盖“重复待换”（卡算用掉，记一笔待换：以后换一个同品级的随机棋子，规则待定）
                 orderStamp.key = res == PieceStore.RedeemResult.Duplicate ? "st_dup" : "st_redeemed"; ApplyChip(orderStamp);
-                orderStamp.root.localPosition = SlipPos + new Vector3(0.004f, 0.004f, -0.004f);
+                orderStamp.root.localPosition = slipPos + new Vector3(0.004f, 0.004f, -0.004f);
                 SetChip(orderStamp, 1f); Slam(orderStamp);
                 if (sound) sound.Cue(res == PieceStore.RedeemResult.Duplicate ? "stamp" : "deny");
                 bBack.on = true;
@@ -1273,7 +1356,7 @@ namespace WarTable.Game
             CampaignArt.Tint(c.r, new Color(1f, 1f, 1f, a));
         }
 
-        void ApplyLang() { foreach (var c in chips) ApplyChip(c); LayoutJob(); LayoutDrawer(); countShown = null; }
+        void ApplyLang() { ResetIniOnLang(); foreach (var c in chips) ApplyChip(c); LayoutJob(); LayoutPlaque(); LayoutFavBlock(); LayoutDrawer(); countShown = null; }
 
         Texture2D Tex(string key)
         {
@@ -1567,6 +1650,11 @@ namespace WarTable.Game
         static float Ms(long since) => (System.Diagnostics.Stopwatch.GetTimestamp() - since) * 1000f / System.Diagnostics.Stopwatch.Frequency;
         /// <summary>当前页第一个已显示的棋子（压测拿它上转台）。</summary>
         public string DebugFirstId() { foreach (var p in pieces) if (p.go) return p.def.id; return null; }
+        /// <summary>模拟手走查：架子上某尊棋子腰部的世界坐标（假手捏这里）。</summary>
+        public Vector3 DebugPieceWorld(string id) { var p = pieces.Find(x => x.Filled && x.def.id == id); return p != null && p.holder ? p.holder.position + p.holder.up * 0.04f : Vector3.zero; }
+        /// <summary>模拟手走查：某张纸签（按键名前缀找）的世界坐标（假眼睛看这里）。</summary>
+        public Vector3 DebugChipWorld(string key) { var b = buttons.Find(x => x.chip.key.StartsWith(key)); return b != null ? b.chip.root.position : Vector3.zero; }
+        public Vector3 DebugFaceRight => face ? face.right : Vector3.right;
         /// <summary>转台上的棋子现在显示的是不是细看档。</summary>
         public bool DebugHeroShown => inspected != null && inspected.hero && inspected.hero.activeSelf && inspected.go && !inspected.go.activeSelf;
         /// <summary>存档 / 目录被外面改了：重新分页、重排当前页。</summary>

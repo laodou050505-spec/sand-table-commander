@@ -344,6 +344,7 @@ namespace WarTable.Game
                 deployGrid.transform.SetParent(transform, false);
             }
             deployGrid.game = this;
+            if (!RimPieces.I) { var rim = new GameObject("RimPieces").AddComponent<RimPieces>(); rim.transform.SetParent(transform, false); rim.game = this; rim.walnut = library ? library.walnut : null; rim.iron = library ? library.iron : null; }   // 12-17 棋子库：备战棋子立在沙盘边缘
             SetupLan();
             if (!skyUltimate)
             {
@@ -1134,7 +1135,7 @@ namespace WarTable.Game
             // 现在只有两只手都靠在各自的把手上才算要拖沙盘（TrayRig 也只认双手），单手捏到把手附近照常交给战场
             if (deck && (Now == Phase.Place || Now == Phase.Deploy || Now == Phase.Fight)) deck.EvaluateRemoteFocus();
             bool onHandles = tray && tray.Placed && tray.HandleHot(0) && tray.HandleHot(1);
-            bool onOrders = (skirmish && skirmish.Captures) || (deployGrid && deployGrid.Captures) || (orders && orders.Captures) || (deck && (deck.Captures || deck.HasRemoteFocus || deck.Dragging || deck.PinchConsumedThisFrame));   // 手靠着 / 拿着令牌、悬在或注视控制台按钮上：这一捏不交给战场
+            bool onOrders = (skirmish && skirmish.Captures) || (deployGrid && deployGrid.Captures) || (orders && orders.Captures) || (deck && (deck.Captures || deck.HasRemoteFocus || deck.Dragging || deck.PinchConsumedThisFrame)) || RimPieces.Captures;   // 手靠着 / 拿着令牌、悬在或注视控制台按钮上：这一捏不交给战场
             if (raw && (!rawPinchWas || switched)) { rimPinch = onLegend || onHandles || onOrders; rimWhy = onLegend ? "legend" : onHandles ? "handles" : onOrders ? "orders" : "-"; }
             if (!raw) rimPinch = false;
             rawPinchWas = raw;
@@ -1843,7 +1844,7 @@ namespace WarTable.Game
                 point = new P2(-l.x, l.z);
             }
             lastDesktopPoint = point;
-            bool on3dDeck = deck && (deck.Captures || deck.DraggingAction || deck.IsPointerOverDeck()) || skirmish && skirmish.Captures || deployGrid && deployGrid.Captures;
+            bool on3dDeck = deck && (deck.Captures || deck.DraggingAction || deck.IsPointerOverDeck()) || skirmish && skirmish.Captures || deployGrid && deployGrid.Captures || RimPieces.Captures;
             bool leftPressed = !on3dDeck && Mouse.current != null && Mouse.current.leftButton.isPressed;
             bool rightTap = Mouse.current != null && (FlyCam.On ? FlyCam.RightClick : Mouse.current.rightButton.wasPressedThisFrame);
 
