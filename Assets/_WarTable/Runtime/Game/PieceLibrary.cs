@@ -41,7 +41,7 @@ namespace WarTable.Game
         static readonly int Rows = Mathf.Max(2, PieceCatalog.MaxPerRole);
         const float ColW = 0.118f, StepD = 0.1f, StepH = 0.06f, BaseH = 0.044f;
         static readonly float Depth = Rows * StepD + 0.05f, BoardH = BaseH + (Rows - 1) * StepH + 0.15f;
-        const float PlinthH = 0.007f, PlinthK = 1.25f, TargetH = 0.09f, InspectMul = 1.7f;
+        const float PlinthH = 0.007f, PlinthK = 1.25f, InspectMul = 1.7f;
         const float SculptH = 0.12f;   // 12-16 展示雕塑整尊（含岩座）的高
         const float TTy = 0.09f, TTz = -0.15f;
         static readonly Vector3 PlaquePos = new Vector3(0f, TTy - 0.034f, TTz - 0.068f), NamePos = new Vector3(-0.03f, 0.004f, -0.003f), SlipPos = new Vector3(0.095f, -0.014f, -0.003f);
@@ -65,10 +65,10 @@ namespace WarTable.Game
 
         sealed class Piece
         {
-            public PieceCatalog.Def def; public Transform holder; public GameObject go; public FigureRig rig;
-            public Renderer[] rends; public bool mounted;
-            public Vector3 home; public float homeYaw, height, pop, hover, tickAcc, cheerUntil;
-            public string ready; public int col, step = -1; public bool flying, owned; public Chip name, newStamp;
+            public PieceCatalog.Def def; public Transform holder; public GameObject go;
+            public Renderer[] rends;
+            public Vector3 home; public float homeYaw, height, pop, hover;
+            public int col, step = -1; public bool flying, owned; public Chip name, newStamp;
         }
 
         Transform face, shelfRoot, pieceRoot, turntable, plaque, scanFrame, scanLine;
@@ -324,18 +324,17 @@ namespace WarTable.Game
                 GameObject pf = null;
                 if (piecePrefabs != null) foreach (var x in piecePrefabs) if (x && x.name == d.id) { pf = x; break; }
                 if (!pf) { Debug.LogWarning("[Pieces] 缺预制体 " + d.id); continue; }
+                // 12-17 用户：只用第二版的展示雕塑（一整件、固定姿势、不会动）；第一版绑骨棋子已删，混进来的一律不上架
+                if (pf.GetComponentInChildren<Animator>(true) || pf.GetComponentInChildren<SkinnedMeshRenderer>(true))
+                { Debug.LogError("[Pieces] " + d.id + " 不是展示雕塑（带骨骼 / 动画），不上架——跑 PieceLibraryBuilder.Add() 并存 Board 场景"); continue; }
                 var p = new Piece { def = d, col = c };
                 p.holder = new GameObject("Holder_" + d.id).transform; p.holder.SetParent(pieceRoot, false);
                 p.go = Instantiate(pf, p.holder, false);
                 p.go.name = d.id;
                 p.go.transform.localPosition = Vector3.zero; p.go.transform.localRotation = Quaternion.identity;
-                p.rig = p.go.GetComponent<FigureRig>();
-                if (p.rig) Debug.LogWarning("[Pieces] " + d.id + " 还是绑骨棋子（会动），不是展示雕塑——跑一遍 PieceLibraryBuilder.Add() 并存 Board 场景");   // 12-17：场景没存盘时退回过旧引用
                 foreach (var lod in p.go.GetComponentsInChildren<LODGroup>(true)) lod.ForceLOD(0);
                 foreach (var r in p.go.GetComponentsInChildren<Renderer>(true)) if (r.name == "ContactShadow") r.enabled = false;
-                SetupRig(p);
-                p.homeYaw = p.mounted ? 250f : 180f + (p.rig ? 8f : 14f) * Mathf.Sign(ColX(c));   // 雕塑略多转一点，朝向架子中间的玩家
-                if (p.mounted && ColX(c) < 0f) p.homeYaw = 110f;
+                p.homeYaw = 180f + 14f * Mathf.Sign(ColX(c));   // 略转向架子中间的玩家
                 p.holder.localRotation = Quaternion.Euler(0f, p.homeYaw, 0f);
                 FitScale(p);
                 p.rends = p.go.GetComponentsInChildren<Renderer>(true);
@@ -343,12 +342,9 @@ namespace WarTable.Game
                 {
                     if (!r.enabled) continue;
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    if (!p.rig) r.renderingLayerMask = SculptLayer;   // 雕塑：只吃棋子库那两盏灯
+                    r.renderingLayerMask = SculptLayer;   // 雕塑：只吃棋子库那两盏灯
                 }
                 pieces.Add(p);
-                PlayIdle(p);
-                if (p.rig && p.rig.rider) p.rig.rider.Tick(0.05f);
-                if (p.rig && p.rig.mount) p.rig.mount.Tick(0.05f);
                 p.name = MakeChip(pieceRoot, "name_" + d.id, 0.024f, Vector3.zero, Random.Range(-2f, 2f));
                 p.newStamp = MakeChip(pieceRoot, "st_new", 0.02f, Vector3.zero, Random.Range(-12f, 12f));
                 SetChip(p.name, 0f); SetChip(p.newStamp, 0f);
@@ -399,62 +395,15 @@ namespace WarTable.Game
             UnityEngine.Rendering.Universal.LightExtensions.GetUniversalAdditionalLightData(l).renderingLayers = SculptLayer;
         }
 
-        void SetupRig(Piece p)
-        {
-            var rig = p.rig;
-            if (!rig || !rig.rider) return;
-            rig.rider.Init();
-            rig.EnsureSockets();
-            WeaponsData.Troops.TryGetValue(p.def.troop, out var t);
-            p.ready = "Ready1H";
-            if (t != null && t.Weapons.Length > 0 && WeaponsData.Weapons.TryGetValue(t.Weapons[0], out var w))
-            {
-                bool rifle = w.Cls == WeaponClass.Crossbow || (w.Cls == WeaponClass.Bow && rig.rifleBows);
-                string r = rifle ? "ReadyRifle" : w.Cls == WeaponClass.Bow ? "ReadyBow" : Defs.GetClipSet(t.Model, w.Cls, w.OneHandedPolearm).Ready;
-                if (rig.rider.Get(r)) p.ready = r;
-                rig.ShowWeapon(0);
-                rig.ShowShield(t.Shield != null && (w.Cls == WeaponClass.OneHanded || w.Cls == WeaponClass.Thrown || w.OneHandedPolearm));
-            }
-            if (rig.mount && t != null && !string.IsNullOrEmpty(t.Mount))
-            {
-                p.mounted = true;
-                var inner = new GameObject("MountScale").transform;
-                inner.SetParent(p.go.transform, false);
-                inner.localScale = rig.figure.localScale;
-                inner.localPosition = rig.figure.localPosition;
-                var mt = rig.mount.transform;
-                mt.SetParent(inner, false);
-                mt.localPosition = Vector3.zero; mt.localRotation = Quaternion.identity;
-                rig.rider.transform.localPosition = t.Mount == "wolf" ? new Vector3(0, 1.45f, 0.051f) : new Vector3(0, 1.55f, 0.044f);
-                rig.mount.Init();
-            }
-        }
-
-        /// <summary>按骑手身体（蒙皮网格）的高度把人统一缩到 TargetH，再检查整件不超出自己那格（超了就再缩，绝不穿到隔壁或后一级台阶）。</summary>
+        /// <summary>展示雕塑（一整件连岩座）：按整尊像的高缩到 SculptH，再检查整件不超出自己那格（超了就再缩，绝不穿到隔壁或后一级台阶）。</summary>
         void FitScale(Piece p)
         {
-            // 12-16 展示雕塑（没有骨骼，一整件连岩座）：按整尊像的高缩到 SculptH——人物约占雕像的四分之三，和绑骨棋子的人一样大
-            if (!p.rig)
-            {
-                var sb = FaceBounds(p.go);
-                p.go.transform.localScale *= SculptH / Mathf.Max(1e-4f, sb.size.y);
-                var b2 = FaceBounds(p.go);
-                float f2 = Mathf.Min(1f, (ColW * 0.9f) / Mathf.Max(1e-4f, b2.size.x), (StepD * 0.96f) / Mathf.Max(1e-4f, b2.size.z));
-                if (f2 < 1f) { p.go.transform.localScale *= f2; b2 = FaceBounds(p.go); }
-                p.height = b2.size.y;
-                return;
-            }
-            float h0 = 0f;
-            if (p.rig && p.rig.rider)
-                foreach (var s in p.rig.rider.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-                    h0 = Mathf.Max(h0, s.bounds.size.y);
-            float k = h0 > 1e-4f ? TargetH / h0 : 1f;
-            p.go.transform.localScale *= k;
-            var b = FaceBounds(p.go);
-            float fx = (ColW * 0.9f) / Mathf.Max(1e-4f, b.size.x), fz = (StepD * 0.96f) / Mathf.Max(1e-4f, b.size.z);
-            float f = Mathf.Min(1f, fx, fz);
-            if (f < 1f) { p.go.transform.localScale *= f; b = FaceBounds(p.go); }
-            p.height = b.size.y;
+            var sb = FaceBounds(p.go);
+            p.go.transform.localScale *= SculptH / Mathf.Max(1e-4f, sb.size.y);
+            var b2 = FaceBounds(p.go);
+            float f2 = Mathf.Min(1f, (ColW * 0.9f) / Mathf.Max(1e-4f, b2.size.x), (StepD * 0.96f) / Mathf.Max(1e-4f, b2.size.z));
+            if (f2 < 1f) { p.go.transform.localScale *= f2; b2 = FaceBounds(p.go); }
+            p.height = b2.size.y;
         }
 
         Bounds FaceBounds(GameObject go)
@@ -472,23 +421,6 @@ namespace WarTable.Game
                 }
             }
             return bb;
-        }
-
-        void PlayIdle(Piece p)
-        {
-            if (!p.rig || !p.rig.rider || !p.rig.rider.Ready) return;
-            p.rig.rider.Upper.Play(p.ready, fade: 0.25f);
-            p.rig.rider.Lower.Play(p.mounted ? "Mount" : p.ready, fade: 0.25f);
-            if (p.mounted && p.rig.mount && p.rig.mount.Ready) p.rig.mount.Lower.Play("Stand", fade: 0.25f);
-        }
-
-        void PlayCheer(Piece p)
-        {
-            if (!p.rig || !p.rig.rider || !p.rig.rider.Ready) return;
-            string c = p.rig.rider.Get("Victory") ? "Victory" : "Cheer";
-            p.rig.rider.Upper.Play(c, fade: 0.2f);
-            if (!p.mounted) p.rig.rider.Lower.Play(c, fade: 0.2f);
-            p.cheerUntil = Time.time + 2.6f;
         }
 
         // ================================================================ 每帧
@@ -527,17 +459,6 @@ namespace WarTable.Game
 
         void TickFigures(float dt)
         {
-            for (int i = 0; i < pieces.Count; i++)
-            {
-                var p = pieces[i];
-                p.tickAcc += dt;
-                if (!p.holder.gameObject.activeSelf) continue;
-                if (((frameNo + i) & 1) != 0 && p != inspected) continue;
-                if (p.cheerUntil > 0f && Time.time > p.cheerUntil) { p.cheerUntil = 0f; PlayIdle(p); }
-                if (p.rig && p.rig.rider) p.rig.rider.Tick(p.tickAcc);
-                if (p.rig && p.rig.mount && p.mounted) p.rig.mount.Tick(p.tickAcc);
-                p.tickAcc = 0f;
-            }
             foreach (var p in pieces)
             {
                 if (p == inspected) continue;
@@ -721,7 +642,6 @@ namespace WarTable.Game
             ShowButtons(Mode.Inspect);
             p.hover = 0f; SetChip(p.name, 0f);
             yield return Fly(p, true, 0.5f);
-            PlayCheer(p);
             var src = PieceStore.Source(p.def.id);
             yield return ShowLabel(p, src == PieceSource.Forged ? "st_forged" : src == PieceSource.Order ? "st_order" : "st_starter");
             RefreshOrderUI(false);
@@ -742,7 +662,6 @@ namespace WarTable.Game
             ClearOrderNum();
             ShowButtons(Mode.Shelf);
             yield return Fly(p, false, 0.45f);
-            PlayIdle(p);
             inspected = null; mode = Mode.Shelf; busy = false;
             if (sound) sound.Cue("place");
         }
@@ -938,7 +857,6 @@ namespace WarTable.Game
             p.holder.localPosition = new Vector3(0f, TTy, TTz);
             p.holder.localRotation = Quaternion.Euler(0f, 180f + ttSpin, 0f);
             p.holder.localScale = Vector3.zero;
-            PlayCheer(p);
             yield return PopTo(p.holder, InspectMul, 0.45f);
             yield return ShowLabel(p, stampKey);
             yield return new WaitForSeconds(1.8f);
@@ -946,7 +864,6 @@ namespace WarTable.Game
             yield return Fly(p, false, 0.55f);
             p.pop = 1f; inspected = null;
             AssignSlots();
-            PlayIdle(p);
             SetChip(p.newStamp, 1f); Slam(p.newStamp);
             if (sound) sound.Cue("place");
             mode = Mode.Shelf; ShowButtons(Mode.Shelf);
@@ -1401,7 +1318,7 @@ namespace WarTable.Game
         {
             PieceStore.ResetDemo();
             AssignSlots();
-            foreach (var p in pieces) { SetChip(p.newStamp, 0f); PlayIdle(p); }
+            foreach (var p in pieces) SetChip(p.newStamp, 0f);
         }
     }
 }

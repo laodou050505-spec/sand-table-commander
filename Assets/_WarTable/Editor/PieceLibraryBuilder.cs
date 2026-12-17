@@ -39,32 +39,25 @@ namespace WarTable.EditorTools
             return $"棋子库已摆进场景（{pfNote}，纸片贴图 {tex} 张，木 {(lib.walnut ? "有" : "缺")} / 铁 {(lib.iron ? "有" : "缺")}，view {(lib.view ? "有" : "缺")}）";
         }
 
-        /// <summary>12-15：40K 机甲棋子的预制体。模型（Demo/troops/&lt;id&gt;.fbx）比预制体新、或预制体还没有时才重建。</summary>
+        /// <summary>棋子库只用第二版的展示雕塑（一整件、固定姿势、没有骨骼和动画）。贴图 / 模型 / SculptBuilder 比预制体新、或预制体还没有时才重建。
+        /// 12-17 用户：第一版绑骨机甲棋子不要了（模型和代码都已删），雕塑没做好的棋子就不上架。</summary>
         static GameObject[] BuildPiecePrefabs(out string note)
         {
-            var list = new System.Collections.Generic.List<GameObject>(); int built = 0, missing = 0;
-            int sculpts = 0;
+            var list = new System.Collections.Generic.List<GameObject>(); int rebuilt = 0; var missing = new System.Collections.Generic.List<string>();
             foreach (var d in PieceCatalog.All)
             {
-                // 12-16：展示雕塑做好了就用雕塑（一整件、固定姿势、封面主角那套质感）；没做好的先用旧的绑骨机甲顶着
-                if (SculptBuilder.Ready(d.id))
-                {
-                    var sp = AssetDatabase.LoadAssetAtPath<GameObject>(SculptBuilder.PrefabPath(d.id));
-                    string tex = $"{WTArt.P2Dst}/{SculptBuilder.AssetName(d.id)}/mask.png", mdl = $"{WTArt.P2Src}/{SculptBuilder.AssetName(d.id)}/final/lod0.fbx";
-                    if (!sp || System.IO.File.GetLastWriteTimeUtc(tex) > System.IO.File.GetLastWriteTimeUtc(SculptBuilder.PrefabPath(d.id))
-                        || System.IO.File.GetLastWriteTimeUtc(mdl) > System.IO.File.GetLastWriteTimeUtc(SculptBuilder.PrefabPath(d.id))
-                        || System.IO.File.GetLastWriteTimeUtc("Assets/_WarTable/Editor/SculptBuilder.cs") > System.IO.File.GetLastWriteTimeUtc(SculptBuilder.PrefabPath(d.id)))
-                        sp = SculptBuilder.Build(d.id);
-                    if (sp) { list.Add(sp); sculpts++; continue; }
-                }
-                string fbx = $"{DemoFigures.Dir}/troops/{d.id}.fbx", pfPath = $"{DemoFigures.PieceDir}/{d.id}.prefab";
-                if (!System.IO.File.Exists(fbx)) { missing++; continue; }
-                var pf = AssetDatabase.LoadAssetAtPath<GameObject>(pfPath);
-                if (!pf || System.IO.File.GetLastWriteTimeUtc(fbx) > System.IO.File.GetLastWriteTimeUtc(pfPath) || System.IO.File.GetLastWriteTimeUtc("Assets/_WarTable/Editor/DemoFigures.cs") > System.IO.File.GetLastWriteTimeUtc(pfPath))
-                { pf = DemoFigures.BuildPiece(d.id, d.troop); if (pf) built++; }
-                if (pf) list.Add(pf);
+                if (!SculptBuilder.Ready(d.id)) { missing.Add(d.id); continue; }
+                string pf = SculptBuilder.PrefabPath(d.id);
+                var sp = AssetDatabase.LoadAssetAtPath<GameObject>(pf);
+                string tex = $"{WTArt.P2Dst}/{SculptBuilder.AssetName(d.id)}/mask.png", mdl = $"{WTArt.P2Src}/{SculptBuilder.AssetName(d.id)}/final/lod0.fbx";
+                var t0 = System.IO.File.GetLastWriteTimeUtc(pf);
+                if (!sp || System.IO.File.GetLastWriteTimeUtc(tex) > t0 || System.IO.File.GetLastWriteTimeUtc(mdl) > t0
+                    || System.IO.File.GetLastWriteTimeUtc("Assets/_WarTable/Editor/SculptBuilder.cs") > t0)
+                { sp = SculptBuilder.Build(d.id); rebuilt++; }
+                if (sp) list.Add(sp); else missing.Add(d.id);
             }
-            note = $"棋子 {list.Count} 个（展示雕塑 {sculpts}，绑骨机甲本次重建 {built}，未组装 {missing}）";
+            if (missing.Count > 0) Debug.LogWarning("[PieceLibraryBuilder] 这些棋子还没有展示雕塑，不上架：" + string.Join(", ", missing));
+            note = $"展示雕塑 {list.Count} 个（本次重建 {rebuilt}，缺 {missing.Count}）";
             return list.ToArray();
         }
 
