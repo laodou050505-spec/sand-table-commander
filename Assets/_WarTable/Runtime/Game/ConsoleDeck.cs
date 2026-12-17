@@ -1712,7 +1712,7 @@ namespace WarTable.Game
                     foreach (var ray in remoteRays)
                     {
                         var o = mapT.InverseTransformPoint(ray.origin);
-                        var v = mapT.InverseTransformDirection(ray.direction);
+                        var v = mapT.InverseTransformVector(ray.direction);
                         if (Mathf.Abs(v.z) <= 1e-5f) continue;
                         float k = -o.z / v.z;
                         if (k <= 0f) continue;
@@ -1743,7 +1743,7 @@ namespace WarTable.Game
             else if (editorCam && UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.wasPressedThisFrame)
             {
                 var ray = FlyCam.View(editorCam).ScreenPointToRay(UnityEngine.InputSystem.Mouse.current.position.ReadValue());
-                var o = mapT.InverseTransformPoint(ray.origin); var v = mapT.InverseTransformDirection(ray.direction);
+                var o = mapT.InverseTransformPoint(ray.origin); var v = mapT.InverseTransformVector(ray.direction);
                 if (Mathf.Abs(v.z) > 1e-5f) { float k = -o.z / v.z; var p = o + v * k; if (k > 0 && Mathf.Abs(p.x) < MapW * 0.5f && Mathf.Abs(p.y) < MapH * 0.5f) { touch = true; at = new Vector2(p.x, p.y); mapAwayT = 9f; } }
             }
             if (touch && !mapTouchWas && mapAwayT > 0.3f && Time.time - mapPickT > 0.8f && modeLive)

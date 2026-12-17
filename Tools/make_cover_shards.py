@@ -16,7 +16,7 @@ except Exception: pass
 INDIGO = (22, 30, 56); H, PAD, GP = 250, 12, 46
 # 键: (中文, 英文, 纸, 是否带三颗档位点)
 ITEMS = {
-    'begin': ('出征', 'BEGIN', 'ivory', False), 'era': ('风格', 'STYLE', 'indigo', False), 'tutorial': ('教学', 'TUTORIAL', 'indigo', False),
+    'begin': ('出征', 'BEGIN', 'ivory', False), 'era': ('棋子库', 'PIECES', 'indigo', False), 'tutorial': ('教学', 'TUTORIAL', 'indigo', False),
     'settings': ('设置', 'SETTINGS', 'indigo', False), 'quit': ('退出', 'QUIT', 'ivory', False),
     'language': ('中文', 'ENGLISH', 'ivory', False), 'speed': ('战速', 'SPEED', 'indigo', True), 'dim': ('暗度', 'DIMMING', 'indigo', True),
     'replace': ('重新定位', 'REPOSITION', 'indigo', False), 'back': ('返回', 'BACK', 'ivory', False),

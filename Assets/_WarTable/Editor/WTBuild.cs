@@ -174,6 +174,7 @@ namespace WarTable.EditorTools
             CoverBuilder.Build();
             GameSetup.Setup();
             TitanBuilder.Add();   // 11-20：标题页背后的巨型机甲（CoverBuilder 重建封面会把它删掉，所以每次都要在重建之后补上）
+            PieceLibraryBuilder.Add();
             UnityEditor.SceneManagement.EditorSceneManager.SaveOpenScenes();
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
