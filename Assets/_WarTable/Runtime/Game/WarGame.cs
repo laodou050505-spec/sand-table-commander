@@ -87,6 +87,8 @@ namespace WarTable.Game
         public bool SkirmishMode { get; private set; }
         readonly List<BlockPlan> skirmishBlocks = new();
         public SkirmishKit skirmish;
+        /// <summary>12-17 需求 §6：战役布阵的备战区 + 网格（见 DeployGrid）。</summary>
+        public DeployGrid deployGrid;
         public const int SkirmishMaxBlocks = 8;
         SquadRadial squad;
         double lastSquadT = -1;
@@ -336,6 +338,12 @@ namespace WarTable.Game
                 skirmish.transform.SetParent(transform, false);
             }
             skirmish.game = this;
+            if (!deployGrid)
+            {
+                deployGrid = new GameObject("DeployGrid").AddComponent<DeployGrid>();
+                deployGrid.transform.SetParent(transform, false);
+            }
+            deployGrid.game = this;
             SetupLan();
             if (!skyUltimate)
             {
@@ -403,6 +411,7 @@ namespace WarTable.Game
             SkirmishMode = false; skirmishBlocks.Clear();
             LeaveLan();
             if (skirmish) { skirmish.Show(false); skirmish.ClearLifeSize(true); }
+            if (deployGrid) deployGrid.Show(false);
             view.Clear();
             if (sound) sound.StopBattle();
             if (field) field.Clear();
@@ -542,6 +551,7 @@ namespace WarTable.Game
                 Battle.Deploying = false;
                 Now = Phase.Fight;
                 if (skirmish) skirmish.Show(false);   // 开战后收起兵匣（真人大小的那位留着看）
+                if (deployGrid) deployGrid.Show(false);
                 fightTime = 0;
                 if (field) field.Clear();
                 if (sound) sound.Cue("boom");
@@ -567,6 +577,7 @@ namespace WarTable.Game
             if (LanSession.Linked) { if (steamTank) steamTank.HideAndReset(); }   // 蒸汽坦克会改战局，联机两边无法对齐：不开
             else if (!camp && steamTank && board) steamTank.Setup(this, board);
             view.Build(b, board);
+            if (deployGrid) deployGrid.Show(camp && !LanSession.Linked);   // 战役布阵：备战区 + 网格
             if (camp && TryGetComponent<Campaign.CampaignScenery>(out var scenery))
                 scenery.SetStage(this, campaign.Run, campaign.Current);
             meStart = b.Agents.Count(a => a.Team == BattleCommand.Me);
@@ -715,7 +726,7 @@ namespace WarTable.Game
             if (!Paused && Now == Phase.Deploy && Command.Automatic)
             {
                 // Give the player another full window after moving a squad or the board.
-                if (Command.Pinch.Drawing || (tray && (tray.Grabbing || tray.Sliding)) || switching)
+                if (Command.Pinch.Drawing || (tray && (tray.Grabbing || tray.Sliding)) || switching || deployGrid && deployGrid.Captures)
                     DeployRemaining = AutoStartDelay;
                 else if (!blocked && !(stage && stage.Switching))
                 {
@@ -1123,7 +1134,7 @@ namespace WarTable.Game
             // 现在只有两只手都靠在各自的把手上才算要拖沙盘（TrayRig 也只认双手），单手捏到把手附近照常交给战场
             if (deck && (Now == Phase.Place || Now == Phase.Deploy || Now == Phase.Fight)) deck.EvaluateRemoteFocus();
             bool onHandles = tray && tray.Placed && tray.HandleHot(0) && tray.HandleHot(1);
-            bool onOrders = (skirmish && skirmish.Captures) || (orders && orders.Captures) || (deck && (deck.Captures || deck.HasRemoteFocus || deck.Dragging || deck.PinchConsumedThisFrame));   // 手靠着 / 拿着令牌、悬在或注视控制台按钮上：这一捏不交给战场
+            bool onOrders = (skirmish && skirmish.Captures) || (deployGrid && deployGrid.Captures) || (orders && orders.Captures) || (deck && (deck.Captures || deck.HasRemoteFocus || deck.Dragging || deck.PinchConsumedThisFrame));   // 手靠着 / 拿着令牌、悬在或注视控制台按钮上：这一捏不交给战场
             if (raw && (!rawPinchWas || switched)) { rimPinch = onLegend || onHandles || onOrders; rimWhy = onLegend ? "legend" : onHandles ? "handles" : onOrders ? "orders" : "-"; }
             if (!raw) rimPinch = false;
             rawPinchWas = raw;
@@ -1469,7 +1480,7 @@ namespace WarTable.Game
             if (tray && tray.Grabbing) return;
             if (mr && mr.Active)
             {
-                if (orders && orders.Captures || deck && deck.Captures || Command.Pinch.Holding.HasValue) return;
+                if (orders && orders.Captures || deck && deck.Captures || deployGrid && deployGrid.Captures || Command.Pinch.Holding.HasValue) return;
                 for (int i = 0; i < 2; i++)
                 {
                     var h = i == 0 ? mr.Left : mr.Right;
@@ -1832,7 +1843,7 @@ namespace WarTable.Game
                 point = new P2(-l.x, l.z);
             }
             lastDesktopPoint = point;
-            bool on3dDeck = deck && (deck.Captures || deck.DraggingAction || deck.IsPointerOverDeck()) || skirmish && skirmish.Captures;
+            bool on3dDeck = deck && (deck.Captures || deck.DraggingAction || deck.IsPointerOverDeck()) || skirmish && skirmish.Captures || deployGrid && deployGrid.Captures;
             bool leftPressed = !on3dDeck && Mouse.current != null && Mouse.current.leftButton.isPressed;
             bool rightTap = Mouse.current != null && (FlyCam.On ? FlyCam.RightClick : Mouse.current.rightButton.wasPressedThisFrame);
 

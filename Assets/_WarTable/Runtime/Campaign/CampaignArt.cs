@@ -43,6 +43,8 @@ namespace WarTable.Campaign
         }
 
         public static bool Has(string key) => Load() && uv.ContainsKey(key);
+        public static Texture2D Atlas => Load() ? atlas : null;
+        public static Rect UV(string key) => Load() && uv.TryGetValue(key, out var r) ? r : new Rect(0, 0, 1, 1);
         public static float Aspect(string key) => Load() && aspect.TryGetValue(key, out var a) ? a : 1f;
 
         /// <summary>当前语言的文字图块键：L("heal") → "L_heal_zh"。</summary>

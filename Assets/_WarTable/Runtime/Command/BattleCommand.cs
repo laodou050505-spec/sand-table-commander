@@ -390,6 +390,24 @@ namespace WarTable.Command
 
         List<BlockPlan> BlocksOf(string g) => plan.Where(b => b.Team == Me && Deploy.BlockGroup(b, battle.Moba != null) == g).ToList();
 
+        /// <summary>12-17 网格布阵：我方的布阵块（备战区一枚棋子 = 一块）。</summary>
+        public IEnumerable<BlockPlan> MyBlocks => plan.Where(b => b.Team == Me);
+        /// <summary>我方布阵区（码）。</summary>
+        public (double X0, double X1, double Z0, double Z1) MyZone => Deploy.DeployZone(battle.Terrain!, Me);
+
+        /// <summary>布阵期把我方某一块挪到 (x, z)（码，块中心）；不在布阵期、找不到块或越出布阵区返回 false。</summary>
+        public bool PlaceBlock(int id, double x, double z)
+        {
+            if (!Deploying) return false;
+            var b = plan.FirstOrDefault(p => p.Id == id && p.Team == Me);
+            if (b == null) return false;
+            var (x0, x1, z0, z1) = MyZone;
+            if (x < x0 || x > x1 || z < z0 || z > z1) return false;
+            b.X = x; b.Z = z;
+            SendPlan();
+            return true;
+        }
+
         void SendPlan()
         {
             foreach (var b in plan) if (b.Team == Me) Deploy.ClampBlock(battle.Terrain!, b);
