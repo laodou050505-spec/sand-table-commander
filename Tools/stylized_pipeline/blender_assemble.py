@@ -34,6 +34,9 @@ GRIM_MJ_ALBEDO_LIFT = {
     "Tree_Pine_A": 1.25,
     "Tree_Oak_A": 1.25,
 }
+PIECES_MODELS = PROJ / "ArtSource" / "Pieces" / "models"   # 12-15 棋子库机甲棋子（piece_batch.py）
+# 棋子 id 后缀（职业）→ 借动作的现有兵种（这些 FBX 里都有整套 50 段动作）
+PIECE_ANIM_DONOR = {"shield": "kd_guard", "spear": "kd_halberdier", "archer": "kd_archer", "rider": "kd_knight", "heavy": "kd_hammer", "banner": "kd_footman"}
 BACKUP_DIR = PROJ / "ArtSource" / "StylizedCartoon" / "backup_orig"
 TROOPS_DIR = PROJ / "Assets" / "_WarTable" / "Art" / "Models" / "Demo" / "troops"
 PROPS_DIR = PROJ / "Assets" / "_WarTable" / "Art" / "Models" / "Demo" / "props"
@@ -396,7 +399,7 @@ def append_tripo_retarget_actions(anim_glb: pathlib.Path, dst_arm, hips_scale: f
     return added
 
 
-def process_character(name: str):
+def process_character(name: str, anim_src: pathlib.Path = None):
     folder = SLICE_MODELS / name
     rig_glb = folder / "rig.glb"
     if not rig_glb.exists():
@@ -406,7 +409,8 @@ def process_character(name: str):
         return
 
     fbx_out = TROOPS_DIR / f"{name}.fbx"
-    orig_fbx = ensure_backup(fbx_out, f"troops/{name}.fbx")
+    # 12-15 棋子库：新棋子没有原版备份，动作从同职业的现有兵种 FBX（anim_src）重定向
+    orig_fbx = anim_src if anim_src else ensure_backup(fbx_out, f"troops/{name}.fbx")
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     smart_import(rig_glb)
@@ -832,6 +836,19 @@ def _auto_lift_albedo(name: str, alb_path: pathlib.Path, ref_path: pathlib.Path,
 def main():
     global SLICE_MODELS   # grimchar / grimprop / grimchar_mj 模式把模型源目录切到对应目录
     args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    if "pieces" in args:
+        # 12-15 棋子库机甲棋子：ArtSource/Pieces/models/<id>/rig.glb → Demo/troops/<id>.fbx；动作按职业借现有写实兵种
+        SLICE_MODELS = PIECES_MODELS
+        targets = [a for a in args if a != "pieces"] or sorted(d.name for d in PIECES_MODELS.iterdir() if d.is_dir())
+        for b in targets:
+            if not (PIECES_MODELS / b / "rig.glb").exists():
+                print(f"[{b}] 棋子缺 rig.glb，跳过")
+                continue
+            donor = PIECE_ANIM_DONOR[b.split("_", 1)[1]]
+            process_character(b, anim_src=TROOPS_DIR / f"{donor}.fbx")
+            _auto_lift_albedo(b, TROOPS_DIR / f"{b}_tex" / "Color_stylized.png", PROJ / "ArtSource" / "Pieces" / "refs" / f"{b}.png", allow_lift=True)
+            (PIECES_MODELS / b / "assembled.txt").write_text("ok\n", encoding="utf-8")
+        return
     if "grim_mj" in args:
         sub = [a for a in args if a != "grim_mj"]
         targets = sub or sorted(d.name for d in GRIM_MJ_MODELS.iterdir() if d.is_dir() and d.name not in PROP_TARGETS)

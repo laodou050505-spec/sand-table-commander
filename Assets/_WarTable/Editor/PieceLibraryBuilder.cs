@@ -1,0 +1,100 @@
+using UnityEditor;
+using UnityEngine;
+using WarTable.Game;
+using WarTable.XR;
+
+namespace WarTable.EditorTools
+{
+    /// <summary>
+    /// 棋子库（12-15）：把 PieceLibrary 摆进场景、接上材质和引用，顺手设好纸片贴图的导入（文字要清楚：不压糊、透明边干净）。
+    /// 用法：cs.py 'result.Log(WarTable.EditorTools.PieceLibraryBuilder.Add());'；WTBuild.BuildApk 每次重建封面后也会调用。
+    /// </summary>
+    public static class PieceLibraryBuilder
+    {
+        const string UiDir = "Assets/_WarTable/Resources/Pieces/ui";
+
+        [MenuItem("WarTable/棋子库/摆进场景")]
+        static void Menu() => Debug.Log(Add());
+
+        public static string Add()
+        {
+            int tex = SetupTextures();
+            var game = Object.FindFirstObjectByType<WarGame>(FindObjectsInactive.Include);
+            var menu = Object.FindFirstObjectByType<MenuCover>(FindObjectsInactive.Include);
+            if (!game || !menu) return "没找到 WarGame / MenuCover，先跑 GameSetup";
+            var lib = Object.FindFirstObjectByType<PieceLibrary>(FindObjectsInactive.Include);
+            if (!lib) lib = new GameObject("PieceLibrary").AddComponent<PieceLibrary>();
+            lib.menu = menu;
+            lib.mr = menu.mr ? menu.mr : Object.FindFirstObjectByType<MRInput>(FindObjectsInactive.Include);
+            lib.editorEye = menu.editorEye;
+            lib.view = game.view;
+            lib.piecePrefabs = BuildPiecePrefabs(out string pfNote);
+            lib.walnut = Walnut();
+            lib.iron = AssetDatabase.LoadAssetAtPath<Material>("Assets/_WarTable/Art/Materials/M_GrimIron.mat");
+            lib.distance = 0.64f; lib.below = 0.37f;
+            game.library = lib;
+            lib.gameObject.SetActive(false);
+            EditorUtility.SetDirty(lib); EditorUtility.SetDirty(game);
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(lib.gameObject.scene);
+            return $"棋子库已摆进场景（{pfNote}，纸片贴图 {tex} 张，木 {(lib.walnut ? "有" : "缺")} / 铁 {(lib.iron ? "有" : "缺")}，view {(lib.view ? "有" : "缺")}）";
+        }
+
+        /// <summary>棋子库只用第二版的展示雕塑（一整件、固定姿势、没有骨骼和动画）。贴图 / 模型 / SculptBuilder 比预制体新、或预制体还没有时才重建。
+        /// 12-17 用户：第一版绑骨机甲棋子不要了（模型和代码都已删），雕塑没做好的棋子就不上架。</summary>
+        static GameObject[] BuildPiecePrefabs(out string note)
+        {
+            var list = new System.Collections.Generic.List<GameObject>(); int rebuilt = 0; var missing = new System.Collections.Generic.List<string>();
+            foreach (var d in PieceCatalog.All)
+            {
+                if (!SculptBuilder.Ready(d.id)) { missing.Add(d.id); continue; }
+                string pf = SculptBuilder.PrefabPath(d.id);
+                var sp = AssetDatabase.LoadAssetAtPath<GameObject>(pf);
+                string tex = $"{WTArt.P2Dst}/{SculptBuilder.AssetName(d.id)}/mask.png", mdl = $"{WTArt.P2Src}/{SculptBuilder.AssetName(d.id)}/final/lod0.fbx";
+                var t0 = System.IO.File.GetLastWriteTimeUtc(pf);
+                if (!sp || System.IO.File.GetLastWriteTimeUtc(tex) > t0 || System.IO.File.GetLastWriteTimeUtc(mdl) > t0
+                    || System.IO.File.GetLastWriteTimeUtc("Assets/_WarTable/Editor/SculptBuilder.cs") > t0)
+                { sp = SculptBuilder.Build(d.id); rebuilt++; }
+                if (sp) list.Add(sp); else missing.Add(d.id);
+            }
+            if (missing.Count > 0) Debug.LogWarning("[PieceLibraryBuilder] 这些棋子还没有展示雕塑，不上架：" + string.Join(", ", missing));
+            note = $"展示雕塑 {list.Count} 个（本次重建 {rebuilt}，缺 {missing.Count}）";
+            return list.ToArray();
+        }
+
+        /// <summary>陈列架用的胡桃木：真木纹（walnut_wood，横纹），MiniLit 和沙盘其他木件同一套光照。</summary>
+        static Material Walnut()
+        {
+            const string path = "Assets/_WarTable/Art/Materials/M_PieceWalnut.mat";
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!m) { m = new Material(Shader.Find("WarTable/MiniLit")) { name = "M_PieceWalnut" }; AssetDatabase.CreateAsset(m, path); }
+            m.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_WarTable/Art/Textures/walnut_wood.png"));
+            m.SetColor("_BaseColor", new Color(0.86f, 0.8f, 0.74f));
+            m.SetFloat("_UseVertexColor", 0f);
+            m.SetFloat("_Desat", 0.05f);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        static int SetupTextures()
+        {
+            int n = 0;
+            foreach (var guid in AssetDatabase.FindAssets("t:Texture2D", new[] { UiDir }))
+            {
+                var path = AssetDatabase.GUIDToAssetPath(guid);
+                if (AssetImporter.GetAtPath(path) is not TextureImporter ti) continue;
+                n++;
+                var a = ti.GetPlatformTextureSettings("Android");
+                if (ti.alphaIsTransparency && ti.wrapMode == TextureWrapMode.Clamp && a.overridden && a.format == TextureImporterFormat.ASTC_4x4) continue;
+                ti.textureType = TextureImporterType.Default;
+                ti.sRGBTexture = true; ti.alphaSource = TextureImporterAlphaSource.FromInput; ti.alphaIsTransparency = true;
+                ti.wrapMode = TextureWrapMode.Clamp; ti.mipmapEnabled = true; ti.anisoLevel = 4;
+                ti.npotScale = TextureImporterNPOTScale.None;
+                ti.textureCompression = TextureImporterCompression.CompressedHQ;
+                a.overridden = true; a.maxTextureSize = 1024; a.format = TextureImporterFormat.ASTC_4x4;
+                ti.SetPlatformTextureSettings(a);
+                ti.SaveAndReimport();
+            }
+            return n;
+        }
+    }
+}

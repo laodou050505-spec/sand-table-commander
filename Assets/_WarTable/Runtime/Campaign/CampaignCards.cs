@@ -255,7 +255,7 @@ namespace WarTable.Campaign
         {
             d = 0f; var t = c.t;
             if (!t || !t.gameObject.activeInHierarchy) return false;
-            Vector3 o = t.InverseTransformPoint(r.origin), v = t.InverseTransformDirection(r.direction);
+            Vector3 o = t.InverseTransformPoint(r.origin), v = t.InverseTransformVector(r.direction);
             if (Mathf.Abs(v.z) < 1e-5f) return false;
             float k = -o.z / v.z; if (k <= 0f) return false;
             var p = o + v * k; d = Vector3.Distance(r.origin, t.TransformPoint(p));

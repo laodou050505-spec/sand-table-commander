@@ -418,8 +418,8 @@ namespace WarTable.EditorTools
             var menu = new (MenuCover.Action a, string zh, string en, float x, float y, float rot)[]
             {
                 (MenuCover.Action.Begin, "word_chuzheng", "menu_begin", -0.165f, -0.005f + L.menuDy, 4f),
-                (MenuCover.Action.Demo, "word_yanshi", "menu_demo", -0.17f, -0.015f + L.menuDy, 2f),   // 11-19 晚：只有拼贴封面（collage）有这一项的纸片
-                (MenuCover.Action.Era, "word_shidai", "menu_era", -0.18f, -0.025f + L.menuDy, 0f),   // 11-11 用户：主菜单只写“时代”，点进去选（第 2 页）
+                (MenuCover.Action.Era, "word_yanshi", "menu_demo", -0.17f, -0.015f + L.menuDy, 2f),   // 11-19 晚：只有拼贴封面（collage）有这一项的纸片；12-15 点了先进时代页，选好再开演示局
+                (MenuCover.Action.PieceLib, "word_shidai", "menu_era", -0.18f, -0.025f + L.menuDy, 0f),   // 12-15 用户：原“风格”换成“棋子库”（纸片贴图 shard_era_*，字见 Tools/make_cover_shards.py）
                 (MenuCover.Action.Tutorial, "word_jiaoxue", "menu_tutorial", -0.2f, -0.044f + L.menuDy, -2f),
                 (MenuCover.Action.Settings, "word_shezhi", "menu_settings", -0.228f, -0.083f + L.menuDy, -3.5f),
                 (MenuCover.Action.Quit, "word_tuichu", "menu_quit", -0.19f, -0.162f + L.menuDy, 2.5f),
