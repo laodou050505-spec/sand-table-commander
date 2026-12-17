@@ -19,14 +19,12 @@ namespace WarTable.Game
     ///   “兑换手办卡”：手办盒里的卡（二维码 c.tripo.ai/r/{SKU}-{UUID}-{HMAC4} + 兑换码）对准扫描框 → 校验、一卡一次 → 召唤光柱 → 入库。
     /// 所有字都是贴在实物上的撕边纸 / 印章。
     /// </summary>
-    public class PieceLibrary : MonoBehaviour
+    public partial class PieceLibrary : MonoBehaviour
     {
         public MRInput mr;
         public Transform editorEye;
         public GameAudio sound;
         public BattleView view;
-        /// <summary>12-15：40K 机甲棋子的预制体（Prefabs/Figures/Pieces，PieceLibraryBuilder 填）；还没组装的棋子不上架。</summary>
-        public GameObject[] piecePrefabs;
         public MenuCover menu;
         public Material walnut, iron;
         [Tooltip("离头的水平距离 / 架子底面低于眼睛多少（米）")] public float distance = 0.74f, below = 0.38f;
@@ -37,8 +35,8 @@ namespace WarTable.Game
         public bool CurrentAimLocked { get; private set; }
 
         // 12-15：每列一个职业、棋子 9 cm、底座按 40K 圆底座比例放大。
-        // 12-16 晚：一个职业最多 3 个（盾兵列多一个玩家定制的）→ 台阶级数、架子深度、背板高度都跟着目录走
-        static readonly int Rows = Mathf.Max(2, PieceCatalog.MaxPerRole);
+        // 12-17：以后几千个棋子 → 架子固定 6 列 × 3 级 = 一页 18 格，多了翻页；格子是固定的 18 个“格位”，翻页只换格位里的模型
+        const int Rows = 3;
         const float ColW = 0.118f, StepD = 0.1f, StepH = 0.06f, BaseH = 0.044f;
         static readonly float Depth = Rows * StepD + 0.05f, BoardH = BaseH + (Rows - 1) * StepH + 0.15f;
         const float PlinthH = 0.007f, PlinthK = 1.25f, InspectMul = 1.7f;
@@ -60,15 +58,21 @@ namespace WarTable.Game
 
         sealed class Btn
         {
-            public Chip chip; public System.Action act; public bool on = true, visible = true; public float show, hover; public Vector3 rest;
+            public Chip chip; public System.Action act; public bool on = true, visible = true; public float show, hover, tilt; public Vector3 rest;
         }
 
+        /// <summary>
+        /// 一个格位（架子上固定 18 个）：def 是现在放在这格的棋子（空格 def 无效）。
+        /// go = 货架档模型（5000 面），hero = 拿到转台上时换上的细看档（3 万面），放回就卸。
+        /// token：每次换棋子 +1，异步加载回来时对不上就作废（翻页翻得快时旧的回调不会塞错格子）。
+        /// </summary>
         sealed class Piece
         {
-            public PieceCatalog.Def def; public Transform holder; public GameObject go;
-            public Renderer[] rends;
-            public Vector3 home; public float homeYaw, height, pop, hover;
-            public int col, step = -1; public bool flying, owned; public Chip name, newStamp;
+            public PieceCatalog.Def def; public string asset; public Transform holder; public GameObject go, hero, heroPf;
+            public Vector3 home; public float homeYaw, height, pop, hover, popAt;
+            public int col, step, token, heroToken; public bool flying, loading, heroWanted; public Chip name, newStamp;
+            public Transform seal;   // 收藏过的：底座前台阶上的小蜡封
+            public bool Filled => def.Valid;
         }
 
         Transform face, shelfRoot, pieceRoot, turntable, plaque, scanFrame, scanLine;
@@ -78,7 +82,12 @@ namespace WarTable.Game
         readonly List<Ray> rays = new();
         readonly Dictionary<string, Texture2D> texCache = new();
         readonly LazyFollow follow = new();
-        Btn bBack, bForge, bImport, bOrder, bPut, bScan, bPhoto, bReceive;
+        Btn bBack, bForge, bImport, bOrder, bPut, bScan, bPhoto, bReceive, bPrev, bNext;
+        readonly List<string>[] byRole = { new(), new(), new(), new(), new(), new() };
+        int page, pageCount = 1;
+        bool paging;
+        Transform pageNum;
+        string pageShown;
         Chip hdr, forgeTip, scanTip, srcStamp, orderStamp, orderSlip, inspectName, madeStamp, uploadStamp, jobHdr, jobPaper, jobStamp, jobTag;
         Transform countNum, orderNum, jobNum;
         string countShown, orderShown, jobShown, card;
@@ -103,13 +112,15 @@ namespace WarTable.Game
             if (!mr && menu) mr = menu.mr;
             gameObject.SetActive(true);
             IsOpen = true; closing = false; busy = false; mode = Mode.Shelf; inspected = null; dragging = false;
+            carry = null; settling = false; ClearPress();
+            RoomDesk.Ensure();   // 读房间扫描里的桌子（展示区放真桌面上）；这时开始读，0.75 秒后摆展示区时多半已经有结果
             StartCoroutine(OpenSeq());
         }
 
         IEnumerator OpenSeq()
         {
             if (!built) Build();
-            AssignSlots();   // 按当前存档排格子（入手了新棋子 / 存档重置后都要重排）
+            Collect(); Layout();   // 按当前存档排这一页（入手了新棋子 / 存档重置后都要重排）；封面隐去这 0.75 秒正好用来加载模型
             jobStage = -1; jobCheck = 0f;
             face.gameObject.SetActive(false);
             yield return new WaitForSeconds(0.75f);
@@ -117,10 +128,11 @@ namespace WarTable.Game
             follow.distance = distance; follow.below = below;
             follow.Tick(transform, Eye, false, 0f);
             face.gameObject.SetActive(true);
-            foreach (var p in pieces) { p.pop = 0f; p.holder.localScale = Vector3.zero; }
+            PlaceDesk(); desk.Show();   // 展示区（桌面上的展示台 + 备战托盘）和架子一起出来
+            openT = Time.time;
+            foreach (var p in pieces) { p.pop = 0f; p.holder.localScale = Vector3.zero; p.popAt = openT + 0.15f + p.col * 0.07f + p.step * 0.05f; }
             ShowButtons(Mode.Shelf, instant: true);
             ApplyLang();
-            openT = Time.time;
             if (sound) sound.Cue("page");
         }
 
@@ -136,6 +148,7 @@ namespace WarTable.Game
         {
             float t = 0f, dur = 0.55f;
             var from = shelfRoot.localPosition;
+            if (desk) desk.Hide();
             while (t < dur)
             {
                 t += Time.deltaTime;
@@ -149,6 +162,9 @@ namespace WarTable.Game
             }
             face.localScale = Vector3.one; face.localPosition = Vector3.zero;
             face.gameObject.SetActive(false);
+            // 关上就把所有格位的模型都还回去（不在玩家面前的棋子一个都不留在内存里）
+            foreach (var p in pieces) Unbind(p);
+            PieceAssets.Source.Trim(true);
             IsOpen = false; closing = false; openT = -1f;
             CurrentAimWorld = null; CurrentAimHand = -1; CurrentAimLocked = false;
             if (menu) menu.ReturnFromLibrary();
@@ -291,8 +307,29 @@ namespace WarTable.Game
             LayoutJob();
             foreach (var c in new[] { inspectName, srcStamp, orderStamp, orderSlip, forgeTip, scanTip, madeStamp, uploadStamp, jobHdr, jobPaper, jobStamp, jobTag }) SetChip(c, 0f);
 
-            BuildPieces();
+            // 12-17 翻页：两侧侧板外各伸出一块胡桃木小牌（铁包边），纸签贴在牌上（左 = 上一页，右 = 下一页），右牌下半写页码；
+            // 一页放得下时木牌收进侧板里（缩成 0）
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var wing = new GameObject(side < 0 ? "PageWingL" : "PageWingR").transform; wing.SetParent(shelfRoot, false);
+                wing.localPosition = new Vector3(side * (W * 0.5f + 0.016f), 0f, 0f);
+                Box(wing, walnut, new Vector3(side * WingW * 0.5f, WingH * 0.5f, 0.008f), new Vector3(WingW, WingH, 0.012f), 0.003f, "Board");
+                Box(wing, iron, new Vector3(side * WingW * 0.5f, WingH + 0.003f, 0.008f), new Vector3(WingW + 0.004f, 0.006f, 0.016f), 0.0018f, "Rail");
+                Box(wing, iron, new Vector3(side * 0.004f, WingH * 0.5f, 0.012f), new Vector3(0.008f, WingH - 0.012f, 0.02f), 0.002f, "Hinge");
+                wing.localScale = Vector3.zero;
+                if (side < 0) wingL = wing; else wingR = wing;
+            }
+            bPrev = MakeBtn(face, "pg_prev", 0.028f, PagePos(-1), 2f, () => Flip(-1));
+            bNext = MakeBtn(face, "pg_next", 0.028f, PagePos(1), -2f, () => Flip(1));
+
+            BuildSlots();
+            BuildDrawer();   // 第 3 步：卡片抽屉（筛选 / 排序）+ 展牌左边的收藏小木台
         }
+
+        const float WingW = 0.088f, WingH = 0.1f;
+        Transform wingL, wingR;
+        /// <summary>翻页纸签贴在侧板外小木牌的上半（牌面在 z = 0.002）。</summary>
+        static Vector3 PagePos(int side) => new Vector3(side * (ColW * 3f + 0.01f + 0.016f + WingW * 0.5f), WingH - 0.03f, -0.003f);
 
         /// <summary>制作单挂的位置（“上传图片”纸签下面，背板前）。</summary>
         static readonly Vector3 FloatPos = new Vector3(0f, TTy + 0.17f, TTz - 0.03f);   // 照片 / 手办卡悬浮的位置
@@ -315,69 +352,203 @@ namespace WarTable.Game
         static float ColX(int c) => (c - 2.5f) * ColW;
         static Vector3 SlotPos(int c, int s) => new Vector3(ColX(c), BaseH + s * StepH + PlinthH, s * StepD + StepD * 0.5f);
 
-        void BuildPieces()
+        /// <summary>18 个固定格位（第 c 列第 s 级 = pieces[c * Rows + s]），一开始都是空的。</summary>
+        void BuildSlots()
         {
-            foreach (var d in PieceCatalog.All)
-            {
-                int c = System.Array.IndexOf(PieceCatalog.Roles, d.role);
-                if (c < 0) continue;
-                GameObject pf = null;
-                if (piecePrefabs != null) foreach (var x in piecePrefabs) if (x && x.name == d.id) { pf = x; break; }
-                if (!pf) { Debug.LogWarning("[Pieces] 缺预制体 " + d.id); continue; }
-                // 12-17 用户：只用第二版的展示雕塑（一整件、固定姿势、不会动）；第一版绑骨棋子已删，混进来的一律不上架
-                if (pf.GetComponentInChildren<Animator>(true) || pf.GetComponentInChildren<SkinnedMeshRenderer>(true))
-                { Debug.LogError("[Pieces] " + d.id + " 不是展示雕塑（带骨骼 / 动画），不上架——跑 PieceLibraryBuilder.Add() 并存 Board 场景"); continue; }
-                var p = new Piece { def = d, col = c };
-                p.holder = new GameObject("Holder_" + d.id).transform; p.holder.SetParent(pieceRoot, false);
-                p.go = Instantiate(pf, p.holder, false);
-                p.go.name = d.id;
-                p.go.transform.localPosition = Vector3.zero; p.go.transform.localRotation = Quaternion.identity;
-                foreach (var lod in p.go.GetComponentsInChildren<LODGroup>(true)) lod.ForceLOD(0);
-                foreach (var r in p.go.GetComponentsInChildren<Renderer>(true)) if (r.name == "ContactShadow") r.enabled = false;
-                p.homeYaw = 180f + 14f * Mathf.Sign(ColX(c));   // 略转向架子中间的玩家
-                p.holder.localRotation = Quaternion.Euler(0f, p.homeYaw, 0f);
-                FitScale(p);
-                p.rends = p.go.GetComponentsInChildren<Renderer>(true);
-                foreach (var r in p.rends)
+            for (int c = 0; c < 6; c++)
+                for (int s = 0; s < Rows; s++)
                 {
-                    if (!r.enabled) continue;
-                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    r.renderingLayerMask = SculptLayer;   // 雕塑：只吃棋子库那两盏灯
+                    var p = new Piece { col = c, step = s, home = SlotPos(c, s) };
+                    p.holder = new GameObject($"Slot_{c}_{s}").transform; p.holder.SetParent(pieceRoot, false);
+                    p.homeYaw = 180f + 14f * Mathf.Sign(ColX(c));   // 略转向架子中间的玩家
+                    p.holder.localPosition = p.home;
+                    p.holder.localRotation = Quaternion.Euler(0f, p.homeYaw, 0f);
+                    p.holder.localScale = Vector3.zero;
+                    p.holder.gameObject.SetActive(false);
+                    p.name = MakeChip(pieceRoot, "name_", 0.024f, Vector3.zero, Random.Range(-2f, 2f));
+                    p.newStamp = MakeChip(pieceRoot, "st_new", 0.02f, p.home + new Vector3(0.026f, 0.012f, -0.028f), Random.Range(-12f, 12f));
+                    SetChip(p.name, 0f); SetChip(p.newStamp, 0f);
+                    p.seal = MakeSeal(pieceRoot, 0.02f, true);
+                    p.seal.localPosition = new Vector3(p.home.x + 0.039f, BaseH + s * StepH + 0.0004f, s * StepD + 0.009f);
+                    p.seal.localScale = Vector3.zero;
+                    pieces.Add(p);
                 }
-                pieces.Add(p);
-                p.name = MakeChip(pieceRoot, "name_" + d.id, 0.024f, Vector3.zero, Random.Range(-2f, 2f));
-                p.newStamp = MakeChip(pieceRoot, "st_new", 0.02f, Vector3.zero, Random.Range(-12f, 12f));
-                SetChip(p.name, 0f); SetChip(p.newStamp, 0f);
-            }
-            AssignSlots();
         }
 
-        /// <summary>
-        /// 排格子：每列（一个职业）里已拥有的棋子按入手顺序从最前一级往后排；没拥有的不上架（藏起来）。
-        /// skip = 正在转台上的那个（只算它的格子，不挪它本人）。
-        /// </summary>
-        void AssignSlots(Piece skip = null)
+        // ================================================================ 账本 → 格位（翻页 / 按需加载）
+
+        /// <summary>从存档按职业分好已拥有的棋子（入手顺序），算一共几页。</summary>
+        void Collect() => CollectFiltered();   // 12-17 第 3 步：按筛选 / 排序（PieceLibrary.Filter.cs）
+
+        /// <summary>把当前页的棋子放进 18 个格位：每列（一个职业）放这一页的第 0~2 个；格位里棋子没变的不动，变了的换模型。</summary>
+        void Layout()
         {
-            var next = new int[6];
-            var owned = new List<Piece>();
-            foreach (var p in pieces) { p.owned = PieceStore.Owned(p.def.id); if (p.owned) owned.Add(p); }
-            owned.Sort((a, b) => PieceStore.OwnedIndex(a.def.id).CompareTo(PieceStore.OwnedIndex(b.def.id)));
-            foreach (var p in pieces) p.step = -1;
-            foreach (var p in owned) if (next[p.col] < Rows) p.step = next[p.col]++;
+            float now = Time.time;
             foreach (var p in pieces)
             {
-                bool show = p.owned && p.step >= 0;
-                if (show)
-                {
-                    p.home = SlotPos(p.col, p.step);
-                    p.name.root.localPosition = p.home + new Vector3(0f, p.height + 0.022f, -0.02f);
-                    p.newStamp.root.localPosition = p.home + new Vector3(0.026f, 0.012f, -0.028f);
-                }
-                if (p == skip) continue;
-                p.holder.gameObject.SetActive(show);
-                if (show && !p.flying) p.holder.localPosition = p.home;
-                if (!show) { SetChip(p.name, 0f); SetChip(p.newStamp, 0f); }
+                var list = byRole[p.col];
+                int i = page * Rows + p.step;
+                string id = i < list.Count ? list[i] : null;
+                if (Bind(p, id)) p.popAt = now + 0.05f + p.col * 0.05f + p.step * 0.04f;
             }
+            if (mode == Mode.Shelf) bPrev.visible = bNext.visible = pageCount > 1;
+        }
+
+        /// <summary>格位换棋子：还掉旧模型、要新模型（异步）。返回 true = 换了。</summary>
+        bool Bind(Piece p, string id)
+        {
+            string cur = p.Filled ? p.def.id : null;
+            if (cur == id) return false;
+            Unbind(p);
+            if (id == null) return true;
+            p.def = PieceCatalog.Get(id); p.asset = p.def.asset;
+            p.holder.gameObject.SetActive(true);
+            p.holder.localPosition = p.home; p.holder.localRotation = Quaternion.Euler(0f, p.homeYaw, 0f);
+            p.holder.localScale = Vector3.zero; p.pop = 0f; p.hover = 0f;
+            p.name.key = "name_" + p.def.label; ApplyChip(p.name); SetChip(p.name, 0f);
+            int tk = ++p.token;
+            p.loading = true;
+            PieceAssets.Source.Request(p.asset, PieceLod.Shelf, pf => OnShelfLoaded(p, tk, pf));
+            return true;
+        }
+
+        void OnShelfLoaded(Piece p, int tk, GameObject pf)
+        {
+            if (!this || p.token != tk) return;   // 加载期间这格已经换了别的棋子 / 架子关了：作废（引用计数已在 Unbind 里还过）
+            p.loading = false;
+            if (!pf || !Sculpt(pf, p.def.id)) return;
+            long sw = System.Diagnostics.Stopwatch.GetTimestamp();
+            p.go = Instantiate(pf, p.holder, false);
+            p.go.name = p.def.id;
+            Prep(p.go);
+            FitScale(p);
+            p.name.root.localPosition = p.home + new Vector3(0f, p.height + 0.022f, -0.02f);
+            p.popAt = Mathf.Max(p.popAt, Time.time);   // 模型晚到的话，到了再冒出来
+            DebugLoadMs = Mathf.Max(DebugLoadMs, Ms(sw));
+            if (p.heroWanted && p.heroPf && !p.hero) AttachHero(p);   // 细看档比货架档先到：这会儿补上
+        }
+
+        void Unbind(Piece p)
+        {
+            p.token++;
+            DropHero(p);
+            if (p.Filled) PieceAssets.Source.Release(p.asset, PieceLod.Shelf);
+            if (p.go) Destroy(p.go);
+            p.go = null; p.def = default; p.asset = null; p.loading = false; p.height = 0f;
+            SetChip(p.name, 0f); SetChip(p.newStamp, 0f);
+            if (p.holder) { p.holder.localScale = Vector3.zero; p.holder.gameObject.SetActive(false); }
+        }
+
+        /// <summary>12-17 用户：只用第二版的展示雕塑（一整件、固定姿势、不会动）；带骨骼 / 动画的一律不上架。</summary>
+        static bool Sculpt(GameObject pf, string id)
+        {
+            if (!pf.GetComponentInChildren<Animator>(true) && !pf.GetComponentInChildren<SkinnedMeshRenderer>(true)) return true;
+            Debug.LogError("[Pieces] " + id + " 不是展示雕塑（带骨骼 / 动画），不上架");
+            return false;
+        }
+
+        void Prep(GameObject go)
+        {
+            go.transform.localPosition = Vector3.zero; go.transform.localRotation = Quaternion.identity;
+            foreach (var lod in go.GetComponentsInChildren<LODGroup>(true)) lod.ForceLOD(0);
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r.name == "ContactShadow") { r.enabled = false; continue; }
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.renderingLayerMask = SculptLayer;   // 雕塑：只吃棋子库那两盏灯
+            }
+        }
+
+        /// <summary>拿上转台：异步要细看档，到了就原位顶替货架档（两档同一套比例和朝向，看不出换过）。</summary>
+        void WantHero(Piece p)
+        {
+            if (p == null || !p.Filled || p.heroWanted) return;
+            p.heroWanted = true;
+            int tk = ++p.heroToken;
+            PieceAssets.Source.Request(p.asset, PieceLod.Hero, pf =>
+            {
+                if (!this || p.heroToken != tk || !p.heroWanted) return;
+                if (!pf || !Sculpt(pf, p.def.id)) return;
+                p.heroPf = pf;
+                if (p.go) AttachHero(p);   // 货架档还没到的话，等它到了（OnShelfLoaded）再顶替：比例要照货架档量出来的
+            });
+        }
+
+        void AttachHero(Piece p)
+        {
+            p.hero = Instantiate(p.heroPf, p.holder, false);
+            p.hero.name = p.def.id + "_hero";
+            Prep(p.hero);
+            p.hero.transform.localScale = p.go.transform.localScale;
+            p.go.SetActive(false);
+        }
+
+        /// <summary>放回架子：卸掉细看档、换回货架档。</summary>
+        void DropHero(Piece p)
+        {
+            if (p == null || !p.heroWanted) return;
+            p.heroWanted = false; p.heroToken++;
+            PieceAssets.Source.Release(p.asset, PieceLod.Hero);
+            if (p.hero) Destroy(p.hero);
+            p.hero = null; p.heroPf = null;
+            if (p.go) p.go.SetActive(true);
+        }
+
+        /// <summary>id 在第几页、哪个格位（重新从存档分一遍）；不在架子上返回 -1。</summary>
+        int PageOf(string id, out int slot)
+        {
+            slot = -1;
+            Collect();
+            var d = PieceCatalog.Get(id);
+            if (!d.Valid) return -1;
+            int c = System.Array.IndexOf(PieceCatalog.Roles, d.role);
+            int i = c < 0 ? -1 : byRole[c].IndexOf(id);
+            if (i < 0) return -1;
+            slot = c * Rows + i % Rows;
+            return i / Rows;
+        }
+
+        void Flip(int dir)
+        {
+            if (busy || mode != Mode.Shelf || pageCount <= 1) return;
+            StartCoroutine(PageSeq(dir));
+        }
+
+        IEnumerator PageSeq(int dir)
+        {
+            busy = true;
+            yield return TurnTo((page + dir + pageCount) % pageCount, dir);
+            yield return new WaitForSeconds(0.3f);
+            busy = false;
+        }
+
+        /// <summary>翻页：这一页的棋子按翻的方向依次缩回底座 → 换成目标页 → 同方向依次冒出来。</summary>
+        IEnumerator TurnTo(int target, int dir)
+        {
+            paging = true;
+            if (sound) sound.Cue("page");
+            float t0 = Time.time;
+            const float Shrink = 0.18f;
+            float Delay(Piece p) => (dir > 0 ? p.col : 5 - p.col) * 0.035f + p.step * 0.02f;
+            float end = 0f;
+            foreach (var p in pieces) { p.pop = p.holder.localScale.x; end = Mathf.Max(end, Delay(p) + Shrink); SetChip(p.name, 0f); SetChip(p.newStamp, 0f); }
+            while (Time.time - t0 < end)
+            {
+                foreach (var p in pieces)
+                {
+                    float u = Mathf.Clamp01((Time.time - t0 - Delay(p)) / Shrink);
+                    p.holder.localScale = Vector3.one * (p.pop * (1f - u * u));
+                }
+                yield return null;
+            }
+            page = Mathf.Clamp(target, 0, pageCount - 1);
+            long sw = System.Diagnostics.Stopwatch.GetTimestamp();
+            foreach (var p in pieces) Unbind(p);   // 整页换掉（同一格位碰巧是同一个棋子的情况很少，不值得特判）
+            Layout();
+            DebugSwapMs = Mathf.Max(DebugSwapMs, Ms(sw));
+            float now = Time.time;
+            foreach (var p in pieces) p.popAt = now + 0.05f + Delay(p);
+            paging = false;
         }
 
         /// <summary>雕塑所在的光照层（和封面主角同一层：CoverHeroBuilder.HeroLayer = 2）。</summary>
@@ -398,12 +569,16 @@ namespace WarTable.Game
         /// <summary>展示雕塑（一整件连岩座）：按整尊像的高缩到 SculptH，再检查整件不超出自己那格（超了就再缩，绝不穿到隔壁或后一级台阶）。</summary>
         void FitScale(Piece p)
         {
+            // 格位这时可能正缩成 0（还没冒出来）：量之前临时放回 1 倍、架子上的朝向，量完还原
+            var s0 = p.holder.localScale; var r0 = p.holder.localRotation;
+            p.holder.localScale = Vector3.one; p.holder.localRotation = Quaternion.Euler(0f, p.homeYaw, 0f);
             var sb = FaceBounds(p.go);
             p.go.transform.localScale *= SculptH / Mathf.Max(1e-4f, sb.size.y);
             var b2 = FaceBounds(p.go);
             float f2 = Mathf.Min(1f, (ColW * 0.9f) / Mathf.Max(1e-4f, b2.size.x), (StepD * 0.96f) / Mathf.Max(1e-4f, b2.size.z));
             if (f2 < 1f) { p.go.transform.localScale *= f2; b2 = FaceBounds(p.go); }
             p.height = b2.size.y;
+            p.holder.localScale = s0; p.holder.localRotation = r0;
         }
 
         Bounds FaceBounds(GameObject go)
@@ -430,21 +605,25 @@ namespace WarTable.Game
             if (!IsOpen || !built || !face.gameObject.activeSelf) return;
             float dt = Time.deltaTime;
             frameNo++;
-            bool hold = hoverBtn >= 0 || hoverPiece >= 0 || mode != Mode.Shelf || busy;
+            // 12-17 第 2 步：展示区摆在真桌面上（世界固定）→ 开着的时候架子也不再跟头走，两样东西的相对位置不变
+            bool hold = hoverBtn >= 0 || hoverPiece >= 0 || mode != Mode.Shelf || busy || (desk && desk.Shown);
+            if (desk && desk.Shown && desk.Virtual && !busy && mode == Mode.Shelf && carry == null && !Pending && desk.ShowK >= 1f
+                && RoomDesk.I && RoomDesk.I.Version != deskVersion && RoomDesk.I.Count > 0)
+                StartCoroutine(MoveDeskSeq());
             follow.distance = distance; follow.below = below;
             follow.Tick(transform, Eye, hold, dt);
 
             float intro = openT >= 0f ? Time.time - openT : 0f;
             if (!closing)
             {
-                foreach (var p in pieces)
-                {
-                    if (p == inspected || p.pop < 0f) continue;
-                    float delay = 0.15f + p.col * 0.07f + p.step * 0.05f;
-                    p.pop = Mathf.Clamp01((intro - delay) / 0.35f);
-                    float s = p.pop < 1f ? Back(p.pop) : 1f;
-                    p.holder.localScale = Vector3.one * s;
-                }
+                // 每个格位各自计时冒出来（打开时一列一列、翻页时按翻的方向、模型晚到的到了再冒）
+                if (!paging)
+                    foreach (var p in pieces)
+                    {
+                        if (p == inspected || p.flying || !p.go) continue;
+                        p.pop = Mathf.Clamp01((Time.time - p.popAt) / 0.35f);
+                        p.holder.localScale = Vector3.one * (p.pop < 1f ? Back(p.pop) : 1f);
+                    }
                 face.localPosition = new Vector3(0f, -0.06f * (1f - Smooth(Mathf.Clamp01(intro / 0.5f))), 0f);
             }
 
@@ -453,19 +632,22 @@ namespace WarTable.Game
             TickButtons(dt);
             TickTurntable(dt);
             TickCount();
+            TickPage();
+            TickFilter(dt);
             TickOrderStage();
             TickJob();
+            if (!busy && mode == Mode.Shelf) PieceAssets.TrimIfIdle();   // 闲着的时候才真正卸掉不用的模型（卸一次要扫一遍内存，会顿一下）
         }
 
         void TickFigures(float dt)
         {
             foreach (var p in pieces)
             {
-                if (p == inspected) continue;
+                if (p == inspected || paging) continue;
                 float target = hoverPiece >= 0 && pieces[hoverPiece] == p && mode == Mode.Shelf ? 1f : 0f;
                 p.hover = Mathf.MoveTowards(p.hover, target, dt * 6f);
-                if (p.pop >= 0f) p.holder.localPosition = p.home + Vector3.up * (0.006f * Smooth(p.hover));
-                SetChip(p.name, p.owned && p.step >= 0 ? Smooth(p.hover) : 0f);
+                if (!p.flying && p.go) p.holder.localPosition = p.home + Vector3.up * (0.006f * Smooth(p.hover));
+                SetChip(p.name, p.go && p.pop > 0.9f ? Smooth(p.hover) : 0f);
             }
         }
 
@@ -486,14 +668,31 @@ namespace WarTable.Game
 
         void TickCount()
         {
-            int own = 0, total = pieces.Count;   // 已拥有 / 目录里有模型的全部
-            foreach (var p in pieces) if (p.owned) own++;
-            string s = own + "/" + total;
+            string s = PieceStore.OwnedCount + "/" + PieceCatalog.Count;   // 已拥有 / 目录里的全部（不再按场景里摆了几个算）
+            if (PieceStore.FilterActive) s = matched + "/" + PieceStore.OwnedCount;   // 筛选时：筛出几个 / 已拥有
             if (s == countShown && countNum) return;
             countShown = s;
             if (countNum) Destroy(countNum.gameObject);
-            countNum = CampaignArt.Number(face, s, 0.026f, Ivory, false, 0.5f, CampaignArt.QTop, "count");
-            countNum.localPosition = new Vector3(0.33f, BoardH - 0.03f, Depth - 0.004f);
+            // 12-17：几千个棋子时是“1013/1013”这么长 → 右对齐贴着背板右边（不越过铁立柱），长了缩字
+            countNum = CampaignArt.Number(face, s, s.Length > 5 ? 0.02f : 0.026f, Ivory, false, 1f, CampaignArt.QTop, "count");
+            countNum.localPosition = new Vector3(ColW * 3f - 0.012f, BoardH - 0.03f, Depth - 0.004f);
+        }
+
+        /// <summary>页码（“2/5”）钉在“下一页”纸签下面，跟着纸签一起出现 / 收起。</summary>
+        void TickPage()
+        {
+            string s = pageCount > 1 ? (page + 1) + "/" + pageCount : "";
+            if (s != pageShown || (s.Length > 0 && !pageNum))
+            {
+                pageShown = s;
+                if (pageNum) Destroy(pageNum.gameObject);
+                pageNum = s.Length > 0 ? CampaignArt.Number(face, s, 0.016f, Ivory, false, 0.5f, CampaignArt.QTop, "page") : null;
+            }
+            float k = Smooth(Mathf.Clamp01(Mathf.Max(bNext.show, bPrev.show) * 1.3f));   // 木牌比纸签先伸出来、后收回去
+            if (wingL) { wingL.localScale = new Vector3(k, 1f, 1f) * (k > 0.001f ? 1f : 0f); wingR.localScale = wingL.localScale; }
+            if (!pageNum) return;
+            pageNum.localPosition = new Vector3(bNext.rest.x, 0.026f, -0.003f);
+            pageNum.localScale = Vector3.one * Mathf.Clamp01(bNext.show);
         }
 
         float stageCheck;
@@ -512,6 +711,13 @@ namespace WarTable.Game
         void HandleInput(float dt, bool live)
         {
             CurrentAimWorld = null; CurrentAimHand = -1; CurrentAimLocked = false;
+            if (carry != null || settling)
+            {
+                // 手里拿着棋子 / 正在落下：别的都不接（按钮、翻页、细看），只跟手
+                hoverBtn = -1; hoverPiece = -1; deskHover = null;
+                if (carry != null) TickCarry(dt);
+                return;
+            }
             bool pinch = false, tap = false; float mouseDx = 0f;
             rays.Clear();
             if (mr && mr.Active)
@@ -529,7 +735,7 @@ namespace WarTable.Game
             }
             if (!live) { tap = false; }
 
-            int hb = -1, hp = -1; float best = float.MaxValue; Vector3 bestPt = default;
+            int hb = -1, hp = -1; PieceView hd = null; float best = float.MaxValue; Vector3 bestPt = default;
             foreach (var ray in rays)
             {
                 for (int i = 0; i < buttons.Count; i++)
@@ -542,11 +748,16 @@ namespace WarTable.Game
                     for (int i = 0; i < pieces.Count; i++)
                     {
                         var p = pieces[i];
-                        if (p.pop < 0.9f || !p.owned || p.step < 0 || p == inspected) continue;
+                        if (!p.go || p.pop < 0.9f || p == inspected || paging) continue;
                         var c = p.home + new Vector3(0f, 0.045f, 0f);
                         if (RayBox(c, new Vector3(ColW * 0.92f, 0.09f, StepD * 0.94f), ray, out float d, out var pt) && d < best) { best = d; hp = i; hb = -1; bestPt = pt; }
                     }
-                if (hb >= 0 || hp >= 0) break;
+                if (mode == Mode.Shelf && !busy && desk && desk.Shown)
+                {
+                    var dv = desk.Hit(ray, out float dd);   // 展示台 / 备战托盘上的棋子
+                    if (dv != null && dd < best) { best = dd; hd = dv; hp = -1; hb = -1; bestPt = ray.GetPoint(dd); }
+                }
+                if (hb >= 0 || hp >= 0 || hd != null) break;
             }
             if (live)
                 for (int i = 0; i < buttons.Count; i++)
@@ -558,7 +769,7 @@ namespace WarTable.Game
                     else if (b.hover >= 2f && !Poke.Touch(b.chip.root, b.chip.Hit(0.012f), mr)) b.hover = 1f;
                 }
 
-            if (hb >= 0 || hp >= 0)
+            if (hb >= 0 || hp >= 0 || hd != null)
             {
                 CurrentAimWorld = bestPt; CurrentAimHand = mr ? mr.LastPointerHand : -1; CurrentAimLocked = true;
             }
@@ -568,10 +779,17 @@ namespace WarTable.Game
             }
 
             if (hb < 0 && hp < 0 && debugHover >= 0 && mode == Mode.Shelf) hp = debugHover;
-            int key = hb >= 0 ? 1000 + hb : hp;
+            int key = hb >= 0 ? 1000 + hb : hd != null ? 2000 + (hd.id?.GetHashCode() & 0xffff ?? 0) : hp;
             if (key != lastHoverKey && key >= 0 && sound) sound.Cue("hover");
             lastHoverKey = key;
             hoverBtn = hb; hoverPiece = hp;
+            // 看着展示台 / 托盘上的棋子：脚下一圈很淡的金（和拿着时的落点圈同一套，但更淡）
+            deskHover = hd;
+            if (desk && desk.Shown)
+            {
+                if (hd != null) desk.ShowRing(hd.holder.position, desk.Root.rotation, PieceDeskRadius(hd) * hd.holder.localScale.x, 0.4f);
+                else desk.HideRing();
+            }
 
             // 细看时：捏住（不在按钮上）左右拖 = 转棋子
             if (mode == Mode.Inspect && inspected != null)
@@ -589,11 +807,13 @@ namespace WarTable.Game
                 }
             }
 
-            if (tap && live)
+            if (tap && live && !Pending)
             {
                 if (hb >= 0) Press(buttons[hb]);
-                else if (hp >= 0) TapPiece(pieces[hp]);
+                // 12-17 第 2 步：捏下去先不急着上转台——松得快 = 点（细看），捏住不放 / 捏着挪开 = 拿起来
+                else if ((hp >= 0 || hd != null) && mode == Mode.Shelf && !busy) BeginPress(hp, hp >= 0 ? null : hd);
             }
+            if (live) TickPress(); else ClearPress();
 
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame && live && bBack.on) OnBack();
         }
@@ -616,7 +836,7 @@ namespace WarTable.Game
 
         void TapPiece(Piece p)
         {
-            if (busy || !p.owned) return;
+            if (busy || !p.go) return;
             SetChip(p.newStamp, 0f);   // 看过了，“新入库”章撕掉
             if (sound) sound.Cue("select");
             StartCoroutine(InspectSeq(p));
@@ -641,10 +861,12 @@ namespace WarTable.Game
             busy = true; mode = Mode.Inspect; inspected = p; ttSpin = 0f; spinHold = 0f;
             ShowButtons(Mode.Inspect);
             p.hover = 0f; SetChip(p.name, 0f);
+            WantHero(p);   // 飞上转台的这半秒里加载细看档，到了就顶替
             yield return Fly(p, true, 0.5f);
             var src = PieceStore.Source(p.def.id);
             yield return ShowLabel(p, src == PieceSource.Forged ? "st_forged" : src == PieceSource.Order ? "st_order" : "st_starter");
             RefreshOrderUI(false);
+            RefreshFav();
             busy = false;
         }
 
@@ -662,6 +884,8 @@ namespace WarTable.Game
             ClearOrderNum();
             ShowButtons(Mode.Shelf);
             yield return Fly(p, false, 0.45f);
+            DropHero(p);   // 回到架子上换回货架档，细看档等闲下来再卸
+            p.popAt = Time.time - 1f;
             inspected = null; mode = Mode.Shelf; busy = false;
             if (sound) sound.Cue("place");
         }
@@ -698,7 +922,7 @@ namespace WarTable.Game
         /// <summary>转台正前下方的展签：名字纸条 + 左边盖一枚来源章（初始自带 / 生成 / 订单）。</summary>
         IEnumerator ShowLabel(Piece p, string stampKey)
         {
-            inspectName.key = "name_" + p.def.id; ApplyChip(inspectName);
+            inspectName.key = "name_" + p.def.label; ApplyChip(inspectName);
             inspectName.root.localPosition = NamePos;
             SetChip(inspectName, 1f); Slam(inspectName, 1.15f);
             srcStamp.key = stampKey; ApplyChip(srcStamp);
@@ -834,26 +1058,38 @@ namespace WarTable.Game
             if (busy || mode != Mode.Shelf) yield break;
             var job = PieceStore.OpenJob;
             if (job == null || PieceStore.JobStage(job) < 3) yield break;
-            var p = pieces.Find(x => x.def.id == job.piece);
             busy = true;
             string id = PieceStore.Receive(job);
             bReceive.visible = false;
-            if (p == null || id == null) { if (sound) sound.Cue("deny"); AssignSlots(); busy = false; yield break; }
-            yield return Arrive(p, Emerald, "st_forged");
+            if (id == null) { if (sound) sound.Cue("deny"); busy = false; yield break; }
+            yield return Arrive(id, Emerald, "st_forged");
         }
 
-        /// <summary>新棋子到货的整段过程（上传定制 / 手办卡兑换共用）。p 已经入库（存档里有了）。</summary>
-        IEnumerator Arrive(Piece p, Color beam, string stampKey)
+        /// <summary>新棋子到货的整段过程（上传定制 / 手办卡兑换共用）。id 已经入库（存档里有了）：先翻到它那一页，它那格先空着。</summary>
+        IEnumerator Arrive(string id, Color beam, string stampKey)
         {
+            int pg = PageOfReveal(id, out int slot);   // 被筛选挡住：卡片先翻回“全部”
+            if (pg < 0) { if (sound) sound.Cue("deny"); Layout(); busy = false; bBack.on = true; yield break; }
             mode = Mode.Import; ttSpin = 0f;   // 转台升起（Import / Forge 都会让转台升起，这里只借它）
             ShowButtons(Mode.Forge); bBack.on = false;
-            inspected = p; p.pop = -1f; p.flying = false;
-            AssignSlots(p);
+            var p = pieces[slot];
+            inspected = p;   // 先占住它的格位（翻页 / 排格时它那格空着），模型照常加载、缩成 0 看不见
+            if (pg != page) yield return TurnTo(pg, pg > page ? 1 : -1);   // 新棋子在别的页：先翻过去（玩家看着架子换页）
+            else Layout();
+            p.flying = false;
+            p.holder.localScale = Vector3.zero;
+            WantHero(p);
             yield return new WaitForSeconds(0.35f);
             if (SocketVfxSystem.Instance) SocketVfxSystem.Instance.PlaySummonPillar(turntable.position, beam, 0.55f, 1.3f);
             if (sound) sound.Cue("boom");
             yield return new WaitForSeconds(0.25f);
-            p.holder.gameObject.SetActive(true);
+            for (float w = 0f; p.loading && w < 4f; w += Time.deltaTime) yield return null;   // 光柱里等模型到（一般早就到了）
+            if (!p.go)
+            {
+                if (sound) sound.Cue("deny");
+                inspected = null; mode = Mode.Shelf; ShowButtons(Mode.Shelf); bBack.on = true; busy = false;
+                yield break;
+            }
             p.holder.localPosition = new Vector3(0f, TTy, TTz);
             p.holder.localRotation = Quaternion.Euler(0f, 180f + ttSpin, 0f);
             p.holder.localScale = Vector3.zero;
@@ -862,8 +1098,8 @@ namespace WarTable.Game
             yield return new WaitForSeconds(1.8f);
             SetChip(srcStamp, 0f); SetChip(inspectName, 0f); SetChip(orderSlip, 0f); ClearOrderNum();
             yield return Fly(p, false, 0.55f);
-            p.pop = 1f; inspected = null;
-            AssignSlots();
+            DropHero(p);
+            p.pop = 1f; p.popAt = Time.time - 1f; inspected = null;
             SetChip(p.newStamp, 1f); Slam(p.newStamp);
             if (sound) sound.Cue("place");
             mode = Mode.Shelf; ShowButtons(Mode.Shelf);
@@ -917,15 +1153,14 @@ namespace WarTable.Game
             if (sound) sound.Cue("select");
             yield return new WaitForSeconds(0.5f);
             var res = PieceStore.Redeem(card, out string id);
-            var p = id != null ? pieces.Find(x => x.def.id == id) : null;
-            if (res != PieceStore.RedeemResult.Ok || p == null)
+            if (res != PieceStore.RedeemResult.Ok || id == null)
             {
-                // 一卡一次：这张卡兑换过了 → 纸条上盖“已兑换”，可以返回
-                orderStamp.key = "st_redeemed"; ApplyChip(orderStamp);
+                // 一卡一次：这张卡兑换过了 → 纸条上盖“已兑换”；
+                // 12-17 已经有这个棋子了 → 盖“重复待换”（卡算用掉，记一笔待换：以后换一个同品级的随机棋子，规则待定）
+                orderStamp.key = res == PieceStore.RedeemResult.Duplicate ? "st_dup" : "st_redeemed"; ApplyChip(orderStamp);
                 orderStamp.root.localPosition = SlipPos + new Vector3(0.004f, 0.004f, -0.004f);
                 SetChip(orderStamp, 1f); Slam(orderStamp);
-                if (sound) sound.Cue("deny");
-                if (p == null && res == PieceStore.RedeemResult.Ok) AssignSlots();
+                if (sound) sound.Cue(res == PieceStore.RedeemResult.Duplicate ? "stamp" : "deny");
                 bBack.on = true;
                 busy = false;
                 yield break;
@@ -933,7 +1168,7 @@ namespace WarTable.Game
             if (sound) sound.Cue("stamp");
             yield return new WaitForSeconds(0.4f);
             scanFrame.gameObject.SetActive(false);
-            yield return Arrive(p, Gold, "st_order");
+            yield return Arrive(id, Gold, "st_order");
         }
 
         IEnumerator Wiggle(Chip c)
@@ -967,6 +1202,8 @@ namespace WarTable.Game
             bOrder.visible = m == Mode.Inspect;
             bScan.visible = m == Mode.Import;
             bPhoto.visible = m == Mode.Forge && !busy;
+            bPrev.visible = bNext.visible = m == Mode.Shelf && pageCount > 1;
+            ShowFilterButtons(m);
             if (instant) foreach (var b in buttons) b.show = 0f;
         }
 
@@ -976,7 +1213,7 @@ namespace WarTable.Game
             {
                 var b = buttons[i];
                 float intro = openT >= 0f ? Time.time - openT : 0f;
-                bool topBar = b == bBack || b == bForge || b == bImport;
+                bool topBar = b == bBack || b == bForge || b == bImport || IsDrawerBtn(b);
                 float want = b.visible && (!topBar || intro > 0.5f) ? 1f : 0f;
                 if (!closing) b.show = Mathf.MoveTowards(b.show, want, dt * 4f);
                 bool hot = i == hoverBtn && b.on;
@@ -995,7 +1232,7 @@ namespace WarTable.Game
 
         Btn MakeBtn(Transform parent, string key, float h, Vector3 pos, float tilt, System.Action act)
         {
-            var b = new Btn { chip = MakeChip(parent, key, h, pos, tilt), act = act, rest = pos };
+            var b = new Btn { chip = MakeChip(parent, key, h, pos, tilt), act = act, rest = pos, tilt = tilt };
             buttons.Add(b);
             return b;
         }
@@ -1036,11 +1273,11 @@ namespace WarTable.Game
             CampaignArt.Tint(c.r, new Color(1f, 1f, 1f, a));
         }
 
-        void ApplyLang() { foreach (var c in chips) ApplyChip(c); LayoutJob(); countShown = null; }
+        void ApplyLang() { foreach (var c in chips) ApplyChip(c); LayoutJob(); LayoutDrawer(); countShown = null; }
 
         Texture2D Tex(string key)
         {
-            string full = "Pieces/ui/" + key + (key.StartsWith("photo_") ? "" : Loc.Current == Loc.Lang.Zh ? "_zh" : "_en");   // 照片不分语言
+            string full = "Pieces/ui/" + key + (key.StartsWith("photo_") || key.StartsWith("x_") ? "" : Loc.Current == Loc.Lang.Zh ? "_zh" : "_en");   // 照片不分语言
             if (texCache.TryGetValue(full, out var t)) return t;
             t = Resources.Load<Texture2D>(full);
             texCache[full] = t;
@@ -1215,7 +1452,7 @@ namespace WarTable.Game
         }
 
         /// <summary>倒角长方体：6 个主面 + 12 条倒角斜面 + 8 个角三角，平直法线，按法线主轴盒形投影 UV（木纹贴图按真实尺寸平铺）。</summary>
-        static Mesh ChamferBox(Vector3 size, float c)
+        internal static Mesh ChamferBox(Vector3 size, float c)
         {
             var h = size * 0.5f;
             c = Mathf.Min(c, h.x * 0.45f, h.y * 0.45f, h.z * 0.45f);
@@ -1278,7 +1515,7 @@ namespace WarTable.Game
         }
 
         /// <summary>车削件：profile 是 (半径, 高) 一串点，每段一圈带，段与段之间是硬边（像车床车出来的台阶和线脚）。</summary>
-        static Mesh Lathe(Vector2[] prof, int seg)
+        internal static Mesh Lathe(Vector2[] prof, int seg)
         {
             var v = new List<Vector3>(); var n = new List<Vector3>(); var uv = new List<Vector2>(); var tri = new List<int>();
             for (int i = 0; i < prof.Length - 1; i++)
@@ -1309,15 +1546,38 @@ namespace WarTable.Game
 
         // ---------------------------------------------------------------- 编辑器自动走查用（PieceLibShots）
         int debugHover = -1;
-        public void DebugHover(string id) => debugHover = id == null ? -1 : pieces.FindIndex(x => x.def.id == id);
-        public void DebugTap(string id) { var p = pieces.Find(x => x.def.id == id); if (p != null) TapPiece(p); }
-        public void DebugPress(string key) { var b = buttons.Find(x => x.chip.key == key); if (b != null) Press(b); }
+        public void DebugHover(string id) => debugHover = id == null ? -1 : pieces.FindIndex(x => x.Filled && x.def.id == id);
+        public void DebugTap(string id) { var p = pieces.Find(x => x.Filled && x.def.id == id); if (p != null) TapPiece(p); }
+        public void DebugPress(string key) { var b = buttons.Find(x => x.chip.key == key) ?? buttons.Find(x => x.chip.key.StartsWith(key)); if (b != null) Press(b); }
+
+        // 压测用（PieceLibStress）
+        public bool Busy => busy || paging;
+        public int Page => page;
+        public int PageCount => pageCount;
+        /// <summary>格位里已经有模型的 / 有棋子的 / 还在加载的。</summary>
+        public (int shown, int filled, int loading) SlotStats()
+        {
+            int a = 0, b = 0, c = 0;
+            foreach (var p in pieces) { if (p.go) a++; if (p.Filled) b++; if (p.loading) c++; }
+            return (a, b, c);
+        }
+        public void DebugFlip(int dir) => Flip(dir);
+        /// <summary>压测计时：换页那一下（还掉 18 格 + 重排）最长几毫秒 / 单个模型到货后实例化 + 量尺寸最长几毫秒。</summary>
+        public static float DebugSwapMs, DebugLoadMs;
+        static float Ms(long since) => (System.Diagnostics.Stopwatch.GetTimestamp() - since) * 1000f / System.Diagnostics.Stopwatch.Frequency;
+        /// <summary>当前页第一个已显示的棋子（压测拿它上转台）。</summary>
+        public string DebugFirstId() { foreach (var p in pieces) if (p.go) return p.def.id; return null; }
+        /// <summary>转台上的棋子现在显示的是不是细看档。</summary>
+        public bool DebugHeroShown => inspected != null && inspected.hero && inspected.hero.activeSelf && inspected.go && !inspected.go.activeSelf;
+        /// <summary>存档 / 目录被外面改了：重新分页、重排当前页。</summary>
+        public void DebugRefresh() { if (!built) return; Collect(); Layout(); ShowButtons(mode); }
 
         [ContextMenu("重置棋子库演示存档")]
         void ResetDemo()
         {
             PieceStore.ResetDemo();
-            AssignSlots();
+            page = 0;
+            DebugRefresh();
             foreach (var p in pieces) SetChip(p.newStamp, 0f);
         }
     }

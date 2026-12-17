@@ -1,0 +1,18 @@
+{
+  "note": "棋子库目录（PieceCatalog 读）。一行一个棋子：faction 阵营 / role 职业（Shield Spear Ranged Cavalry Heavy Support）/ quality 品质（Common Fine Rare Legendary，12-17 暂定）/ origin 来源（Starter 自带、Order 手办卡、Forged 上传图片定制）/ troop 上场借哪个兵种 / sku 手办卡编号 / asset 模型（Resources/Pieces/sculpts/<asset>[_lo]，不填 = id）/ label 名字纸片（name_<label>，不填 = id）",
+  "pieces": [
+    { "id": "vd_shield", "faction": "vd", "role": "Shield", "quality": "Common", "origin": "Starter", "troop": "kd_guard" },
+    { "id": "vd_spear", "faction": "vd", "role": "Spear", "quality": "Common", "origin": "Starter", "troop": "kd_halberdier" },
+    { "id": "vd_archer", "faction": "vd", "role": "Ranged", "quality": "Common", "origin": "Starter", "troop": "kd_crossbow" },
+    { "id": "vd_rider", "faction": "vd", "role": "Cavalry", "quality": "Common", "origin": "Starter", "troop": "kd_knight" },
+    { "id": "vd_heavy", "faction": "vd", "role": "Heavy", "quality": "Common", "origin": "Starter", "troop": "kd_hammer" },
+    { "id": "vd_banner", "faction": "vd", "role": "Support", "quality": "Common", "origin": "Starter", "troop": "cl_skirmisher" },
+    { "id": "ag_shield", "faction": "ag", "role": "Shield", "quality": "Fine", "origin": "Order", "troop": "kd_footman", "sku": "S02A01" },
+    { "id": "ag_spear", "faction": "ag", "role": "Spear", "quality": "Fine", "origin": "Order", "troop": "kd_spearman", "sku": "S02A02" },
+    { "id": "ag_archer", "faction": "ag", "role": "Ranged", "quality": "Fine", "origin": "Order", "troop": "kd_archer", "sku": "S02A03" },
+    { "id": "ag_rider", "faction": "ag", "role": "Cavalry", "quality": "Fine", "origin": "Order", "troop": "kd_knight", "sku": "S02A04" },
+    { "id": "ag_heavy", "faction": "ag", "role": "Heavy", "quality": "Fine", "origin": "Order", "troop": "kd_swordsman", "sku": "S02A05" },
+    { "id": "ag_banner", "faction": "ag", "role": "Support", "quality": "Fine", "origin": "Order", "troop": "cl_warrior", "sku": "S02A06" },
+    { "id": "user_sample", "faction": "custom", "role": "Shield", "quality": "Rare", "origin": "Forged", "troop": "kd_footman" }
+  ]
+}

@@ -17,7 +17,8 @@ namespace WarTable.EditorTools
     /// </summary>
     public static class SculptBuilder
     {
-        public const string Dir = "Assets/_WarTable/Prefabs/Figures/Sculpts";
+        /// <summary>12-17：放进 Resources，场景不直接引用，棋子库运行时按需加载（PieceAssets）。高精度 &lt;id&gt;.prefab，货架用的低精度 &lt;id&gt;_lo.prefab。</summary>
+        public const string Dir = "Assets/_WarTable/Resources/Pieces/sculpts";
         /// <summary>预制体里整尊像的高（米，含岩座）。棋子库会再按自己的展示尺寸缩放。</summary>
         public const float Height = 0.15f;
         const float OcclusionStrength = 0.85f, EmissionGain = 1.6f;
@@ -28,9 +29,12 @@ namespace WarTable.EditorTools
         static float FrontYaw(string pieceId) => 90f;
 
         public static string AssetName(string pieceId) => "Sculpt_" + pieceId;
-        public static string PrefabPath(string pieceId) => $"{Dir}/{pieceId}.prefab";
+        public static string PrefabPath(string pieceId, bool lo = false) => $"{Dir}/{pieceId}{(lo ? "_lo" : "")}.prefab";
         public static bool Ready(string pieceId) =>
             File.Exists($"{WTArt.P2Src}/{AssetName(pieceId)}/final/lod0.fbx") && File.Exists($"{WTArt.P2Dst}/{AssetName(pieceId)}/mask.png");
+        /// <summary>低精度版的源文件：Tools/sculpt_lo.py（5000 面）+ sculpt_lo_tex.py（贴图缩到 lo/）。</summary>
+        public static bool ReadyLo(string pieceId) =>
+            File.Exists($"{WTArt.P2Src}/{AssetName(pieceId)}/final/lod_lo.fbx") && File.Exists($"{WTArt.P2Dst}/{AssetName(pieceId)}/lo/mask.png");
 
         static void Key(Material m, string keyword, Object on) { if (on) m.EnableKeyword(keyword); else m.DisableKeyword(keyword); }
 
@@ -46,12 +50,14 @@ namespace WarTable.EditorTools
             return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
 
-        public static Material Mat(string pieceId)
+        public static Material Mat(string pieceId, bool lo = false)
         {
-            var dir = $"{WTArt.P2Dst}/{AssetName(pieceId)}/";
-            var tex = Tex(dir + "albedo_pbr.png", true); var mask = Tex(dir + "mask.png", false, max: 1024); var bump = Tex(dir + "normal.png", false, true); var emi = Tex(dir + "emission.png", true, max: 512);
+            var dir = $"{WTArt.P2Dst}/{AssetName(pieceId)}/" + (lo ? "lo/" : "");
+            // 低精度版（货架）：底色 / 法线 512、遮罩 256、自发光 128（文件本身就是这么大，sculpt_lo_tex.py 缩的）
+            int big = lo ? 512 : 2048, mid = lo ? 256 : 1024, small = lo ? 128 : 512;
+            var tex = Tex(dir + "albedo_pbr.png", true, max: big); var mask = Tex(dir + "mask.png", false, max: mid); var bump = Tex(dir + "normal.png", false, true, max: big); var emi = Tex(dir + "emission.png", true, max: small);
             // 12-16 用户：棋子小，贴图不糊就行、别堆到 8K → 底色 / 法线 2048（展示 15 cm 时约 0.19 mm 一像素，凑近看也比屏幕像素细），金属度遮罩 1024，自发光 512
-            return BoardBuilder.Mat("M_Sculpt_" + pieceId, "Universal Render Pipeline/Lit", m =>
+            return BoardBuilder.Mat("M_Sculpt_" + pieceId + (lo ? "_lo" : ""), "Universal Render Pipeline/Lit", m =>
             {
                 m.SetTexture("_BaseMap", tex); m.SetColor("_BaseColor", Tint);
                 // 金属度（R）/ 遮蔽（G）/ 光滑度（A）逐像素取 mask：铜边亮、漆面缎光、布料哑光、岩石粗糙，缝里不反光
@@ -64,21 +70,31 @@ namespace WarTable.EditorTools
             });
         }
 
-        /// <summary>做（或更新）一个棋子的展示雕塑预制体；模型或贴图还没好时返回 null。</summary>
+        /// <summary>做（或更新）一个棋子的展示雕塑预制体（高精度 + 有源文件时顺带低精度）；模型或贴图还没好时返回 null。</summary>
         public static GameObject Build(string pieceId)
         {
-            if (!Ready(pieceId)) { Debug.LogWarning($"[Sculpt] {pieceId} 还没做好（{WTArt.P2Src}/{AssetName(pieceId)}/final 或贴图缺）"); return null; }
+            var pf = Build(pieceId, false);
+            if (pf && ReadyLo(pieceId)) Build(pieceId, true);
+            return pf;
+        }
+
+        static GameObject Build(string pieceId, bool lo)
+        {
+            if (!(lo ? ReadyLo(pieceId) : Ready(pieceId))) { Debug.LogWarning($"[Sculpt] {pieceId}{(lo ? " 低精度版" : "")} 还没做好（{WTArt.P2Src}/{AssetName(pieceId)}/final 或贴图缺）"); return null; }
             var name = AssetName(pieceId);
-            var dst = $"{WTArt.P2Dst}/{name}/lod0.fbx";
-            var src = $"{WTArt.P2Src}/{name}/final/lod0.fbx";
+            string file = lo ? "lod_lo.fbx" : "lod0.fbx";
+            var dst = $"{WTArt.P2Dst}/{name}/{file}";
+            var src = $"{WTArt.P2Src}/{name}/final/{file}";
             if (!File.Exists(dst) || File.GetLastWriteTimeUtc(src) > File.GetLastWriteTimeUtc(dst)) { File.Copy(src, dst, true); AssetDatabase.ImportAsset(dst); }
-            if (AssetImporter.GetAtPath(dst) is ModelImporter mi && (mi.materialImportMode != ModelImporterMaterialImportMode.None || mi.importAnimation || mi.isReadable))
+            // 低精度版减面后原来的法线对不上了 → 让 Unity 按 70° 重新算平滑法线
+            var normals = lo ? ModelImporterNormals.Calculate : ModelImporterNormals.Import;
+            if (AssetImporter.GetAtPath(dst) is ModelImporter mi && (mi.materialImportMode != ModelImporterMaterialImportMode.None || mi.importAnimation || mi.isReadable || mi.importNormals != normals))
             {
                 mi.materialImportMode = ModelImporterMaterialImportMode.None; mi.importAnimation = false; mi.animationType = ModelImporterAnimationType.None;
-                mi.isReadable = false; mi.importNormals = ModelImporterNormals.Import; mi.SaveAndReimport();
+                mi.isReadable = false; mi.importNormals = normals; mi.normalSmoothingAngle = 70f; mi.SaveAndReimport();
             }
             var fbx = AssetDatabase.LoadAssetAtPath<GameObject>(dst);
-            var mat = Mat(pieceId);
+            var mat = Mat(pieceId, lo);
 
             var root = new GameObject(pieceId);
             var g = (GameObject)Object.Instantiate(fbx);
@@ -103,12 +119,14 @@ namespace WarTable.EditorTools
             {
                 var pr = root.AddComponent<ReflectionProbe>();
                 pr.mode = ReflectionProbeMode.Custom; pr.customBakedTexture = studio; pr.importance = 20;
-                pr.center = new Vector3(0f, Height * 0.5f, 0f); pr.size = new Vector3(0.5f, 0.6f, 0.5f);   // 盒子给大一点：棋子库里会再缩放，探针盒不跟着缩 pr.blendDistance = 0f;
+                // 盒子给大一点：棋子库里会再缩放，探针盒不跟着缩
+                pr.center = new Vector3(0f, Height * 0.5f, 0f); pr.size = new Vector3(0.5f, 0.6f, 0.5f);
+                pr.blendDistance = 0f;
             }
             Directory.CreateDirectory(Dir);
-            var pf = PrefabUtility.SaveAsPrefabAsset(root, PrefabPath(pieceId));
+            var pf = PrefabUtility.SaveAsPrefabAsset(root, PrefabPath(pieceId, lo));
             Object.DestroyImmediate(root);
-            Debug.Log($"[Sculpt] {pieceId} → {PrefabPath(pieceId)}（原高 {b.size.y:0.000}，缩放 {k:0.000}）");
+            Debug.Log($"[Sculpt] {pieceId} → {PrefabPath(pieceId, lo)}（原高 {b.size.y:0.000}，缩放 {k:0.000}）");
             return pf;
         }
 
