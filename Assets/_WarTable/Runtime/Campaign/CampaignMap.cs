@@ -54,7 +54,7 @@ namespace WarTable.Campaign
         public event System.Action OnAcademy;
         Image academy;
         readonly Dictionary<string, Text> troopLabels = new();
-        static Material print;
+        static Material print, ledgerPrint;
         static readonly Vector3 AcademyPos = P(2030, 2060);
         public Game.WarGame owner;
         bool live;
@@ -73,7 +73,7 @@ namespace WarTable.Campaign
 
         MeshRenderer paper;
         Transform nodesRoot, routesRoot, oobRoot, marker;
-        class NodeView { public MapNode n; public Transform root; public MeshRenderer sym, ring, mark; public float hover, pulse; public Bounds? token; }
+        class NodeView { public MapNode n; public Transform root; public MeshRenderer sym, ring, mark; public float hover, pulse; public Bounds? token, ground; public MapChoice choice; }
         readonly List<NodeView> nodes = new();
         class Edge { public int a, b; public MeshRenderer r; public MeshFilter f; public Transform arrow; }
         readonly List<Edge> edges = new();
@@ -82,6 +82,85 @@ namespace WarTable.Campaign
         Transform capNum, crysNum, relicRoot; string capKey, crysKey, relicKey;
         int hover = -1; float moveT = -1f; MapNode moving; Vector3 moveFrom; MeshRenderer moveLine; MeshFilter moveLineF;
         float denyT = -9f;
+        CampaignScenery scenery;
+
+        // ── 立起来的编成表（像素，裁自底图）：左右留一点藏青边，上下到纸边
+        const float MapBottom = 2012, LX0 = 40, LX1 = 3032, LY0 = 2000, LY1 = 2548;
+        static Vector3 LedgerCenter => P((LX0 + LX1) / 2, (LY0 + LY1) / 2, 0);
+        /// <summary>立起来的编成表在半透明队列里排在地图所有东西之后（它浮在地图前上方，纸不写深度）。</summary>
+        const int LQPaper = CampaignArt.QCard + 10, LQInk = CampaignArt.QCard + 16;
+        Transform ledger, sheet;
+        bool onLedger, lastOnLedger;
+        static readonly Dictionary<Texture, Material> ledgerMats = new();
+        static Material LedgerMat(Texture tex)
+        {
+            if (ledgerMats.TryGetValue(tex, out var m) && m) return m;
+            m = new Material(CampaignArt.Mat(tex, CampaignArt.QPaper)) { renderQueue = LQPaper, name = "Campaign_ledger" };
+            return ledgerMats[tex] = m;
+        }
+
+        /// <summary>平铺的一块纸：底图上 [x0,x1]×[y0,y1] 那一块，摆在它本来的位置（本地 XZ，朝上）。</summary>
+        static MeshRenderer Sheet(Transform parent, string name, float x0, float x1, float y0, float y1, Material mat)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var m = new Mesh { name = name };
+            m.vertices = new[] { P(x0, y1, 0), P(x1, y1, 0), P(x1, y0, 0), P(x0, y0, 0) };
+            m.uv = new[] { new Vector2(x0 / IW, 1 - y1 / IH), new Vector2(x1 / IW, 1 - y1 / IH), new Vector2(x1 / IW, 1 - y0 / IH), new Vector2(x0 / IW, 1 - y0 / IH) };
+            m.normals = new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up };
+            m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+            m.RecalculateBounds();
+            go.AddComponent<MeshFilter>().sharedMesh = m;
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
+            return r;
+        }
+
+        /// <summary>玩家眼睛：头显里是头，编辑器里是预览相机。</summary>
+        public Transform Eye => mr && mr.Active && mr.cam ? mr.cam.transform : editorCam ? Game.FlyCam.View(editorCam).transform : Camera.main ? Camera.main.transform : null;
+        /// <summary>近侧空出来的那条（原来印编成表的地方）中点，世界坐标；BattleHUD 把章节 / 暂停面板摆在这上面。</summary>
+        public Vector3 NearBandWorld => transform.TransformPoint(new Vector3(0, 0, -PH / 2 - 0.035f));   // 纸的近边再往外一点（木框上方）
+        public Transform Ledger => ledger;
+
+        /// <summary>编成表浮在地图远边上方，整块转向眼睛（纸面法线指着人、字头朝上）；离得越远放得越大。</summary>
+        void PlaceLedger()
+        {
+            if (!ledger) return;
+            var e = Eye;
+            bool headset = mr && mr.Active;
+            var local = new Vector3(0, headset ? 0.2f : 0.3f, PH / 2 + 0.03f);
+            var pos = transform.TransformPoint(local);
+            float k = transform.lossyScale.x;
+            float dist = e ? Vector3.Distance(e.position, pos) / Mathf.Max(k, 1e-3f) : 1.2f;
+            float s = headset ? Mathf.Clamp(dist * 0.62f, 0.55f, 1f) : Mathf.Lerp(0.68f, 1.05f, Mathf.InverseLerp(0.85f, 1.85f, dist));
+            ledger.localScale = Vector3.one * s;
+            ledger.position = pos;
+            if (e)
+            {
+                var look = pos - e.position;
+                if (look.sqrMagnitude > 1e-6f) ledger.rotation = Quaternion.LookRotation(look.normalized, transform.up) * Quaternion.Euler(-90f, 0f, 0f);
+            }
+            else ledger.localRotation = Quaternion.Euler(-90f, 0f, 0f);
+        }
+
+        void LateUpdate() { if (paper) PlaceLedger(); }
+
+        /// <summary>射线打到立起来的编成表上：返回编成表纸面上的点（和地图同一套 P 坐标）。</summary>
+        bool LedgerHit(Ray ray, out Vector3 p)
+        {
+            p = default;
+            if (!sheet || !sheet.gameObject.activeInHierarchy) return false;
+            var o = sheet.InverseTransformPoint(ray.origin); var d = sheet.InverseTransformVector(ray.direction);
+            if (d.y >= -1e-5f || o.y <= Lift) return false;
+            p = o + d * ((Lift - o.y) / d.y);
+            return OnLedger(p);
+        }
+        static bool OnLedger(Vector3 p)
+        {
+            var a = P(LX0, LY1, 0); var b = P(LX1, LY0, 0);
+            return p.x >= a.x && p.x <= b.x && p.z >= a.z && p.z <= b.z;
+        }
 
         public void Build(RunState r, List<TroopCount> m)
         {
@@ -94,17 +173,21 @@ namespace WarTable.Campaign
             if (!CampaignArt.Ready) return;
             // 纸
             var tex = CampaignArt.Tex(Loc.Current == Loc.Lang.Zh ? "map_zh" : "map_en");
-            var pg = GameObject.CreatePrimitive(PrimitiveType.Quad); pg.name = "Paper"; Destroy(pg.GetComponent<Collider>());
-            pg.transform.SetParent(transform, false); pg.transform.localPosition = Vector3.zero;
-            pg.transform.localRotation = Quaternion.Euler(90f, 0f, 0f); pg.transform.localScale = new Vector3(PW, PH, 1f);
-            paper = pg.GetComponent<MeshRenderer>(); paper.sharedMaterial = CampaignArt.Mat(tex, CampaignArt.QPaper);
-            paper.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            // 12-17 需求 §2：桌上只铺地图本身（印好的兵力编成表裁掉），编成表连同统率 / 星晶 / 纹章 / 战争学院
+            // 立起来浮在沙盘远侧上方、正对玩家；近侧空出来给章节 / 进度 / 提示 / 暂停那块面板（BattleHUD）
+            paper = Sheet(transform, "Paper", 0, IW, 0, MapBottom, CampaignArt.Mat(tex, CampaignArt.QPaper));
 
             routesRoot = new GameObject("Routes").transform; routesRoot.SetParent(transform, false);
             nodesRoot = new GameObject("Nodes").transform; nodesRoot.SetParent(transform, false);
-            oobRoot = new GameObject("OrderOfBattle").transform; oobRoot.SetParent(transform, false);
+            ledger = new GameObject("Ledger").transform; ledger.SetParent(transform, false);
+            sheet = new GameObject("Sheet").transform; sheet.SetParent(ledger, false);
+            sheet.localPosition = -LedgerCenter;
+            Sheet(sheet, "LedgerPaper", LX0, LX1, LY0, LY1, LedgerMat(tex));
+            oobRoot = new GameObject("OrderOfBattle").transform; oobRoot.SetParent(sheet, false);
+            PlaceLedger();
 
             var scenery = owner ? owner.GetComponent<CampaignScenery>() : null;
+            this.scenery = scenery;
             if (scenery) scenery.MapTable(transform);
             var destinations = run.Reachable().Select(n => n.id).ToHashSet();
             foreach (var n in run.nodes)
@@ -119,9 +202,9 @@ namespace WarTable.Campaign
                 float h = SymH(n);
                 v.sym = CampaignArt.Flat(v.root, key, h, Color.white, Vector3.zero);   // 纹章自带颜色
                 v.ring = CampaignArt.Flat(v.root, "ring_" + (n.id % 3), h * 1.35f, Gold, new Vector3(0, 0.0005f, 0), n.id * 47 % 360, CampaignArt.QTop);
-                bool reachable = destinations.Contains(n.id);
-                var piece = scenery && !n.done ? scenery.PlaceToken(v.root, run, n, reachable) : null;
-                if (reachable && piece) v.token = TokenBounds(piece);
+                // 普通遭遇战原来立一面小帅旗当棋子；现在能去的节点上方有悬浮军旗，地上只留纹章和金圈
+                var piece = scenery && !n.done ? scenery.PlaceToken(v.root, run, n, false) : null;
+                if (piece) v.ground = TokenBounds(piece);
                 nodes.Add(v);
                 foreach (var to in n.next)
                 {
@@ -162,8 +245,8 @@ namespace WarTable.Campaign
                 float x = OobCols[i];
                 var bm = new GameObject("Minus_" + c.id).transform; bm.SetParent(oobRoot, false); bm.localPosition = P(x - OobCW * 0.27f, RowDeploy, 0.003f); c.minus = bm;
                 var bp = new GameObject("Plus_" + c.id).transform; bp.SetParent(oobRoot, false); bp.localPosition = P(x + OobCW * 0.27f, RowDeploy, 0.003f); c.plus = bp;
-                c.mBtn = CampaignArt.Flat(bm, "minus", 0.02f, Color.white, Vector3.zero, 0, CampaignArt.QTop);
-                c.pBtn = CampaignArt.Flat(bp, "plus", 0.02f, Color.white, Vector3.zero, 0, CampaignArt.QTop);
+                c.mBtn = CampaignArt.Flat(bm, "minus", 0.02f, Color.white, Vector3.zero, 0, LQInk);
+                c.pBtn = CampaignArt.Flat(bp, "plus", 0.02f, Color.white, Vector3.zero, 0, LQInk);
                 cells.Add(c);
             }
         }
@@ -172,22 +255,31 @@ namespace WarTable.Campaign
         void BuildLabels()
         {
             if (!print) print = new Material(Game.BattleHUD.CreateUIMaterial()) { renderQueue = CampaignArt.QPaper + 3 };
-            var sheet = new GameObject("CampaignLabels", typeof(RectTransform), typeof(Canvas));
-            var root = (RectTransform)sheet.transform;
-            root.SetParent(oobRoot, false);
-            root.localPosition = Vector3.up * .001f;
-            root.localRotation = Quaternion.Euler(90, 0, 0);
-            root.localScale = Vector3.one * PX;
-            root.sizeDelta = new Vector2(IW, IH);
-            sheet.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
-            Image Paper(string key, float x, float y, float w, float h, Color color)
+            if (!ledgerPrint) ledgerPrint = new Material(Game.BattleHUD.CreateUIMaterial()) { renderQueue = LQPaper + 3 };
+            RectTransform MakeCanvas(string name, Transform parent)
             {
+                var go = new GameObject(name, typeof(RectTransform), typeof(Canvas));
+                var rt = (RectTransform)go.transform;
+                rt.SetParent(parent, false);
+                rt.localPosition = Vector3.up * .001f;
+                rt.localRotation = Quaternion.Euler(90, 0, 0);
+                rt.localScale = Vector3.one * PX;
+                rt.sizeDelta = new Vector2(IW, IH);
+                go.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+                return rt;
+            }
+            var mapRoot = MakeCanvas("CampaignLabels", transform);
+            var root = MakeCanvas("LedgerLabels", oobRoot);
+            Image Paper(string key, float x, float y, float w, float h, Color color, RectTransform on = null)
+            {
+                bool map = on == mapRoot;
+                on ??= root;
                 var bg = new GameObject(key, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
                 var rt = bg.rectTransform;
-                rt.SetParent(root, false);
+                rt.SetParent(on, false);
                 rt.anchoredPosition = new Vector2(x - IW / 2, IH / 2 - y);
                 rt.sizeDelta = new Vector2(w, h);
-                bg.material = print; bg.color = color; bg.raycastTarget = false;
+                bg.material = map ? print : ledgerPrint; bg.color = color; bg.raycastTarget = false;
                 return bg;
             }
             Text Label(Image bg, string value, int size, Color color)
@@ -195,7 +287,7 @@ namespace WarTable.Campaign
                 var label = new GameObject("Type", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
                 label.rectTransform.SetParent(bg.transform, false);
                 label.rectTransform.sizeDelta = bg.rectTransform.sizeDelta - new Vector2(8, 2);
-                label.font = Game.BattleHUD.LoadUIFont(); label.material = print; label.raycastTarget = false;
+                label.font = Game.BattleHUD.LoadUIFont(); label.material = bg.material; label.raycastTarget = false;
                 label.resizeTextForBestFit = true; label.resizeTextMinSize = 13; label.resizeTextMaxSize = size;
                 label.fontSize = size; label.alignment = TextAnchor.MiddleCenter;
                 label.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -204,7 +296,7 @@ namespace WarTable.Campaign
             }
             bool zh = Loc.Current == Loc.Lang.Zh;
             string chapter = CampaignBriefing.Chapter(run.chapter);
-            Label(Paper("Chapter", 628, 132, 1080, 148, Ink),
+            Label(Paper("Chapter", 628, 132, 1080, 148, Ink, mapRoot),
                 zh ? $"第 {run.chapter + 1} 章   ·   {chapter}" : $"CHAPTER {run.chapter + 1}   ·   {chapter}", 77, Gold);
             academy = Paper("Academy", 2030, 2060, 484, 76, Live ? Blue : Ink);
             Label(academy, zh ? "战争学院   〉" : "ACADEMY   >", 43, Ivory);
@@ -227,7 +319,19 @@ namespace WarTable.Campaign
                 if (v.mark) Destroy(v.mark.gameObject);
                 v.mark = null;
                 if (done) v.mark = CampaignArt.Flat(v.root, v.n.kind is NodeKind.Supply or NodeKind.Armory or NodeKind.Ruins ? "check" : "cross", SymH(v.n) * 0.85f, Pencil, new Vector3(0, 0.001f, 0), v.n.id * 31 % 40 - 20, CampaignArt.QTop);
-                v.ring.gameObject.SetActive(reach.Contains(v.n.id) && moveT < 0f);
+                bool open = reach.Contains(v.n.id) && moveT < 0f;
+                v.ring.gameObject.SetActive(open);
+                // 悬浮军旗：能去的节点才有；点选范围 = 地上棋子 + 军旗
+                if (open && !v.choice) v.choice = MapChoice.Build(v.root, run, v.n, scenery, () => Eye);
+                else if (!open && v.choice && moveT < 0f) { Destroy(v.choice.gameObject); v.choice = null; }
+                v.token = null;
+                if (v.choice)
+                {
+                    var box = MapChoice.HitBox; box.center += v.root.localPosition;
+                    if (v.ground.HasValue) box.Encapsulate(v.ground.Value);
+                    v.token = box;
+                }
+                else if (open) v.token = v.ground;
                 // 去不了的节点（走过的岔路另一头、更远的层）淡一点；能去的、走过的照常
                 bool past = !done && !reach.Contains(v.n.id) && run.at >= 0 && v.n.layer <= run.Node(run.at).layer;
                 CampaignArt.Tint(v.sym, past ? new Color(1f, 1f, 1f, 0.38f) : Color.white);
@@ -293,26 +397,26 @@ namespace WarTable.Campaign
                 if (!open)
                 {
                     // 还没编入：三格都画一道短横
-                    c.fit = CampaignArt.Number(oobRoot, "-", 0.022f, GoldDim, true, 0.5f); c.fit.localPosition = P(x, RowFit, 0.002f);
-                    c.wound = CampaignArt.Number(oobRoot, "-", 0.022f, GoldDim, true, 0.5f); c.wound.localPosition = P(x, RowWound, 0.002f);
-                    c.dep = CampaignArt.Number(oobRoot, "-", 0.024f, GoldDim, true, 0.5f); c.dep.localPosition = P(x, RowDeploy, 0.002f);
+                    c.fit = CampaignArt.Number(oobRoot, "-", 0.022f, GoldDim, true, 0.5f, LQInk); c.fit.localPosition = P(x, RowFit, 0.002f);
+                    c.wound = CampaignArt.Number(oobRoot, "-", 0.022f, GoldDim, true, 0.5f, LQInk); c.wound.localPosition = P(x, RowWound, 0.002f);
+                    c.dep = CampaignArt.Number(oobRoot, "-", 0.024f, GoldDim, true, 0.5f, LQInk); c.dep.localPosition = P(x, RowDeploy, 0.002f);
                     continue;
                 }
-                c.fit = CampaignArt.Number(oobRoot, fit.ToString(), 0.022f, Ivory, true, 0.5f); c.fit.localPosition = P(x, RowFit, 0.002f);
-                c.wound = CampaignArt.Number(oobRoot, wnd > 0 ? wnd.ToString() : "-", 0.022f, wnd > 0 ? Wound : GoldDim, true, 0.5f); c.wound.localPosition = P(x, RowWound, 0.002f);
-                c.dep = CampaignArt.Number(oobRoot, dep.ToString(), 0.028f, dep > 0 ? Gold : GoldDim, true, 0.5f); c.dep.localPosition = P(x, RowDeploy, 0.002f);
+                c.fit = CampaignArt.Number(oobRoot, fit.ToString(), 0.022f, Ivory, true, 0.5f, LQInk); c.fit.localPosition = P(x, RowFit, 0.002f);
+                c.wound = CampaignArt.Number(oobRoot, wnd > 0 ? wnd.ToString() : "-", 0.022f, wnd > 0 ? Wound : GoldDim, true, 0.5f, LQInk); c.wound.localPosition = P(x, RowWound, 0.002f);
+                c.dep = CampaignArt.Number(oobRoot, dep.ToString(), 0.028f, dep > 0 ? Gold : GoldDim, true, 0.5f, LQInk); c.dep.localPosition = P(x, RowDeploy, 0.002f);
             }
             string ck = Key(tot, run.cap);
-            if (ck != capKey) { capKey = ck; if (capNum) Destroy(capNum.gameObject); capNum = CampaignArt.Number(oobRoot, tot + "/" + run.cap, 0.028f, tot > 0 ? Blue : Red, true, 1f); capNum.localPosition = P(SideR, (SideRows[0] + SideRows[1]) / 2, 0.002f); }
+            if (ck != capKey) { capKey = ck; if (capNum) Destroy(capNum.gameObject); capNum = CampaignArt.Number(oobRoot, tot + "/" + run.cap, 0.028f, tot > 0 ? Blue : Red, true, 1f, LQInk); capNum.localPosition = P(SideR, (SideRows[0] + SideRows[1]) / 2, 0.002f); }
             string kk = Key(run.crystals);
-            if (kk != crysKey) { crysKey = kk; if (crysNum) Destroy(crysNum.gameObject); crysNum = CampaignArt.Number(oobRoot, run.crystals.ToString(), 0.028f, Blue, true, 1f); crysNum.localPosition = P(SideR, (SideRows[1] + SideRows[2]) / 2, 0.002f); }
+            if (kk != crysKey) { crysKey = kk; if (crysNum) Destroy(crysNum.gameObject); crysNum = CampaignArt.Number(oobRoot, run.crystals.ToString(), 0.028f, Blue, true, 1f, LQInk); crysNum.localPosition = P(SideR, (SideRows[1] + SideRows[2]) / 2, 0.002f); }
             string rk = string.Join(",", run.relics);
             if (rk != relicKey)
             {
                 relicKey = rk; if (relicRoot) Destroy(relicRoot.gameObject);
                 relicRoot = new GameObject("Relics").transform; relicRoot.SetParent(oobRoot, false);
                 for (int i = 0; i < run.relics.Count && i < 7; i++)
-                    CampaignArt.Flat(relicRoot, "badge_" + run.relics[i], 0.026f, Color.white, P((SideL + SideR) / 2 + (i - 3) * 84, SideRows[2] + 128, 0.002f), 0, CampaignArt.QTop);   // 和底图上七个圈对齐
+                    CampaignArt.Flat(relicRoot, "badge_" + run.relics[i], 0.026f, Color.white, P((SideL + SideR) / 2 + (i - 3) * 84, SideRows[2] + 128, 0.002f), 0, LQInk);   // 和底图上七个圈对齐
             }
         }
 
@@ -348,10 +452,25 @@ namespace WarTable.Campaign
             return bounds;
         }
 
-        static bool OnPaper(Vector3 p) => Mathf.Abs(p.x) <= PW * .5f && Mathf.Abs(p.z) <= PH * .5f;
+        static bool OnPaper(Vector3 p) => Mathf.Abs(p.x) <= PW * .5f && p.z <= PH * .5f && p.z >= P(0, MapBottom, 0).z;
 
         // A single ray drives the visible dot, tooltip, formation buttons and confirmation.
         bool Project(Ray ray, int hand, out Vector3 point, out int token)
+        {
+            point = default;
+            token = -1;
+            onLedger = false;
+            // 先看立起来的编成表；地图和编成表都打到时取近的那个
+            bool ledgerHit = LedgerHit(ray, out var lp);
+            float ledgerDist = ledgerHit ? Vector3.Distance(ray.origin, sheet.TransformPoint(lp)) : float.PositiveInfinity;
+            if (MapRay(ray, hand, out point, out token) && Vector3.Distance(ray.origin, transform.TransformPoint(point)) < ledgerDist) return true;
+            token = -1;
+            if (!ledgerHit) return false;
+            point = lp; onLedger = true; PointerHand = hand;
+            return true;
+        }
+
+        bool MapRay(Ray ray, int hand, out Vector3 point, out int token)
         {
             point = default;
             token = -1;
@@ -377,8 +496,10 @@ namespace WarTable.Campaign
         {
             var previous = PointerHitWorld;
             int lastHand = PointerHand;
+            lastOnLedger = onLedger;
             PointerHitWorld = null;
             PointerHand = -1;
+            onLedger = false;
             point = default;
             token = -1;
             contact = tap = false;
@@ -399,6 +520,16 @@ namespace WarTable.Campaign
                     int side = k == 0 ? first : 1 - first;
                     var h = side == 0 ? mr.Left : mr.Right;
                     if (!h.tracked) continue;
+                    // 手伸到立起来的编成表上直接按
+                    var q = sheet ? sheet.InverseTransformPoint(h.pinch ? h.pinchPoint : h.indexTip) : Vector3.down;
+                    float qs = ledger ? Mathf.Max(ledger.lossyScale.x, 1e-3f) : 1f;
+                    if (sheet && OnLedger(q) && q.y * qs > -.016f && q.y * qs < .05f)
+                    {
+                        PointerHand = side; onLedger = true;
+                        contact = !h.pinch && q.y * qs <= .016f;
+                        point = new Vector3(q.x, Lift, q.z);
+                        return true;
+                    }
                     var p = transform.InverseTransformPoint(h.pinch ? h.pinchPoint : h.indexTip);
                     if (!OnPaper(p) || p.y < -.016f || p.y > .065f) continue;
                     PointerHand = side;
@@ -412,8 +543,9 @@ namespace WarTable.Campaign
             if (tap && previous.HasValue && (lastHand == first || lastHand < 0 && !mr.ControllerMode))
             {
                 PointerHand = lastHand;
-                point = transform.InverseTransformPoint(previous.Value);
-                token = hover;
+                onLedger = lastOnLedger;
+                point = (onLedger ? sheet : transform).InverseTransformPoint(previous.Value);
+                token = onLedger ? -1 : hover;
                 return true;
             }
             for (int k = 0; k < count; k++)
@@ -454,10 +586,10 @@ namespace WarTable.Campaign
             }
             if (!Live || owner && owner.pause && owner.pause.Captures) { ClearPointer(); return; }
             bool hit = ReadPointer(out var point, out int h, out bool tap, out bool contact);
-            if (hit) PointerHitWorld = transform.TransformPoint(point);
+            if (hit) PointerHitWorld = (onLedger ? sheet : transform).TransformPoint(point);
             bool press = hit && (tap || contact && !wasTouching);
             wasTouching = contact;
-            if (hit && h < 0)
+            if (hit && h < 0 && !onLedger)
             {
                 float best = float.PositiveInfinity;
                 foreach (var v in nodes)
@@ -470,7 +602,7 @@ namespace WarTable.Campaign
                 }
             }
             var offset = point - AcademyPos;
-            buttonHover = hit && h < 0 && Mathf.Abs(offset.x) < 242 * PX && Mathf.Abs(offset.z) < 48 * PX;
+            buttonHover = hit && onLedger && Mathf.Abs(offset.x) < 242 * PX && Mathf.Abs(offset.z) < 48 * PX;
             academy.color = buttonHover ? Red : Blue;
             if (buttonHover && press)
             {
@@ -481,9 +613,9 @@ namespace WarTable.Campaign
             foreach (var c in cells)
             {
                 if (!c.minus.gameObject.activeSelf) continue;
-                bool over = hit && h < 0 && !buttonHover;
-                bool minus = over && (point - c.minus.localPosition).sqrMagnitude < .016f * .016f;
-                bool plus = over && (point - c.plus.localPosition).sqrMagnitude < .016f * .016f;
+                bool over = hit && onLedger && !buttonHover;
+                bool minus = over && (point - c.minus.localPosition).sqrMagnitude < .022f * .022f;
+                bool plus = over && (point - c.plus.localPosition).sqrMagnitude < .022f * .022f;
                 c.mBtn.transform.localScale = Vector3.one * (minus ? .0225f : .018f);
                 c.pBtn.transform.localScale = Vector3.one * (plus ? .0225f : .018f);
                 if (!minus && !plus) continue;
@@ -502,9 +634,12 @@ namespace WarTable.Campaign
                 v.ring.transform.localRotation = Quaternion.AngleAxis(v.pulse * 12f + v.n.id * 47, Vector3.up) * Quaternion.Euler(90f, 0f, 0f);   // 刻度圈慢慢转
                 CampaignArt.Tint(v.ring, Color.Lerp(new Color(.78f, .48f, .09f), Blue, v.hover));
                 v.sym.transform.localScale = Vector3.one * SymH(v.n) * (1f + 0.12f * v.hover);
+                if (v.choice) v.choice.SetHover(v.n.id == hover);
             }
             if (press && h >= 0)
             {
+                var pressed = nodes.FirstOrDefault(v => v.n.id == h);
+                if (pressed != null && pressed.choice) pressed.choice.Press();
                 if (muster.Sum(t => t.n) == 0 && CampaignRules.IsBattle(run.Node(h).kind))
                 {
                     if (sound && Time.time - denyT > 0.4f) sound.Cue("deny");
@@ -533,7 +668,11 @@ namespace WarTable.Campaign
             ClearPointer();
             moving = n; moveT = 0f;
             moveFrom = run.at >= 0 ? NodePos(run.Node(run.at)) : StartPos;
-            foreach (var v in nodes) v.ring.gameObject.SetActive(false);
+            foreach (var v in nodes)
+            {
+                v.ring.gameObject.SetActive(false);
+                if (v.choice) v.choice.Choose(v.n == n);   // 选中的升起，其余缩下去
+            }
             foreach (var e in edges) e.arrow.gameObject.SetActive(false);
             if (sound) sound.Cue("press");
             Debug.Log($"[Campaign] 出发 → 节点 {n.id}（{n.kind}，第 {n.layer} 层）");
