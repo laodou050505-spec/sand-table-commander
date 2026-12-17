@@ -28,7 +28,7 @@ INDIGO = (22, 30, 56)
 OXBLOOD = (164, 46, 34)
 
 ROLES = {'shield': ('盾兵', 'SHIELD'), 'spear': ('长枪', 'SPEAR'), 'ranged': ('射手', 'RANGED'),
-         'cavalry': ('骑兵', 'CAVALRY'), 'heavy': ('重击', 'HEAVY'), 'support': ('支援', 'SUPPORT')}
+         'cavalry': ('突击', 'ASSAULT'), 'heavy': ('重击', 'HEAVY'), 'support': ('支援', 'SUPPORT')}
 ACTS = {'forge': ('生成新棋子', 'FORGE A PIECE'), 'import': ('导入订单', 'IMPORT ORDER'), 'back': ('返回', 'BACK'),
         'order': ('下单实体手办', 'ORDER FIGURE'), 'putback': ('放回', 'PUT BACK'), 'scan': ('模拟扫码', 'SIMULATE SCAN')}
 STAMPS = {'ordered': ('已下单', 'ORDERED'), 'printing': ('打印中', 'PRINTING'), 'shipped': ('已发货', 'SHIPPED'),

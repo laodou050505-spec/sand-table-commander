@@ -12,7 +12,6 @@ namespace WarTable.EditorTools
     public static class PieceLibraryBuilder
     {
         const string UiDir = "Assets/_WarTable/Resources/Pieces/ui";
-        const string SilPath = "Assets/_WarTable/Art/Materials/M_PieceSilhouette.mat";
 
         [MenuItem("WarTable/棋子库/摆进场景")]
         static void Menu() => Debug.Log(Add());
@@ -32,21 +31,32 @@ namespace WarTable.EditorTools
             lib.piecePrefabs = BuildPiecePrefabs(out string pfNote);
             lib.walnut = Walnut();
             lib.iron = AssetDatabase.LoadAssetAtPath<Material>("Assets/_WarTable/Art/Materials/M_GrimIron.mat");
-            lib.silhouette = Silhouette();
             lib.distance = 0.64f; lib.below = 0.37f;
             game.library = lib;
             lib.gameObject.SetActive(false);
             EditorUtility.SetDirty(lib); EditorUtility.SetDirty(game);
             UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(lib.gameObject.scene);
-            return $"棋子库已摆进场景（{pfNote}，纸片贴图 {tex} 张，木 {(lib.walnut ? "有" : "缺")} / 铁 {(lib.iron ? "有" : "缺")} / 剪影 {(lib.silhouette ? "有" : "缺")}，view {(lib.view ? "有" : "缺")}）";
+            return $"棋子库已摆进场景（{pfNote}，纸片贴图 {tex} 张，木 {(lib.walnut ? "有" : "缺")} / 铁 {(lib.iron ? "有" : "缺")}，view {(lib.view ? "有" : "缺")}）";
         }
 
         /// <summary>12-15：40K 机甲棋子的预制体。模型（Demo/troops/&lt;id&gt;.fbx）比预制体新、或预制体还没有时才重建。</summary>
         static GameObject[] BuildPiecePrefabs(out string note)
         {
             var list = new System.Collections.Generic.List<GameObject>(); int built = 0, missing = 0;
+            int sculpts = 0;
             foreach (var d in PieceCatalog.All)
             {
+                // 12-16：展示雕塑做好了就用雕塑（一整件、固定姿势、封面主角那套质感）；没做好的先用旧的绑骨机甲顶着
+                if (SculptBuilder.Ready(d.id))
+                {
+                    var sp = AssetDatabase.LoadAssetAtPath<GameObject>(SculptBuilder.PrefabPath(d.id));
+                    string tex = $"{WTArt.P2Dst}/{SculptBuilder.AssetName(d.id)}/mask.png", mdl = $"{WTArt.P2Src}/{SculptBuilder.AssetName(d.id)}/final/lod0.fbx";
+                    if (!sp || System.IO.File.GetLastWriteTimeUtc(tex) > System.IO.File.GetLastWriteTimeUtc(SculptBuilder.PrefabPath(d.id))
+                        || System.IO.File.GetLastWriteTimeUtc(mdl) > System.IO.File.GetLastWriteTimeUtc(SculptBuilder.PrefabPath(d.id))
+                        || System.IO.File.GetLastWriteTimeUtc("Assets/_WarTable/Editor/SculptBuilder.cs") > System.IO.File.GetLastWriteTimeUtc(SculptBuilder.PrefabPath(d.id)))
+                        sp = SculptBuilder.Build(d.id);
+                    if (sp) { list.Add(sp); sculpts++; continue; }
+                }
                 string fbx = $"{DemoFigures.Dir}/troops/{d.id}.fbx", pfPath = $"{DemoFigures.PieceDir}/{d.id}.prefab";
                 if (!System.IO.File.Exists(fbx)) { missing++; continue; }
                 var pf = AssetDatabase.LoadAssetAtPath<GameObject>(pfPath);
@@ -54,7 +64,7 @@ namespace WarTable.EditorTools
                 { pf = DemoFigures.BuildPiece(d.id, d.troop); if (pf) built++; }
                 if (pf) list.Add(pf);
             }
-            note = $"机甲棋子 {list.Count} 个（本次重建 {built}，未组装 {missing}）";
+            note = $"棋子 {list.Count} 个（展示雕塑 {sculpts}，绑骨机甲本次重建 {built}，未组装 {missing}）";
             return list.ToArray();
         }
 
@@ -69,19 +79,6 @@ namespace WarTable.EditorTools
             m.SetFloat("_UseVertexColor", 0f);
             m.SetFloat("_Desat", 0.05f);
             EditorUtility.SetDirty(m);
-            return m;
-        }
-
-        /// <summary>没解锁的棋子：深灰蓝的哑光树脂（不是死黑，受光看得出盔甲起伏）。</summary>
-        static Material Silhouette()
-        {
-            var m = AssetDatabase.LoadAssetAtPath<Material>(SilPath);
-            if (m) return m;
-            m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "M_PieceSilhouette" };
-            m.SetColor("_BaseColor", new Color(0.085f, 0.09f, 0.115f, 1f));
-            m.SetFloat("_Smoothness", 0.28f);
-            m.SetFloat("_Metallic", 0f);
-            AssetDatabase.CreateAsset(m, SilPath);
             return m;
         }
 

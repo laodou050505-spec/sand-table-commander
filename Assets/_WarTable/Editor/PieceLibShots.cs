@@ -14,18 +14,22 @@ namespace WarTable.EditorTools
         static double t0; static int stepIdx;
         const string Dir = "Logs/PieceLib/";
 
+        // 12-17 新流程：只放已拥有的 6 个 → 细看 + 下单 → 上传图片 → 制作单逐道工序（演示后台 4 / 10 / 16 秒）→ 收货入库 → 兑换手办卡 → 返回封面
         static readonly (float at, string what)[] Plan =
         {
             (0f, "open"), (3.2f, "shot:01-shelf"), (3.4f, "shot:01b-close"),
-            (3.6f, "hover:vd_rider"), (4.2f, "shot:02-hover"),
-            (4.4f, "hover:"), (4.5f, "tap:ag_shield"), (4.85f, "shot:03-locked"),
-            (6.2f, "tap:vd_rider"), (7.6f, "shot:04-inspect"), (7.7f, "shot:04b-tt-close"),
-            (7.9f, "press:act_order"), (8.4f, "shot:05-ordered"), (8.5f, "shot:05c-tt-close"),
-            (8.8f, "press:act_putback"), (9.8f, "shot:05b-putback"),
-            (10.2f, "press:act_forge"), (12.2f, "shot:06-forge-a"), (14.6f, "shot:06-forge-b"), (14.7f, "shot:06c-tt-close"), (18.2f, "shot:06-forge-done"),
-            (18.8f, "press:act_import"), (19.6f, "shot:07-import"), (19.9f, "press:act_scan"), (20.8f, "shot:07-scan"), (20.9f, "shot:07c-tt-close"),
-            (22.4f, "shot:07-summon"), (26.2f, "shot:07-done"),
-            (26.6f, "press:act_back"), (28.6f, "shot:08-back-to-cover"), (29f, "done"),
+            (3.6f, "hover:vd_rider"), (4.2f, "shot:02-hover"), (4.4f, "hover:"),
+            (4.6f, "tap:vd_rider"), (6.2f, "shot:03-inspect"), (6.3f, "shot:03b-tt-close"),
+            (6.5f, "press:act_order"), (7.0f, "shot:04-ordered"), (7.1f, "shot:04b-tt-close"),
+            (7.4f, "press:act_putback"), (8.4f, "shot:05-putback"),
+            (8.8f, "press:act_forge"), (9.8f, "shot:06-forge-photo"), (9.9f, "shot:06b-tt-close"),
+            (10.2f, "press:photo_sketch"), (10.75f, "shot:07-uploaded-stamp"), (11.2f, "shot:07b-photo-flying"), (12.4f, "shot:08-job-queued"),
+            (17.4f, "shot:09-job-modeling"), (23.4f, "shot:10-job-painting"), (29.4f, "shot:11-job-done"),
+            (29.6f, "press:act_receive"), (30.6f, "shot:12-receive-beam"), (31.6f, "shot:12b-tt-close"), (35.6f, "shot:13-received-new"),
+            (36.2f, "press:act_import"), (37.0f, "shot:14-import"), (37.2f, "press:act_scan"), (38.9f, "shot:15-scan-code"),
+            (40.0f, "shot:16-summon"), (41.2f, "shot:16b-tt-close"), (45.2f, "shot:17-redeemed-new"),
+            (45.6f, "tap:user_sample"), (47.2f, "shot:18-inspect-custom"), (47.4f, "press:act_putback"),
+            (48.6f, "press:act_back"), (50.6f, "shot:19-back-to-cover"), (51f, "done"),
         };
 
         public static string Run()
@@ -73,7 +77,7 @@ namespace WarTable.EditorTools
             else look = menu.transform.position;
             Vector3 pos = eye.position;
             float fov = 62f;
-            if (name.Contains("-tt") && face) look = face.TransformPoint(new Vector3(0f, 0.11f, -0.17f));
+            if ((name.Contains("-tt") || name.Contains("photo") || name.Contains("stamp")) && face) look = face.TransformPoint(new Vector3(0f, 0.11f, -0.17f));
             if (name.EndsWith("close")) { pos = Vector3.Lerp(eye.position, look, 0.45f); fov = 50f; }
             WTCapture.Shot(Dir + name + ".png", pos, look, fov, 1600, 1100, new Color(0.15f, 0.16f, 0.19f));
         }

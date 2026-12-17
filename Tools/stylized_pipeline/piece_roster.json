@@ -1,8 +1,8 @@
 {
-  "_说明": "棋子库试产 12 个（12-15）：6 职业 × 2 支 40K 式动力甲阵营（12-15 用户：全部换成 40K 机甲；原亡灵 6 个作废，旧图在 /tmp/piece_old/ud）。只借暗黑远未来机甲观感，不用任何现成 IP 的名字 / 徽记 / 招牌外形。",
+  "_说明": "棋子库试产 12 个（12-15）：6 职业 × 2 支 40K 式动力甲阵营（12-15 用户：全部换成 40K 机甲；原亡灵 6 个作废，旧图在 /tmp/piece_old/ud）。只借暗黑远未来机甲观感，不用任何现成 IP 的名字 / 徽记 / 招牌外形。 12-16：每个棋子两版图 = A 字版（绑骨用，武器挂身上）+ 雕塑版（展示用，照封面主角：握武器、岩石底座）；骑兵改成飞行背包突击兵。",
   "factions": {
-    "argent": "Faction: a grimdark gothic sci-fi order of hulking power-armoured knights: massive thick armour plates, oversized rounded shoulder guards with raised rims, heavy backpack power units with vents, riveted gothic trim, cables at the joints; battle-worn weathered ivory-white armour with burnished bronze trim, deep midnight-blue cloth, cold pale-blue eye lenses. No eagles, no emblems, no skulls, no text, no insignia.",
-    "void": "Faction: a grimdark gothic sci-fi legion of hulking power-armoured warriors (dark far-future war mecha feel): massive thick armour plates, oversized rounded armoured shoulder guards, heavy backpack power units with vents, gothic cathedral-style ornament and riveted trim, cables at the joints, battle-scarred dark gunmetal with tarnished brass, deep crimson cloth tabards, glowing amber eye lenses. No eagles, no chapter emblems, no skull icons, no text, no existing insignia."
+    "argent": "Faction: a gothic sci-fi order of hulking power-armoured knights: thick armour plates, oversized rounded shoulder guards with raised rims, backpack power units with vents; weathered ivory-white armour, burnished bronze trim, midnight-blue cloth, pale-blue eye lenses. No insignia, no eagles, no skulls, no text.",
+    "void": "Faction: a grimdark gothic sci-fi legion of hulking power-armoured warriors: thick armour plates, oversized rounded shoulder guards, backpack power units with vents; battle-scarred dark gunmetal armour, tarnished brass trim, deep crimson cloth tabards, glowing amber eye lenses. No insignia, no eagles, no skulls, no text."
   },
   "pieces": {
     "ag_shield": {
@@ -10,84 +10,120 @@
       "role": "盾兵",
       "name_zh": "白垩壁卫",
       "name_en": "Chalkwall Warden",
-      "desc": "a towering breacher in the heaviest power armour, a thick armoured collar up to the chin, a rounded helmet with a T-shaped glowing visor, armoured greaves, a short midnight-blue tabard above the knees"
+      "desc": "a towering breacher in the heaviest power armour, a thick armoured collar up to the chin, a rounded helmet with a T-shaped glowing visor, armoured greaves, a very short midnight-blue cloth flap ending at mid-thigh",
+      "stow": "a short power hammer magnetised on the right hip and a large round tower shield slung on the back",
+      "weapon": "a large round tower shield on the left arm and a short power hammer in the right hand",
+      "pose": "shield raised in a solid defensive stance"
     },
     "ag_spear": {
       "faction": "argent",
       "role": "长枪",
       "name_zh": "誓锋戟卫",
       "name_en": "Oathbound Lancer",
-      "desc": "an elite power-armoured honour guard with bronze-edged plates, a tall helmet with a short upright crest, glowing lenses, a short midnight-blue tabard above the knees"
+      "desc": "an elite power-armoured honour guard with bronze-edged plates, a tall helmet with a short upright crest, glowing lenses, a very short midnight-blue cloth flap ending at mid-thigh",
+      "stow": "a long power spear strapped diagonally across the back",
+      "weapon": "a long power spear with a leaf-shaped faintly glowing blade held in both hands",
+      "pose": "lunging forward in a spear thrust"
     },
     "ag_archer": {
       "faction": "argent",
-      "role": "弓手",
+      "role": "射手",
       "name_zh": "寒星射手",
       "name_en": "Rimelight Marksman",
-      "desc": "a power-armoured marksman in slightly lighter armour, the helmet clearly visible above the collar with a single long monocular targeting scope over one eye, a thick armoured belt with ammunition pouches, NO tabard and NO cloth at all, both armoured legs fully visible from the belt down and clearly separated"
+      "desc": "a power-armoured marksman in slightly lighter armour, the helmet clearly visible above the collar with a single long monocular targeting scope over one eye, a thick armoured belt with ammunition pouches, NO tabard and NO cloth at all, both armoured legs fully visible from the belt down and clearly separated",
+      "stow": "a long precision rifle slung diagonally across the back",
+      "weapon": "a long precision rifle with a long scope",
+      "pose": "standing on a rock ledge, rifle raised to the shoulder, aiming down the scope"
     },
     "ag_rider": {
       "faction": "argent",
-      "role": "骑兵",
-      "name_zh": "银鬃骑士",
-      "name_en": "Argent Outrider",
-      "desc": "a power-armoured outrider with streamlined plates, a sleek helmet with glowing lenses, compact armour suited for riding a hover-bike, armoured legs suited for riding, NO cape"
+      "role": "突击（骑兵位）",
+      "name_zh": "银翼突击兵",
+      "name_en": "Silverwing Striker",
+      "desc": "a power-armoured assault trooper with a large winged twin-thruster jump pack on the back, sleek plates with bronze edging, a sleek helmet with glowing lenses, a very short midnight-blue cloth flap ending at mid-thigh",
+      "stow": "a power sword magnetised on the left hip and a heavy pistol holstered on the right thigh",
+      "weapon": "a power sword and a heavy pistol",
+      "pose": "rising into a leap with jump-pack thrusters firing, sword held high"
     },
     "ag_heavy": {
       "faction": "argent",
       "role": "重击",
       "name_zh": "攻城圣甲",
       "name_en": "Siege Paladin",
-      "desc": "a hulking warrior in massively bulky siege armour, the small helmet sunk deep between enormous rounded shoulder plates, a thick ribbed chest plate, huge armoured gauntlets, broad but solid humanoid proportions"
+      "desc": "a hulking warrior in massively bulky siege armour, the small helmet sunk deep between enormous rounded shoulder plates, a thick ribbed chest plate, huge armoured gauntlets, broad but solid humanoid proportions",
+      "stow": "a giant two-handed thunder hammer strapped to the back",
+      "weapon": "a giant two-handed thunder hammer",
+      "pose": "striding forward with the hammer swung over one shoulder"
     },
     "ag_banner": {
       "faction": "argent",
       "role": "支援",
       "name_zh": "战地医修",
       "name_en": "Field Chirurgeon",
-      "desc": "a power-armoured field medic, a helmet with a bronze faceplate and glowing lenses, a compact medical apparatus backpack with short tubes, a bronze gauntlet with small tools, a short midnight-blue tabard above the knees"
+      "desc": "a power-armoured field medic, a helmet with a bronze faceplate and glowing lenses, a compact medical apparatus backpack with short tubes, a bronze gauntlet with small tools, a very short midnight-blue cloth flap ending at mid-thigh",
+      "stow": "a compact medical tool gauntlet on the right forearm and a pistol holstered on the hip",
+      "weapon": "a heavy pistol in the left hand and the right medical gauntlet with extended tools",
+      "pose": "kneeling on the rock beside a fallen broken helmet, medical gauntlet extended"
     },
     "vd_shield": {
       "faction": "void",
       "role": "盾兵",
       "name_zh": "铁幕卫士",
       "name_en": "Bulwark Sentinel",
-      "desc": "a towering bulwark sentinel in the heaviest power armour, a thick armoured gorget up to the chin, a heavy helmet with a narrow glowing visor slit, armoured greaves, a short crimson tabard above the knees"
+      "desc": "a towering bulwark sentinel in the heaviest power armour with prominent tarnished brass trim on every plate edge, a thick armoured gorget, a helmet with a narrow glowing visor slit, a very short crimson cloth flap ending at mid-thigh",
+      "stow": "a heavy power mace magnetised on the right hip and a large rectangular boarding shield slung on the back",
+      "weapon": "a huge rectangular gothic boarding shield braced forward on the left arm and a heavy power mace in the right hand",
+      "pose": "advancing behind the shield, braced and immovable"
     },
     "vd_spear": {
       "faction": "void",
       "role": "长枪",
       "name_zh": "虚空戟士",
       "name_en": "Void Halberdier",
-      "desc": "an elite power-armoured halberdier with ornate gothic gilded edging on the plates, a tall crested helmet with glowing lenses, a short crimson tabard above the knees"
+      "desc": "an elite power-armoured halberdier with ornate gothic gilded edging on the plates, a tall crested helmet with glowing lenses, a very short crimson cloth flap ending at mid-thigh",
+      "stow": "a long power halberd strapped diagonally across the back",
+      "weapon": "a long ornate power halberd with a faintly glowing blade held in both hands",
+      "pose": "a poised guard stance, halberd angled forward"
     },
     "vd_archer": {
       "faction": "void",
-      "role": "弓手",
+      "role": "射手",
       "name_zh": "灰烬枪手",
       "name_en": "Ashen Gunner",
-      "desc": "a power-armoured gunner in slightly lighter armour, a helmet with a ribbed rebreather grille and glowing lenses, ammunition pouches on the belt, a short crimson tabard above the knees"
+      "desc": "a power-armoured gunner in slightly lighter armour, a helmet with a ribbed rebreather grille and glowing lenses, ammunition pouches on the belt, a very short crimson cloth flap ending at mid-thigh",
+      "stow": "a long heavy sci-fi rifle slung diagonally across the back",
+      "weapon": "a long heavy ornate sci-fi rifle with a scope",
+      "pose": "kneeling on one knee on the rock, rifle at the shoulder, aiming forward"
     },
     "vd_rider": {
       "faction": "void",
-      "role": "骑兵",
-      "name_zh": "雷霆骑手",
-      "name_en": "Thunder Rider",
-      "desc": "a power-armoured assault rider with streamlined plates, an aerodynamic helmet with glowing lenses, compact armour suited for riding, armoured legs suited for riding, NO cape"
+      "role": "突击（骑兵位）",
+      "name_zh": "雷霆跃兵",
+      "name_en": "Thunder Vaulter",
+      "desc": "a power-armoured assault trooper with a large twin-thruster jump pack on the back, streamlined plates, an aerodynamic helmet with glowing lenses, a very short crimson cloth flap ending at mid-thigh",
+      "stow": "a toothed chain-blade sword magnetised on the left hip and a heavy pistol holstered on the right thigh",
+      "weapon": "a toothed chain-blade sword in the right hand and a heavy pistol in the left",
+      "pose": "landing from a leap with jump-pack thrusters venting smoke, one foot on a higher rock, leaning forward aggressively"
     },
     "vd_heavy": {
       "faction": "void",
       "role": "重击",
       "name_zh": "钢铁巨像",
       "name_en": "Iron Colossus",
-      "desc": "a hulking bipedal war-walker mech suit, a squat armoured torso with a sunken head and a single glowing visor, huge armoured arms ending in big mechanical fists, thick piston legs, exhaust stacks on the back, broad but solid humanoid proportions"
+      "desc": "a hulking bipedal war-walker mech suit: squat armoured torso, sunken head with a single glowing visor, huge armoured arms with big mechanical fists, thick piston legs, exhaust stacks on the back",
+      "stow": "no hand weapons; its weapons are built in: the huge mechanical fists and a short twin-barrel cannon fixed on top of the right forearm",
+      "weapon": "its huge mechanical fists and the twin-barrel forearm cannon",
+      "pose": "a heavy stomping stance, one giant fist raised high"
     },
     "vd_banner": {
       "faction": "void",
       "role": "支援",
       "name_zh": "号令祭司",
       "name_en": "Litany Herald",
-      "desc": "a power-armoured herald and signaller with a gothic hooded cowl over the helmet, a compact vox-caster backpack with a short antenna, a small brass bell on the belt, a short crimson tabard above the knees"
+      "desc": "a power-armoured herald and signaller with a gothic hooded cowl over the helmet, a compact vox-caster backpack with a short antenna, a small brass bell on the belt, a very short crimson cloth flap ending at mid-thigh",
+      "stow": "a short folded gothic standard pole strapped to the backpack and a pistol holstered on the hip",
+      "weapon": "a tall gothic standard pole with a plain unmarked crimson cloth banner in the left hand and a heavy pistol in the right",
+      "pose": "standing on the highest rock, holding the standard aloft, rallying"
     }
   }
 }

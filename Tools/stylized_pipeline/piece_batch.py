@@ -4,7 +4,8 @@
   2. 建模：复用 generate_starter_roster._advance（四视图 → P2 → Smart UV → Mixamo 绑骨，断点续跑、429 退避）
      → ArtSource/Pieces/models/<id>/{model.glb, smart_uv.glb, rig.glb}
 密钥：运行时从钥匙串 codex.tripo-image.api-key 读，不写文件、不打印。不改同事的 api_client / generate_starter_roster。
-用法：python3 piece_batch.py [--refs] [--run] [--status] [id ...]
+用法：python3 piece_batch.py [--refs] [--run] [--status] [--v2] [id ...]
+  --v2（12-16）：用新定妆图的 A 字版（refs_v2/<id>_apose.png，用户已确认外观）→ models_v2/<id>/，可带 user_sample（模拟玩家上传的那个）
 """
 import argparse
 import json
@@ -133,9 +134,22 @@ def main():
     ap.add_argument("--refs", action="store_true")
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--status", action="store_true")
+    ap.add_argument("--v2", action="store_true")
     ap.add_argument("ids", nargs="*")
     a = ap.parse_args()
-    ids = [i for i in a.ids if i in ROSTER["pieces"]] or list(ROSTER["pieces"])
+    global REFS_DIR, MODELS_DIR
+    if a.v2:
+        # 同事的 _advance 读 REFS_DIR/<id>.png：把 A 字版定妆图拷成这个名字放进单独的文件夹
+        src = OUT / "refs_v2"
+        REFS_DIR, MODELS_DIR = OUT / "refs_v2_apose", OUT / "models_v2"
+        REFS_DIR.mkdir(parents=True, exist_ok=True)
+        for f in src.glob("*_apose.png"):
+            d = REFS_DIR / (f.stem[:-len("_apose")] + ".png")
+            if not d.exists(): shutil.copy(f, d)
+        known = [f.stem for f in REFS_DIR.glob("*.png")]
+        ids = [i for i in a.ids if i in known] or sorted(known)
+    else:
+        ids = [i for i in a.ids if i in ROSTER["pieces"]] or list(ROSTER["pieces"])
     if a.status:
         for pid in ids:
             st = base._load(MODELS_DIR / pid / "state.json")
