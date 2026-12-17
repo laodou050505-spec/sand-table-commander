@@ -202,7 +202,7 @@ namespace WarTable.EditorTools
             var buttons = c.Map.GetComponentsInChildren<Transform>();
             string id = c.Map.muster.First().id;
             int before = c.Map.muster.Sum(t=>t.n);
-            yield return Tap(buttons.First(t=>t.name=="Minus_"+id).position);
+            yield return Pinch(buttons.First(t=>t.name=="Minus_"+id).position);   // 编成表立起来浮在远侧上方：用指向捏合
             Check(c.Map.muster.Sum(t=>t.n)==before-1, "remove 1 troop");
             yield return Pinch(g.pause.HudButton.position);
             Check(g.Paused && g.pause.Open && !c.Map.Moving, "HUD pause captures map input");
@@ -226,7 +226,7 @@ namespace WarTable.EditorTools
             yield return Wait(.5f);
             Check(c.Map.muster.Sum(t=>t.n)==before-1, "resume exact roster");
             buttons = c.Map.GetComponentsInChildren<Transform>();
-            yield return Tap(buttons.First(t=>t.name=="Plus_"+id).position);
+            yield return Pinch(buttons.First(t=>t.name=="Plus_"+id).position);
             Check(c.Map.muster.Sum(t=>t.n)==before, "restore troop");
             yield return Pinch(buttons.First(t => t.name == "Academy").position);
             yield return Wait(.6f);

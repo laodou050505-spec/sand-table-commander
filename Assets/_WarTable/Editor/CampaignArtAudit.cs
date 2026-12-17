@@ -50,6 +50,16 @@ namespace WarTable.EditorTools
             {
                 var path=AssetDatabase.GUIDToAssetPath(guid);
                 var p=AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                // 棋子库的静态雕像（Sculpts/，12-16 丁久洋 #2）不上骨骼、不播动作：只查渲染和丢脚本
+                if (p && path.Contains("/Sculpts/"))
+                {
+                    var still=p.GetComponentsInChildren<Renderer>(true);
+                    if (still.Length==0) Issue("empty "+path);
+                    foreach(var r in still) Inspect(r);
+                    foreach(var t in p.GetComponentsInChildren<Transform>(true))
+                        if(GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(t.gameObject)>0) Issue("script "+path);
+                    continue;
+                }
                 if (!p || !p.TryGetComponent<FigureRig>(out var rig) || !rig.rider || !rig.figure) { Issue("rig "+path); continue; }
                 models++;
                 var renderers=p.GetComponentsInChildren<Renderer>(true);

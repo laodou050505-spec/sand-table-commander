@@ -375,7 +375,22 @@ namespace WarTable.Game
             bool room = game.tray && game.tray.RoomTable;
             bool skyHud = imm || room;
             float scaleK = game.board.lossyScale.x / BoardMap.BoardScale;
-            if (skyHud)
+            var cmap = game.campaign ? game.campaign.Map : null;
+            bool nearBand = !skyHud && !CaptureOverride.HasValue && game.Now == WarGame.Phase.Camp && cmap && cmap.isActiveAndEnabled && cmap.Ledger;
+            if (nearBand)
+            {
+                // 12-17 需求 §2：战役地图阶段，兵力编成表浮到远侧上方；章节 / 进度 / 提示 / 暂停这块挪到近侧
+                // （原来印编成表的那条空出来），略高于桌面、正对玩家
+                var pos = cmap.NearBandWorld + game.board.up * (0.05f * scaleK);
+                topCanvas.transform.position = pos;
+                var look = pos - eye.position;
+                if (look.sqrMagnitude > 1e-4f) topCanvas.transform.rotation = Quaternion.LookRotation(look.normalized, Vector3.up);
+                bool desktopMonitor = !(mr && mr.Active);
+                topRect.localScale = Vector3.one * (desktopMonitor
+                    ? Mathf.Lerp(0.00052f, 0.00078f, Mathf.InverseLerp(0.85f, 1.85f, look.magnitude))
+                    : Mathf.Clamp(look.magnitude * 0.0007f, 0.0004f, 0.00065f));
+            }
+            else if (skyHud)
             {
                 // 亲临 2.0 / 4m MR 巨台：战况栏退至远高空天际轻盈悬浮（不再遮挡前方战场或地台视界）
                 var fwd = eye.forward; fwd.y = 0; if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward; fwd.Normalize();
@@ -752,9 +767,12 @@ namespace WarTable.Game
             }
             if (deploy)
             {
+                if (game.deployGrid && game.deployGrid.Holding)
+                    return game.deployGrid.HeldAimValid ? (zh ? "松手：这一队落到亮金的格子" : "Release: squad snaps to the gold square")
+                                                        : (zh ? "红色 = 不能放：有部队或不在我方布阵区" : "Red = blocked: taken or outside your zone");
                 if (r.formation.Count > 0 && r.formationSiege == b.Siege)
-                    return zh ? "已沿用上次阵型，小兵会自动战斗。击鼓可立即开战" : "Formation restored · Auto battle · Tap drum to start now";
-                return zh ? "小兵会自动战斗。可拖动蓝旗布阵，击鼓立即开战" : "Troops fight automatically · Drag flags or tap drum to start now";
+                    return zh ? "已沿用上次阵型。可从两侧备战区捏起棋子放进网格，击鼓立即开战" : "Formation restored · Pick a piece from the trays onto the grid · Drum to start";
+                return zh ? "从两侧备战区捏起棋子放进网格布阵，击鼓立即开战" : "Pick a piece from the side trays onto the grid · Tap drum to start now";
             }
             if (n.kind == NodeKind.Outpost)
                 return zh ? "夺取哨塔后，每场胜利额外获得 3 星晶" : "Watchtower · +3 crystals per win";
@@ -827,7 +845,7 @@ namespace WarTable.Game
                     var r = game.campaign.Run;
                     if (game.campaign.Map && game.campaign.Map.muster.Count == 0)
                         return zh ? "请先点编成表的 + 号，至少派出 1 人" : "Tap + in the roster to deploy at least one unit";
-                    if (r.wins == 0) return zh ? "用下方 + / − 调整出征人数，指向金圈捏合出发" : "Adjust troops with + / − below, then pinch a gold ring";
+                    if (r.wins == 0) return zh ? "用上方编成表的 + / − 调整出征人数，指向悬浮军旗捏合出发" : "Adjust troops with + / − on the roster above, then pinch a banner";
                     string stats = zh ? $"学院荣誉 {r.honor}  ·  据点 +{3 * r.outposts} 星晶" : $"Honor {r.honor} · Income +{3 * r.outposts}";
                     if (r.captains.Count > 0 && Time.time % 8f > 4)
                     {

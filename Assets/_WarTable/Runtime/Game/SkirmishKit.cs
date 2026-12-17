@@ -185,7 +185,7 @@ namespace WarTable.Game
         }
 
         /// <summary>棋子摆成该兵种的待命姿势（武器、盾、坐骑上的骑手位置）。</summary>
-        static void Pose(FigureRig rig, string troop)
+        internal static void Pose(FigureRig rig, string troop)
         {
             if (!rig || !rig.rider) return;
             WeaponsData.Troops.TryGetValue(troop, out var def);
@@ -209,7 +209,7 @@ namespace WarTable.Game
             Tick(rig, 0.01f);
         }
 
-        static void Tick(FigureRig rig, float dt)
+        internal static void Tick(FigureRig rig, float dt)
         {
             if (!rig) return;
             if (rig.rider) rig.rider.Tick(dt);
