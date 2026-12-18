@@ -47,6 +47,8 @@ namespace WarTable.Game
 
         /// <summary>这一项是否显示第二套字（WarGame 设置：手动指挥时「指挥方式」写「自动作战」）。</summary>
         public System.Func<Action, bool> UseAlt;
+        /// <summary>按当前玩法阶段过滤是否显示某项票根（如战役地图/联机隐藏战速与指挥方式）。</summary>
+        public System.Func<Action, bool> ShowItem;
         /// <summary>继续、切换指挥方式、返回主菜单或确认退出。</summary>
         public event System.Action<Action> OnPick;
         /// <summary>打开 / 关上暂停菜单（WarGame 据此暂停战场）。</summary>
@@ -252,13 +254,36 @@ namespace WarTable.Game
             if (stripOrig) stripOrig.SetActive(!zh);
             if (zhTitlePlate) zhTitlePlate.SetActive(zh);
             if (zhTitleText) zhTitleText.text = confirm ? "确 认 退 出" : "暂   停";
-            foreach (var it in items)
+
+            Action[] order = { Action.Resume, Action.Mode, Action.Speed, Action.Replace, Action.Camp, Action.Quit };
+            var visible = new System.Collections.Generic.List<Item>(6);
+            foreach (var act in order)
             {
+                var it = System.Array.Find(items, x => x.action == act);
+                if (it == null || !it.root) continue;
                 it.hover = 0;
-                if (!it.label) continue;
-                it.root.gameObject.SetActive(!confirm || it.action == Action.Resume || it.action == Action.Camp);
-                it.label.text = LabelText(it.action);
-                it.label.color = TextIdle;
+                bool on = confirm
+                    ? (it.action == Action.Resume || it.action == Action.Camp)
+                    : (ShowItem == null || ShowItem(it.action));
+                it.root.gameObject.SetActive(on);
+                if (it.label)
+                {
+                    it.label.text = LabelText(it.action);
+                    it.label.color = TextIdle;
+                }
+                if (on) visible.Add(it);
+            }
+            // 按当前实际可见票根数量在暗蓝底卡内垂直等距居中排布（6 项覆盖 -0.008..-0.258，少项时柔和居中无空洞）
+            int cnt = visible.Count;
+            float step = cnt <= 4 ? 0.056f : 0.050f;
+            float centerY = -0.133f;
+            float yTop = centerY + (cnt - 1) * step * 0.5f;
+            for (int i = 0; i < cnt; i++)
+            {
+                var it = visible[i];
+                var pos = new Vector3(0.002f * ((i % 2 == 0) ? 1 : -1), yTop - i * step, 0.0012f + i * 0.0002f);
+                it.rest = pos;
+                it.root.localPosition = pos;
             }
         }
 

@@ -248,15 +248,15 @@ namespace WarTable.Campaign
         {
             PointerHitWorld = null;
             if (cards.Count == 0) return;
-            bool paused = owner && owner.Paused;
-            if (paused != hiddenByPause)
+            bool hidden = owner && (owner.Paused || owner.Now == Game.WarGame.Phase.Place);
+            if (hidden != hiddenByPause)
             {
-                hiddenByPause = paused;
-                // 暂停菜单打开时暂时隐藏背后的战役卡片，彻底杜绝穿插与视觉干扰，关闭暂停后无损恢复
+                hiddenByPause = hidden;
+                // 暂停菜单打开或局内重新定位沙盘期间暂时隐藏背后战役卡片，彻底杜绝穿插与误触，恢复后无损重现
                 for (int i = 0; i < cards.Count; i++)
-                    if (cards[i].t) cards[i].t.gameObject.SetActive(!paused);
+                    if (cards[i].t) cards[i].t.gameObject.SetActive(!hidden);
             }
-            if (paused || (owner && (owner.pause && owner.pause.Captures || owner.tray && owner.tray.Grabbing))) return;
+            if (hidden || (owner && (owner.pause && owner.pause.Captures || owner.tray && owner.tray.Grabbing))) return;
             float dt = Time.deltaTime;
             bool busy = false;
             foreach (var c in cards) if (c.pickT >= 0f && !c.d.repeat) busy = true;

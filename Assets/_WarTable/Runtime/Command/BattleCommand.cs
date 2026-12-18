@@ -392,8 +392,12 @@ namespace WarTable.Command
 
         /// <summary>12-17 网格布阵：我方的布阵块（备战区一枚棋子 = 一块）。</summary>
         public IEnumerable<BlockPlan> MyBlocks => plan.Where(b => b.Team == Me);
+        /// <summary>双方全部已布阵块（供自由沙盘网格占用检测使用）。</summary>
+        public IReadOnlyList<BlockPlan> AllBlocks => plan;
         /// <summary>我方布阵区（码）。</summary>
         public (double X0, double X1, double Z0, double Z1) MyZone => Deploy.DeployZone(battle.Terrain!, Me);
+        /// <summary>指定阵营（0=我军 / 1=敌军）的布阵区（码）。</summary>
+        public (double X0, double X1, double Z0, double Z1) ZoneOf(int team) => Deploy.DeployZone(battle.Terrain!, team);
 
         /// <summary>布阵期把我方某一块挪到 (x, z)（码，块中心）；不在布阵期、找不到块或越出布阵区返回 false。</summary>
         public bool PlaceBlock(int id, double x, double z)

@@ -223,6 +223,7 @@ namespace WarTable.Game
                 : $"Kills {k0}:{k1} | Captures {cp0}:{cp1} | Trained {trained0} | Gold {earned0} | Skyblade {u0}{coinTag}";
 
             string l3;
+            bool xr = KeyHint.Hidden || (mr && mr.Active);
             if (zh)
             {
                 if (won && tier0 >= 3 && bossInterrupts > 0)
@@ -232,19 +233,27 @@ namespace WarTable.Game
                 else if (won)
                     l3 = "<color=#7be8ff>高光复盘：控雾伏击与精准拆塔解除敌堡护盾，果断锁定胜局！</color>";
                 else if (tier0 < 2 && fightSec >= 150f)
-                    l3 = "<color=#ffae70>复盘建议：中期留意用 [E] 或中台右翼升本至 T2/T3 解锁重锤重骑与重弩！</color>";
+                    l3 = xr
+                        ? "<color=#ffae70>复盘建议：中期留意拍中台右翼升本至 T2/T3，解锁重锤重骑与重弩！</color>"
+                        : "<color=#ffae70>复盘建议：中期留意用 [E] 或中台右翼升本至 T2/T3 解锁重锤重骑与重弩！</color>";
                 else if (cp0 == 0)
                     l3 = "<color=#ffae70>复盘建议：开局派高机动奇兵探散迷雾并抢占圣泉/矿脉/伐木场提升军费！</color>";
                 else if (bossInterrupts == 0 && fightSec >= 130f)
-                    l3 = "<color=#ffae70>复盘建议：留意巨神觉醒核心/红圈，满100功留天剑[G]打断返+40功+80金！</color>";
+                    l3 = xr
+                        ? "<color=#ffae70>复盘建议：留意巨神觉醒红圈，满100功用中台天剑打断返+40功+80金！</color>"
+                        : "<color=#ffae70>复盘建议：留意巨神觉醒核心/红圈，满100功留天剑[G]打断返+40功+80金！</color>";
                 else
-                    l3 = "<color=#ffae70>复盘建议：入草自动[潜]伏后可按[H]切主动包抄，避免盲目在低人口时孤军冲塔。</color>";
+                    l3 = xr
+                        ? "<color=#ffae70>复盘建议：入草自动[潜]伏后可拍中台左翼切主动包抄，避免低人口孤军冲塔。</color>"
+                        : "<color=#ffae70>复盘建议：入草自动[潜]伏后可按[H]切主动包抄，避免盲目在低人口时孤军冲塔。</color>";
             }
             else
             {
                 l3 = won
                     ? "<color=#7be8ff>Highlight: Superior economy, scouting, and decisive lane siege won the match!</color>"
-                    : "<color=#ffae70>Tip: Capture resource points, upgrade Tech [E], toggle Stances [H] & train troops!</color>";
+                    : (xr
+                        ? "<color=#ffae70>Tip: Capture resource points, upgrade Tech on center-right & train troops on right pod!</color>"
+                        : "<color=#ffae70>Tip: Capture resource points, upgrade Tech [E], toggle Stances [H] & train troops!</color>");
             }
 
             mobaSummaryText.text = KeyHint.Strip($"{l1}\n{l2}\n{l3}");

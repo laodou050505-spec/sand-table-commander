@@ -151,6 +151,8 @@ namespace WarTable.Game
         const float PedScale = 0.72f, FigScale = 1.5f, FigTop = 0.031f;
         const float LeftX = 0.175f, RightX = 0.145f;
         const float LeftShellCenterX = -0.084f, RightShellCenterX = 0.114f;
+        // 非 MOBA 手动战斗期 3 枚军令钮（冲锋/坚守/撤退）居中排布在右台底座中心，告别右侧大段空白秃板
+        const float ClassicOrderStep = 0.062f, ClassicOrderX0 = RightShellCenterX - ClassicOrderStep;
         const float MobaAuxOffsetX = 0.066f;
         // MOBA 布阵期：左台前缘一条 5 时代风格转换横排（居中于 LeftShellCenterX，前移至 z=-0.044f 让出军团图标圆盘免得压模）
         const float EraMobaX0 = LeftShellCenterX - 2f * 0.038f, EraMobaStep = 0.038f, EraMobaZ = -0.044f;
@@ -164,7 +166,7 @@ namespace WarTable.Game
         const float FollowDistImm = 0.52f, FollowDropImm = 0.44f, FloatTiltImm = 26f, ImmDeckScale = 0.82f;
         const float MapW = 0.22f, MapH = MapW * BoardMap.HalfZ / BoardMap.HalfX, MapTilt = 50f, MapTiltImm = 38f;
 
-        Transform root, mainPod, mainCap, leftPod, rightPod, modeCap, mobaLaneCap, mobaStanceCap, mobaTechCap, mobaStanceBase, mobaTechBase, mapT, pin, dragOrb, ultCrystalSpire, viewCap;
+        Transform root, mainPod, mainCap, leftPod, leftShell, rightPod, modeCap, mobaLaneCap, mobaStanceCap, mobaTechCap, mobaStanceBase, mobaTechBase, mapT, pin, dragOrb, ultCrystalSpire, viewCap;
         Renderer mainLabel, modeLabel, mapR, dragOrbR, dragOrbRingR, dragOrbFlareR, mobaLaneIconR, mobaStanceIconR, mobaTechIconR, ultCrystalR, modeIconR, viewIconR;
         Renderer[] ultCrystalRs, viewCapR;
         LineRenderer dragBeam;
@@ -729,7 +731,7 @@ namespace WarTable.Game
         }
 
         /// <summary>构建高精 AI 生成的奇幻苍石 + 暖木 + 古铜鎏金三联底座（顶面严格处于 y=0.002f）。</summary>
-        void BuildFantasyPodShell(Transform pod, float centerX, float width, float depth, float height, bool isCenter)
+        Transform BuildFantasyPodShell(Transform pod, float centerX, float width, float depth, float height, bool isCenter)
         {
             SuppressIndustrialShell(pod);
             var shell = Node("FantasyShell", pod);
@@ -751,13 +753,14 @@ namespace WarTable.Game
                     r.shadowCastingMode = ShadowCastingMode.Off;
                     r.receiveShadows = false;
                 }
-                return;
+                return shell;
             }
 
             // 兜底简易底座
             shell.localPosition = new Vector3(centerX, -height * 0.5f, -0.002f);
             AddPodPrim(shell, "WoodBase", PrimitiveType.Cube, new Vector3(0f, -height * 0.25f, 0f), new Vector3(width, height * 0.55f, depth), matWood);
             AddPodPrim(shell, "StoneDeck", PrimitiveType.Cube, new Vector3(0f, height * 0.18f, 0f), new Vector3(width - 0.008f, height * 0.52f, depth - 0.008f), matStone);
+            return shell;
         }
 
         /// <summary>将按键金属外环覆写为奇幻鎏金材质，去掉黑黄工业感但保留 Glow 自发光渲染。</summary>
@@ -852,7 +855,7 @@ namespace WarTable.Game
 
             // 左边：高精奇幻苍岩暖木鎏金兵符台 + ModeCap(保持路径 Deck/LeftPod/ModeCap) + 4 主力军团微缩棋座 + 仅非MOBA备用的5时代小人
             leftPod = Part("LeftPod", root, podLeft, 0.001f, 0.001f, matStone);
-            BuildFantasyPodShell(leftPod, LeftShellCenterX, 0.256f, 0.094f, 0.020f, isCenter: false);
+            leftShell = BuildFantasyPodShell(leftPod, LeftShellCenterX, 0.256f, 0.094f, 0.020f, isCenter: false);
             for (int i = 0; i < Settings.Eras; i++)
             {
                 var ped = Part("Era_" + i, leftPod, pedestalPrefab, EraR * 2f, 0.009f, pedestalMat ? pedestalMat : matStone, PedScale);
@@ -958,7 +961,7 @@ namespace WarTable.Game
                 orderIcon[i] = Label("OrderIcon_" + i, cap, OrderR * 1.32f, 0.0049f);
                 orderIcon[i].sharedMaterial = emblemUnlitMat;
                 orderBtn[i] = new PokeButton { t = cap, radius = OrderR };
-                orderLabel[i] = Plate("OrderLabel_" + i, rightPod, new Vector3(OrderX0 + i * OrderStep, LipY, LipZ));
+                orderLabel[i] = Plate("OrderLabel_" + i, rightPod, new Vector3(ClassicOrderX0 + i * ClassicOrderStep, LipY, LipZ));
             }
             mobaLaneCap = Part("MobaLaneCap", rightPod, capPrefab, OrderR * 2f, 0.012f, capMat ? capMat : matCrystal, OrderR / MainR);
             mobaLaneR = BuildOrnateCapVisual(mobaLaneCap, OrderR, 0.0115f, hex: false);
@@ -1373,9 +1376,14 @@ namespace WarTable.Game
             bool mainOn = main != Main.None || mobaFight;
             if (mainPod.gameObject.activeSelf != mainOn) mainPod.gameObject.SetActive(mainOn);
             mainPod.SetPositionAndRotation(frame.origin, rot);
-            bool showLeft = mobaOn || eraLive || (modeLive && mr && mr.Active && !BoardMap.MobaEnabled);
+            // 12-18：去掉错误的 !BoardMap.MobaEnabled 限制，恢复战役全期与自由沙盘开战后的 1:1 亲临/返回桌面开关
+            bool showLeft = mobaOn || eraLive || (modeLive && mr && mr.Active);
             if (leftPod.gameObject.activeSelf != showLeft) leftPod.gameObject.SetActive(showLeft);
-            leftPod.SetPositionAndRotation(frame.origin - rot * new Vector3(LeftX, 0f, 0f), rot);
+            // 仅当左台有 MOBA 军团或 5 时代小人时显示 25.6cm 宽苍岩底座；单独显示「亲临战场」开关时隐藏巨型空壳并收拢到大鼓左侧 11.5cm
+            bool needLeftShell = mobaOn || (!hideEras && eraLive);
+            if (leftShell && leftShell.gameObject.activeSelf != needLeftShell) leftShell.gameObject.SetActive(needLeftShell);
+            float effLeftX = (!mobaOn && hideEras) ? 0.115f : ((!mobaOn && !hideEras && game && game.SkirmishMode) ? 0.145f : LeftX);
+            leftPod.SetPositionAndRotation(frame.origin - rot * new Vector3(effLeftX, 0f, 0f), rot);
             bool showRight = orderLive;
             if (rightPod.gameObject.activeSelf != showRight) rightPod.gameObject.SetActive(showRight);
             rightPod.SetPositionAndRotation(frame.origin + rot * new Vector3(RightX, 0f, 0f), rot);
@@ -1435,9 +1443,14 @@ namespace WarTable.Game
                     if (main == Main.Ready) OnReady?.Invoke(); else OnFight?.Invoke();
                 }
                 if (mainBtn.Hover)
+                {
+                    bool desktop = !(mr && mr.Active);
                     HoverTipText = main == Main.Ready
                         ? (zh ? "【就位】确认沙盘位置并进入双路布阵" : "[READY] Lock table and enter Deploy")
-                        : (zh ? "【击鼓开战】两军正式交锋！也可按 [空格] 立即开战" : "[FIGHT] Start battle! Or press [Space]");
+                        : desktop
+                            ? (zh ? "【击鼓开战】两军正式交锋！也可按 [空格] 立即开战" : "[FIGHT] Start battle! Or press [Space]")
+                            : (zh ? "【击鼓开战】拍下大鼓，两军正式交锋！" : "[FIGHT] Tap drum to start battle!");
+                }
                 Captures |= mainBtn.Hover;
             }
             else if ((mobaOn || BoardMap.MobaEnabled) && !mainOn && mobaBadges[0] != null && mobaBadges[0].root && mobaBadges[0].root.activeSelf)
@@ -1447,7 +1460,7 @@ namespace WarTable.Game
             mainWas = main;
 
             // ── 左侧托架：MOBA 模式 = 4 主力军团快捷棋座 + 最左 1:1 开关；摆沙盘期在 MOBA 下隐藏旧 5 时代以免闪回穿帮
-            leftPod.SetPositionAndRotation(frame.origin - rot * new Vector3(LeftX, 0f, 0f), rot);
+            leftPod.SetPositionAndRotation(frame.origin - rot * new Vector3(effLeftX, 0f, 0f), rot);
 
             if (mobaOn)
             {
@@ -1510,7 +1523,9 @@ namespace WarTable.Game
                     modeBtn.Tick(mr, modeLive && !grabbing && dragKind == null, editorCam, remoteWinner == RemoteSlot.Mode, false);
                     if (modeBtn.LastRayPoint.HasValue) { ActiveRayHitWorld = modeBtn.LastRayPoint; ActiveRayHand = modeBtn.Hand; }
                     modePress = Mathf.MoveTowards(modePress, modeBtn.Down || modeBtn.Pressed ? 1f : 0f, dt * 12f);
-                    modeCap.localPosition = new Vector3(hideEras ? 0f : -(Settings.Eras * EraStep + 0.006f), 0.012f - 0.005f * modePress, 0f);
+                    // 有 5 时代槽且右侧无军令（自由沙盘布阵 / 摆沙盘）时，将「亲临战场」开关挪至大鼓右侧对称空位，彻底告别与左兵匣重叠碰撞
+                    float modeLocalX = hideEras ? 0f : (!orderLive ? (effLeftX + 0.115f) : -(Settings.Eras * EraStep + 0.006f));
+                    modeCap.localPosition = new Vector3(modeLocalX, 0.012f - 0.005f * modePress, 0f);
                     var c = imm ? new Color(0.85f, 0.6f, 0.2f) : room ? new Color(0.22f, 0.72f, 0.56f) : new Color(0.25f, 0.5f, 0.85f);
                     Tint(modeCapR, c * (modeLive ? 1f : 0.45f), c * (modeBtn.Hover && modeLive ? 0.8f : 0.2f));
                     var tex = imm ? (zh ? tableZh : tableEn) : (zh ? immerseZh : immerseEn);
@@ -1541,7 +1556,7 @@ namespace WarTable.Game
                     b.Tick(mr, orderLive && !grabbing, editorCam, remoteWinner == RemoteSlot.Order0 + i, false);
                     if (b.LastRayPoint.HasValue) { ActiveRayHitWorld = b.LastRayPoint; ActiveRayHand = b.Hand; }
                     orderPress[i] = Mathf.MoveTowards(orderPress[i], b.Down || b.Pressed ? 1f : 0f, dt * 12f);
-                    orderCapT[i].localPosition = new Vector3(OrderX0 + i * OrderStep, 0.0115f - 0.005f * orderPress[i], 0f);
+                    orderCapT[i].localPosition = new Vector3(ClassicOrderX0 + i * ClassicOrderStep, 0.0115f - 0.005f * orderPress[i], 0f);
                     float flash = Mathf.Clamp01(1f - (t - orderFlash[i]) / 0.6f);
                     float nudge = nudgeOrders ? (0.35f + 0.45f * (0.5f + 0.5f * Mathf.Sin(t * 4.2f + i * 0.6f))) : 0f;
                     var c = OrderCol[i];
@@ -2225,11 +2240,12 @@ namespace WarTable.Game
                     mpb.SetColor(LegacyColorId, new Color(0.98f, 0.94f, 0.78f, 0.98f));
                     mobaStanceIconR.SetPropertyBlock(mpb);
                 }
+                bool desktopStance = !(mr && mr.Active);
                 string stanceTxt = curStance switch
                 {
-                    UnitStance.Aggressive => zh ? "姿态[攻]\n[H]切换" : "ATK\n[H]",
-                    UnitStance.StealthHold => zh ? "姿态[潜]\n[H]切换" : "STL\n[H]",
-                    _ => zh ? "姿态[守]\n[H]切换" : "GRD\n[H]",
+                    UnitStance.Aggressive => zh ? (desktopStance ? "姿态[攻]\n[H]切换" : "姿态[攻]\n轻拍切换") : (desktopStance ? "ATK\n[H]" : "ATK\nTAP"),
+                    UnitStance.StealthHold => zh ? (desktopStance ? "姿态[潜]\n[H]切换" : "姿态[潜]\n轻拍切换") : (desktopStance ? "STL\n[H]" : "STL\nTAP"),
+                    _ => zh ? (desktopStance ? "姿态[守]\n[H]切换" : "姿态[守]\n轻拍切换") : (desktopStance ? "GRD\n[H]" : "GRD\nTAP"),
                 };
                 SetBadge(mobaBadges[10], mainPod, new Vector3(-MobaAuxOffsetX, 0.048f, 0.026f), badgeRot, stanceTxt,
                     new Color(0.07f, 0.11f, 0.20f, 0.94f), Color.Lerp(stCol, new Color(0.95f, 0.82f, 0.45f), 0.45f));

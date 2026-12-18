@@ -502,6 +502,17 @@ namespace WarTable.Game
         const float SoonTime = 2f;
         float soonCheck;
 
+        /// <summary>同步主封面标题显隐：仅主菜单首页（page == 0）展示中/英文主标题，切进设置/更多玩法等子页一律隐藏防穿帮。</summary>
+        void SyncTitleVisibility()
+        {
+            bool zh = Loc.Current == Loc.Lang.Zh;
+            bool onHome = page == 0;
+            if (title) title.gameObject.SetActive(onHome && zh);
+            if (titleEnRoot) titleEnRoot.gameObject.SetActive(onHome && !zh);
+            if (titleEn) titleEn.SetActive(onHome && zh);          // 英文副标题只在中文首页出现（英文首页标题本身就是英文）
+            if (taglineBrush) taglineBrush.SetActive(onHome && zh);
+        }
+
         void ShowLang()
         {
             bool zh = Loc.Current == Loc.Lang.Zh;
@@ -516,10 +527,7 @@ namespace WarTable.Game
                 bool cur = it.era >= 0 && !Settings.Ready(it.era) ? Time.time < it.soonUntil : it.era >= 0 && it.era == Settings.Era;
                 if (it.currentZh) it.currentZh.SetActive(zh && cur); if (it.currentEn) it.currentEn.SetActive(!zh && cur);
             }
-            if (title) title.gameObject.SetActive(zh);
-            if (titleEnRoot) titleEnRoot.gameObject.SetActive(!zh);
-            if (titleEn) titleEn.SetActive(zh);          // 英文副标题只在中文版出现（英文版标题本身就是英文）
-            if (taglineBrush) taglineBrush.SetActive(zh);
+            SyncTitleVisibility();
             if (creditZh) creditZh.SetActive(zh); if (creditEn) creditEn.SetActive(!zh);
             if (modeTagText)
                 modeTagText.text = zh
@@ -874,8 +882,8 @@ namespace WarTable.Game
             switch (a)
             {
                 case Action.Language: Loc.Current = Loc.Current == Loc.Lang.Zh ? Loc.Lang.En : Loc.Lang.Zh; break;
-                case Action.Settings: page = 1; RefreshSettingBadges(); if (sound) sound.Cue("page"); break;
-                case Action.Back: page = 0; RefreshSettingBadges(); if (sound) sound.Cue("page"); break;
+                case Action.Settings: page = 1; SyncTitleVisibility(); RefreshSettingBadges(); if (sound) sound.Cue("page"); break;
+                case Action.Back: page = 0; SyncTitleVisibility(); RefreshSettingBadges(); if (sound) sound.Cue("page"); break;
                 // 设置里的“教学”：直接带着新手引导开一局（确保重置 Done/Seen 重新走 5 步教学）
                 case Action.Tutorial: Tutorial.Done = false; Tutorial.Seen = false; pendingBy = Action.Tutorial; Fire(Action.Begin); break;
                 case Action.Replace: ReplaceRequested = true; Fire(Action.Begin); break;
@@ -898,7 +906,7 @@ namespace WarTable.Game
                     OnPieceLib?.Invoke();
                     break;
                 // 12-18：「更多玩法」二级页（第 3 页）——推塔 / 沙盘对战 / 联机 1v1 / 返回
-                case Action.Demo: page = 3; RefreshSettingBadges(); if (sound) sound.Cue("page"); break;
+                case Action.Demo: page = 3; SyncTitleVisibility(); RefreshSettingBadges(); if (sound) sound.Cue("page"); break;
                 case Action.Moba: pendingBy = Action.Demo; Fire(Action.Begin); break;   // 推塔仍按 StartedBy == Demo 走原单局流程
                 case Action.Lan1v1:
                 case Action.Skirmish:
