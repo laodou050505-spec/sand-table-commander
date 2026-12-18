@@ -86,6 +86,10 @@ namespace WarTable.Game
         /// <summary>向测试探针与子系统广播每帧已派发的战斗事件。</summary>
         public event System.Action<BattleEvent> OnBattleEvent;
         public bool CampaignMode { get; private set; }
+        /// <summary>12-18：从主菜单「更多玩法 → 联机 1v1」进入时，落桌进入沙盘对战后自动开启局域网匹配。</summary>
+        bool autoStartLan;
+        /// <summary>12-18：局内从暂停菜单触发「重新定位沙盘」前的原阶段，摆完桌后无缝恢复。</summary>
+        Phase? repositionReturnPhase;
         /// <summary>12-15 演示 → 沙盘对战：两边兵力由玩家从桌边兵匣自己摆（SkirmishKit），不开推塔；自动 / 人机由 Settings.ManualCombat 决定。</summary>
         public bool SkirmishMode { get; private set; }
         readonly List<BlockPlan> skirmishBlocks = new();
@@ -311,7 +315,9 @@ namespace WarTable.Game
                 // 设置里点了“重新定位”：忘掉沙盘的位置，这一局开头重新走“手掌按桌面 → 调整 → 放好了”
                 if (menu.TakeReplace()) { if (tray) tray.Unplace(); setupDone = false; placedCue = false; Debug.Log("[WT-IN] replace-table"); }
                 CampaignMode = menu.StartedBy == MenuCover.Action.Begin && campaign;
-                SkirmishMode = menu.StartedBy == MenuCover.Action.Skirmish;
+                SkirmishMode = menu.StartedBy == MenuCover.Action.Skirmish || menu.StartedBy == MenuCover.Action.Lan1v1;
+                autoStartLan = menu.StartedBy == MenuCover.Action.Lan1v1;
+                repositionReturnPhase = null;
                 skirmishBlocks.Clear();
                 coverLeaveUntil = !(mr && mr.Active) && menu.hero ? Time.time + 0.55f : -1f;
                 Now = Phase.Place; if (!CampaignMode && tutorial) tutorial.Begin(mr && mr.Active);   // 无论哪种开局均在摆沙盘/开局阶段给出软引导
@@ -324,6 +330,7 @@ namespace WarTable.Game
                 pause.sound = sound;
                 pause.OnToggle += open =>
                 {
+                    lanConfirmUntil = 0f;
                     Paused = open;
                     if (open) { CancelSkybladeAiming(true); view?.mobaView?.ClearLandmarks(); }
                 };
@@ -332,9 +339,10 @@ namespace WarTable.Game
                 pause.OnPick += a =>
                 {
                     Paused = false; CancelSkybladeAiming(true);
-                    if (a == PauseMenu.Action.Camp) ShowCover();
+                    if (a == PauseMenu.Action.Camp) { repositionReturnPhase = null; ShowCover(); }
                     else if (a == PauseMenu.Action.Mode) ToggleCombatMode();
-                    else if (a == PauseMenu.Action.Quit) { ShowCover(); QuitGame(); }   // 二次确认后才会走到这里
+                    else if (a == PauseMenu.Action.Replace) BeginInGameReposition();
+                    else if (a == PauseMenu.Action.Quit) { repositionReturnPhase = null; ShowCover(); QuitGame(); }   // 二次确认后才会走到这里
                 };
             }
             if (result) result.OnPick += a =>
@@ -453,7 +461,7 @@ namespace WarTable.Game
             CampaignMode = false;
             SkirmishMode = false; skirmishBlocks.Clear();
             LeaveLan();
-            if (skirmish) { skirmish.Show(false); skirmish.ClearLifeSize(true); }
+            if (skirmish) skirmish.Show(false);
             if (deployGrid) deployGrid.Show(false);
             view.Clear();
             if (sound) sound.StopBattle();
@@ -477,6 +485,20 @@ namespace WarTable.Game
             if (board) board.gameObject.SetActive(false);
         }
 
+        /// <summary>12-18：局内从暂停菜单触发重新定位沙盘，摆完桌后无缝恢复到原阶段。</summary>
+        void BeginInGameReposition()
+        {
+            if (!tray) return;
+            if (Now != Phase.Place) repositionReturnPhase = Now;
+            SetScaleMode(TrayRig.ScaleMode.Table, true);
+            tray.Unplace();
+            setupDone = false;
+            placedCue = false;
+            Now = Phase.Place;
+            if (sound) sound.Cue("page");
+            Debug.Log("[WT-IN] in-game-reposition from=" + repositionReturnPhase);
+        }
+
         void SyncSceneLights(bool coverVisible)
         {
             foreach (var l in FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None))
@@ -484,8 +506,12 @@ namespace WarTable.Game
                 if (!l || l.type == LightType.Directional) continue;
                 bool underCover = cover && l.transform.IsChildOf(cover.transform);
                 bool underTitan = l.name.StartsWith("Titan", System.StringComparison.Ordinal);
+                bool underLibrary = library && l.transform.IsChildOf(library.transform);
+                bool isDeskLight = l.name.StartsWith("Desk", System.StringComparison.Ordinal) || (l.transform.parent && l.transform.parent.name == "DeskSet");
                 if (underCover || underTitan)
                     l.enabled = coverVisible;
+                else if ((underLibrary || isDeskLight) && !coverVisible && !(library && library.IsOpen))
+                    l.enabled = false;
             }
         }
 
@@ -551,6 +577,7 @@ namespace WarTable.Game
 
         public void Begin()
         {
+            lanConfirmUntil = 0f;
             campaignTitan = null; windup = bossSkin = false;
             SyncDesktopRenderScale();
             ViewClear.Board = board;
@@ -572,14 +599,16 @@ namespace WarTable.Game
             if (camp) Campaign.Expedition.Restore(campaign.Run, plan.Blocks, terrain);
             var (b, _) = Scenario.SetupBattle(armies, null, seed, deployDist, double.PositiveInfinity, "open", "xs", plan, terrain);
             if (camp) campaign.AfterSetup(b, plan.Blocks);
-            if (skirmish) { skirmish.Show(SkirmishMode); if (!SkirmishMode) skirmish.ClearLifeSize(true); }
+            if (skirmish) skirmish.Show(SkirmishMode);
             if (tutorial) tutorial.Stop();   // 摆放教学结束，布阵与观战提示由 HUD 显示。
             // 12-15 肉鸽教学：第 1 章前 5 层固定手动指挥，每仗教一项（见 Tutorial.BeginLesson）
             bool lessonBattle = camp && !Tutorial.CampaignDone && campaign.Run != null && campaign.Run.chapter == 0
                 && campaign.Current != null && campaign.Current.layer < 5;
-            bool manual = Settings.ManualCombat || lessonBattle || LanSession.Linked;   // 局域网对战两边都是真人指挥
+            // 12-18：从主菜单主动点击「教学」进入时，强制开启手动指挥并拉起 5 步实战引导，不再受默认自动作战开关屏蔽
+            bool tutorialBattle = menu && menu.StartedBy == MenuCover.Action.Tutorial;
+            bool manual = Settings.ManualCombat || lessonBattle || tutorialBattle || LanSession.Linked;   // 局域网对战两边都是真人指挥
             if (lessonBattle && tutorial) tutorial.BeginLesson(mr && mr.Active, campaign.Current.layer);
-            if (manual && b.Moba != null && tutorial && !Tutorial.Done && !tutorial.Active) tutorial.Begin(mr && mr.Active);   // 12-15：手动指挥的推塔首局恢复 5 步实战引导
+            if (manual && b.Moba != null && tutorial && (!Tutorial.Done || tutorialBattle) && !tutorial.Active) tutorial.Begin(mr && mr.Active);   // 手动指挥或教学局开启 5 步实战引导
             b.Deploying = true;
             if (b.Moba != null)
             {
@@ -593,7 +622,7 @@ namespace WarTable.Game
                 if (camp) campaign.StartClock(plan.Blocks);
                 Battle.Deploying = false;
                 Now = Phase.Fight;
-                if (skirmish) skirmish.Show(false);   // 开战后收起兵匣（真人大小的那位留着看）
+                if (skirmish) skirmish.Show(false);   // 开战后收起左右兵匣
                 if (deployGrid) deployGrid.Show(false);
                 fightTime = 0;
                 if (field) field.Clear();
@@ -633,6 +662,11 @@ namespace WarTable.Game
             Now = Phase.Deploy;
             DeployRemaining = AutoStartDelay;
             acc = 0; drawSlow = 1f;
+            if (autoStartLan && SkirmishMode)
+            {
+                autoStartLan = false;
+                ToggleLan();
+            }
         }
 
         void Update()
@@ -672,7 +706,13 @@ namespace WarTable.Game
                         {
                             coverLeaveUntil = -1f;
                             if (tray) { tray.Armed = false; tray.EasyMove = false; }
-                            if (CampaignMode && campaign) { Now = Phase.Camp; if (tutorial) tutorial.Stop(); campaign.Enter(this); if (cover) cover.SetActive(false); }
+                            if (repositionReturnPhase is { } retPhase)
+                            {
+                                repositionReturnPhase = null;
+                                Now = retPhase;
+                                if (retPhase == Phase.Camp && campaign && campaign.Map) campaign.Map.Live = true;
+                            }
+                            else if (CampaignMode && campaign) { Now = Phase.Camp; if (tutorial) tutorial.Stop(); campaign.Enter(this); if (cover) cover.SetActive(false); }
                             else Begin();
                         }
                     }
@@ -692,13 +732,14 @@ namespace WarTable.Game
 
             if (deck)
             {
-                // 指挥台：调整沙盘时大按钮是“放好了”，布阵时是“开战”，MOBA 战斗期切为天剑圣晶；MOBA 结算期隐藏底部指挥台以免闪回 5 时代小人
+                // 指挥台：调整沙盘时大按钮是“放好了”，布阵时是“开战”，MOBA 战斗期切为天剑圣晶；结算期（Phase.Over）统一隐藏底部指挥台不与结算板抢焦点
                 bool isMoba = Battle?.Moba != null;
-                bool inGame = Now == Phase.Deploy || Now == Phase.Fight || (Now == Phase.Over && !isMoba);
+                bool inGame = Now == Phase.Deploy || Now == Phase.Fight;
                 deck.show = !Paused && !armoryOpen && (inGame || SetupPending);
                 bool manualCmd = Command != null && !Command.Automatic;
                 deck.mobaMode = isMoba && (Now == Phase.Deploy || (Now == Phase.Fight && manualCmd));
-                deck.main = SetupPending ? ConsoleDeck.Main.Ready : Now == Phase.Deploy && !switching && (CampaignMode || !tutorial || tutorial.AllowFight) ? ConsoleDeck.Main.Fight : ConsoleDeck.Main.None;
+                // 联机 1v1 搜索对手期间隐藏「击鼓开战」大鼓，避免误导玩家拍鼓后被弹窗拒绝
+                deck.main = SetupPending ? ConsoleDeck.Main.Ready : Now == Phase.Deploy && !switching && !LookingForPeer && (CampaignMode || !tutorial || tutorial.AllowFight) ? ConsoleDeck.Main.Fight : ConsoleDeck.Main.None;
                 deck.eraLive = !switching && !CampaignMode && (SetupPending || Now == Phase.Deploy || Now == Phase.Over);   // 战役固定中古；保留 5 时代风格切换
                 deck.hideEras = CampaignMode || Now == Phase.Fight;
                 deck.modeLive = inGame && !(stage && stage.Switching);
@@ -766,10 +807,11 @@ namespace WarTable.Game
             if (orders) orders.Tick(manualOrders && (Now == Phase.Deploy || Now == Phase.Fight) && !Paused, manualOrders && Now == Phase.Fight && !blocked && !(tray && tray.Grabbing));
             if (Battle == null) return;
             TickLanLobby();
-            if (!Paused && Now == Phase.Deploy && Command.Automatic)
+            if (!Paused && Now == Phase.Deploy && Command.Automatic && !SkirmishMode)
             {
                 // Give the player another full window after moving a squad or the board.
-                if (Command.Pinch.Drawing || (tray && (tray.Grabbing || tray.Sliding)) || switching || deployGrid && deployGrid.Captures)
+                if (LookingForPeer || (SkirmishMode && skirmish && skirmish.Captures) ||
+                    Command.Pinch.Drawing || (tray && (tray.Grabbing || tray.Sliding)) || switching || (deployGrid && deployGrid.Captures))
                     DeployRemaining = AutoStartDelay;
                 else if (!blocked && !(stage && stage.Switching))
                 {
@@ -987,6 +1029,7 @@ namespace WarTable.Game
             if (Battle.Winner.HasValue && Now == Phase.Fight)   // 11-10：没有练习局了，第一局就分胜负
             {
                 Now = Phase.Over;
+                if (skirmish) skirmish.Show(false);   // 结算态收起左右兵匣，让结算羊皮纸清爽独占视觉焦点
                 if (Lan && LanSession.Fighting) Lan.EndFight();   // 局域网：停锁步，连接留着可以再来一局
                 if (view && view.mobaView)
                 {
@@ -1472,6 +1515,11 @@ namespace WarTable.Game
         public void StartFight()
         {
             if (Now != Phase.Deploy || Command == null || switching) return;
+            if (LookingForPeer)
+            {
+                Command.Say(Loc.Current == Loc.Lang.Zh ? "请先取消联机搜索再单机开战" : "Cancel LAN search to start a solo battle");
+                return;
+            }
             if (SkirmishMode && LanSession.Linked)
             {
                 // 局域网：击鼓 = 就位 / 取消就位；两边都就位后由主机发令开战（OnLanStarted）

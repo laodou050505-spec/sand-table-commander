@@ -860,7 +860,8 @@ namespace WarTable.Game
                 ped.gameObject.SetActive(false); // 默认关闭，避免未激活的切换排闪回遮挡 leftPod
                 var hit = Node("Hit", ped); hit.localPosition = new Vector3(0f, FigTop, 0f);
                 eraBtn[i] = new PokeButton { t = hit, radius = EraR * 1.2f };
-                eraLabel[i] = Plate("EraLabel_" + i, leftPod, new Vector3(-((Settings.Eras - 1 - i) * EraStep), LipY, LipZ));
+                eraLabel[i] = Plate("EraLabel_" + i, leftPod, new Vector3(-((Settings.Eras - 1 - i) * EraStep), LipY + 0.001f, LipZ - 0.001f));
+                if (eraLabel[i]) eraLabel[i].transform.parent.localScale = new Vector3(1.18f, 1.24f, 1f);
                 var pf = game && game.view ? game.view.PrefabFor(i, eraTroops[Mathf.Min(i, eraTroops.Length - 1)]) : null;
                 if (!pf) continue;
                 var holder = Node("Fig", ped); holder.localScale = Vector3.one * FigScale; holder.localRotation = Quaternion.Euler(0f, 180f, 0f);
@@ -1483,7 +1484,12 @@ namespace WarTable.Game
                     if (eraLabel[i])
                     {
                         eraLabel[i].gameObject.SetActive(tex);
-                        if (tex) { float lum = cur ? 1f : eraLive ? 0.72f : 0.42f; SetLab(eraLabel[i], tex, new Color(lum, lum, lum, 1f)); }
+                        if (tex)
+                        {
+                            // 提亮底部 5 时代标签（选中明金、其余清晰暖白），彻底解决暗灰糊成细线问题
+                            var lc = cur ? new Color(1.0f, 0.90f, 0.62f, 1f) : eraLive ? new Color(0.92f, 0.92f, 0.90f, 1f) : new Color(0.55f, 0.55f, 0.55f, 1f);
+                            SetLab(eraLabel[i], tex, lc);
+                        }
                     }
                     if (b.Pressed)
                     {
@@ -1508,7 +1514,14 @@ namespace WarTable.Game
                     var c = imm ? new Color(0.85f, 0.6f, 0.2f) : room ? new Color(0.22f, 0.72f, 0.56f) : new Color(0.25f, 0.5f, 0.85f);
                     Tint(modeCapR, c * (modeLive ? 1f : 0.45f), c * (modeBtn.Hover && modeLive ? 0.8f : 0.2f));
                     var tex = imm ? (zh ? tableZh : tableEn) : (zh ? immerseZh : immerseEn);
-                    if (modeLabel) { modeLabel.gameObject.SetActive(tex); if (tex) SetLab(modeLabel, tex, Color.white); }
+                    // 常规沙盘使用文字铭牌。推塔模式的徽记未设贴图时会遮成白块。
+                    if (modeIconR && modeIconR.gameObject.activeSelf) modeIconR.gameObject.SetActive(false);
+                    if (modeLabel)
+                    {
+                        modeLabel.gameObject.SetActive(tex);
+                        // 提高亲临/沙盘斜牌文字明金对比度，消除强反光泛白看不清
+                        if (tex) SetLab(modeLabel, tex, new Color(1f, 0.90f, 0.62f, 1f));
+                    }
                     if (modeBtn.Pressed) { PinchConsumedThisFrame = true; if (game.sound) game.sound.Cue("stamp"); Debug.Log("[WT-IN] deck-mode"); OnMode?.Invoke(); }
                     Captures |= modeBtn.Hover;
                 }

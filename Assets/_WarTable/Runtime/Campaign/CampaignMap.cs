@@ -55,7 +55,7 @@ namespace WarTable.Campaign
         Image academy;
         readonly Dictionary<string, Text> troopLabels = new();
         static Material print, ledgerPrint;
-        static readonly Vector3 AcademyPos = P(2030, 2060);
+        static readonly Vector3 AcademyPos = P(2030, 2040);
         public Game.WarGame owner;
         bool live;
         public bool Live
@@ -68,7 +68,161 @@ namespace WarTable.Campaign
                 ClearPointer();
                 if (academy) academy.color = live ? Blue : Ink;
                 if (paper && run != null) RefreshOob();
+                SyncOverlayVisibility();
             }
+        }
+
+        /// <summary>同步悬浮编成表与悬浮军旗的显隐：摆沙盘预览、暂停菜单打开及弹三选一卡片（战争学院/战利品/补给等）期间自动收起，防止穿插遮挡。</summary>
+        void SyncOverlayVisibility()
+        {
+            bool paused = owner && owner.Paused;
+            bool showLedger = live && !paused;
+            if (ledger && ledger.gameObject.activeSelf != showLedger)
+                ledger.gameObject.SetActive(showLedger);
+            bool showChoices = (live || moveT >= 0f) && !paused;
+            foreach (var v in nodes)
+                if (v.choice && v.choice.gameObject.activeSelf != showChoices)
+                    v.choice.gameObject.SetActive(showChoices);
+            // 近边左右指挥案头：进入战役地图/补给站/选卡全阶段常驻，填补近边木框空档并在补给期提供实时军情（摆桌预览与暂停时隐藏）
+            bool showWings = paper && paper.gameObject.activeInHierarchy && (!owner || owner.Now == Game.WarGame.Phase.Camp) && !paused;
+            if (nearWingRoot && nearWingRoot.gameObject.activeSelf != showWings)
+                nearWingRoot.gameObject.SetActive(showWings);
+        }
+
+        Transform nearWingRoot;
+        Text nearRosterTitle, nearRosterBody, nearIntelTitle, nearIntelBody;
+        string nearWingKey;
+
+        /// <summary>12-18：在战役桌近边左右空白木框建立微倾三联指挥案头（左：实时编成速览，右：已获纹章与军情），与中间章节条呼应且不挡卡片。</summary>
+        void EnsureNearWings()
+        {
+            if (nearWingRoot) return;
+            nearWingRoot = new GameObject("NearCommanderWings").transform;
+            nearWingRoot.SetParent(transform, false);
+            var uiMat = Game.BattleHUD.CreateUIMaterial(false);
+            var uiFont = Game.BattleHUD.LoadUIFont();
+
+            (Text title, Text body) MakeWing(string goName, Vector3 localPos, Vector3 localEuler, Vector2 panelPx, float scale)
+            {
+                var go = new GameObject(goName, typeof(RectTransform), typeof(Canvas));
+                go.transform.SetParent(nearWingRoot, false);
+                var rt = (RectTransform)go.transform;
+                rt.localPosition = localPos;
+                rt.localRotation = Quaternion.Euler(localEuler);
+                rt.localScale = Vector3.one * scale;
+                rt.sizeDelta = panelPx;
+                var cv = go.GetComponent<Canvas>();
+                cv.renderMode = RenderMode.WorldSpace;
+                cv.sortingOrder = 36;
+
+                // 外金边
+                var bd = new GameObject("Border");
+                var brt = bd.AddComponent<RectTransform>(); brt.SetParent(rt, false); brt.sizeDelta = panelPx;
+                var bImg = bd.AddComponent<Image>(); bImg.color = new Color(0.84f, 0.70f, 0.40f, 0.90f); bImg.material = uiMat; bImg.raycastTarget = false;
+
+                // 深藏青底板
+                var bg = new GameObject("Bg");
+                var bgrt = bg.AddComponent<RectTransform>(); bgrt.SetParent(rt, false); bgrt.sizeDelta = panelPx - new Vector2(8f, 8f);
+                var bgImg = bg.AddComponent<Image>(); bgImg.color = new Color(0.06f, 0.085f, 0.145f, 0.93f); bgImg.material = uiMat; bgImg.raycastTarget = false;
+
+                // 顶部标题分隔金线
+                var sep = new GameObject("Sep");
+                var srt = sep.AddComponent<RectTransform>(); srt.SetParent(rt, false);
+                srt.anchoredPosition = new Vector2(0f, panelPx.y * 0.5f - 46f);
+                srt.sizeDelta = new Vector2(panelPx.x - 28f, 2f);
+                var sImg = sep.AddComponent<Image>(); sImg.color = new Color(0.84f, 0.70f, 0.40f, 0.55f); sImg.material = uiMat; sImg.raycastTarget = false;
+
+                // 标题文字
+                var tGo = new GameObject("Title");
+                var trt = tGo.AddComponent<RectTransform>(); trt.SetParent(rt, false);
+                trt.anchoredPosition = new Vector2(0f, panelPx.y * 0.5f - 24f);
+                trt.sizeDelta = new Vector2(panelPx.x - 24f, 36f);
+                var tTxt = tGo.AddComponent<Text>();
+                tTxt.font = uiFont; tTxt.fontSize = 24; tTxt.fontStyle = FontStyle.Bold;
+                tTxt.alignment = TextAnchor.MiddleCenter; tTxt.color = new Color(0.95f, 0.84f, 0.54f, 1f);
+                tTxt.material = uiMat; tTxt.raycastTarget = false;
+
+                // 正文信息区
+                var bGo = new GameObject("Body");
+                var bodyRt = bGo.AddComponent<RectTransform>(); bodyRt.SetParent(rt, false);
+                bodyRt.anchoredPosition = new Vector2(0f, -20f);
+                bodyRt.sizeDelta = new Vector2(panelPx.x - 32f, panelPx.y - 62f);
+                var bTxt = bGo.AddComponent<Text>();
+                bTxt.font = uiFont; bTxt.fontSize = 20; bTxt.lineSpacing = 1.18f;
+                bTxt.alignment = TextAnchor.UpperLeft; bTxt.color = new Color(0.93f, 0.90f, 0.82f, 1f);
+                bTxt.supportRichText = true;
+                bTxt.material = uiMat; bTxt.raycastTarget = false;
+                bTxt.resizeTextForBestFit = true; bTxt.resizeTextMinSize = 14; bTxt.resizeTextMaxSize = 21;
+
+                return (tTxt, bTxt);
+            }
+
+            // 注意：CampaignMap 自身已绕 Y 旋转 180°，+X 为玩家右手，-X 为玩家左手，-Z 为近边（玩家侧）
+            // 12-18：微幅内收并抬高倾角至 50°、紧凑高度，确保自然俯视下三联案头全部内容 100% 完整落入视野不裁底边
+            float wz = -PH * 0.5f + 0.008f;
+            (nearRosterTitle, nearRosterBody) = MakeWing("NearLeftRoster",
+                new Vector3(-0.455f, 0.082f, wz), new Vector3(50f, -6f, 0f), new Vector2(445f, 178f), 0.00050f);
+            (nearIntelTitle, nearIntelBody) = MakeWing("NearRightIntel",
+                new Vector3(0.525f, 0.082f, wz), new Vector3(50f, 6f, 0f), new Vector2(395f, 178f), 0.00050f);
+        }
+
+        void OnEnable() { Loc.Changed += OnLangChanged; }
+        void OnDisable() { Loc.Changed -= OnLangChanged; }
+
+        /// <summary>运行时切换语言时即时重绘整张地图（含远端编成表、节点旗标与近边左右指挥案头），杜绝中英混杂。</summary>
+        void OnLangChanged()
+        {
+            nearWingKey = null;
+            if (run != null && paper != null && isActiveAndEnabled) Build(run, muster);
+        }
+
+        void RefreshNearWings()
+        {
+            EnsureNearWings();
+            if (run == null || !nearRosterBody || !nearIntelBody) return;
+            bool zh = Loc.Current == Loc.Lang.Zh;
+            int totFit = run.Total(run.roster), totWnd = run.Total(run.wounded), totDep = muster.Sum(t => t.n);
+            string k = Key((int)Loc.Current, totFit, totWnd, totDep, run.cap, run.crystals, run.relics.Count, run.chapter, run.at, run.difficulty, run.outposts);
+            if (k == nearWingKey) return;
+            nearWingKey = k;
+
+            nearRosterTitle.text = zh ? $"我军实时编成（出战 {totDep}/{run.cap}）" : $"ARMY ROSTER ({totDep}/{run.cap})";
+            var lines = new System.Text.StringBuilder();
+            int shown = 0;
+            foreach (var id in Troops)
+            {
+                if (!run.unlocked.Contains(id)) continue;
+                int fit = run.Get(run.roster, id), wnd = run.Get(run.wounded, id);
+                string nm = CampaignBriefing.Troop(run, id);
+                string wStr = wnd > 0 ? (zh ? $" <color=#f08870>伤{wnd}</color>" : $" <color=#f08870>W{wnd}</color>") : "";
+                lines.Append(shown % 2 == 1 ? "   |   " : (shown > 0 ? "\n" : ""));
+                lines.Append($"<color=#f2dfa6>{nm}</color> {fit}{wStr}");
+                shown++;
+            }
+            if (shown == 0) lines.Append(zh ? "暂无在营部队" : "No active troops");
+            nearRosterBody.text = lines.ToString();
+
+            nearIntelTitle.text = zh ? "征程纹章 · 军情" : "RELICS & INTEL";
+            var rsb = new System.Text.StringBuilder();
+            if (run.relics.Count > 0)
+            {
+                int nShow = Mathf.Min(run.relics.Count, 4);
+                for (int i = 0; i < nShow; i++)
+                {
+                    var rid = run.relics[i];
+                    if (Relics.Names.TryGetValue(rid, out var rn))
+                        rsb.Append(i > 0 ? "\n" : "").Append("★ <color=#f2dfa6>").Append(zh ? rn.zh : rn.en).Append("</color>");
+                }
+                if (run.relics.Count > nShow)
+                    rsb.Append(zh ? $"\n…另含 {run.relics.Count - nShow} 枚纹章" : $"\n…+{run.relics.Count - nShow} more relics");
+            }
+            else
+            {
+                rsb.Append(zh
+                    ? $"<color=#d8cfa8>尚未装备纹章</color>\n· 军械库/精英战可获强力纹章\n· 当前难度：第 {run.difficulty + 1} 级 · 已夺据点 {run.outposts}\n· 星晶可用于治疗、招募、晋升与扩编"
+                    : $"<color=#d8cfa8>No relics equipped yet</color>\n· Visit Armory or Elite nodes for relics\n· Difficulty Tier {run.difficulty + 1} · Outposts {run.outposts}\n· Spend crystals on heal, recruit & cap");
+            }
+            nearIntelBody.text = rsb.ToString();
         }
 
         MeshRenderer paper;
@@ -87,8 +241,8 @@ namespace WarTable.Campaign
         // ── 立起来的编成表（像素，裁自底图）：左右留一点藏青边，上下到纸边
         const float MapBottom = 2012, LX0 = 40, LX1 = 3032, LY0 = 2000, LY1 = 2548;
         static Vector3 LedgerCenter => P((LX0 + LX1) / 2, (LY0 + LY1) / 2, 0);
-        /// <summary>立起来的编成表在半透明队列里排在地图所有东西之后（它浮在地图前上方，纸不写深度）。</summary>
-        const int LQPaper = CampaignArt.QCard + 10, LQInk = CampaignArt.QCard + 16;
+        /// <summary>编成表渲染队列排在地图元素之上（QTop=3030），但严格低于弹出三选一立牌（QCard=3040），杜绝卡片被反盖截断。</summary>
+        const int LQPaper = CampaignArt.QTop + 2, LQInk = CampaignArt.QTop + 5;
         Transform ledger, sheet;
         bool onLedger, lastOnLedger;
         static readonly Dictionary<Texture, Material> ledgerMats = new();
@@ -119,8 +273,8 @@ namespace WarTable.Campaign
 
         /// <summary>玩家眼睛：头显里是头，编辑器里是预览相机。</summary>
         public Transform Eye => mr && mr.Active && mr.cam ? mr.cam.transform : editorCam ? Game.FlyCam.View(editorCam).transform : Camera.main ? Camera.main.transform : null;
-        /// <summary>近侧空出来的那条（原来印编成表的地方）中点，世界坐标；BattleHUD 把章节 / 暂停面板摆在这上面。</summary>
-        public Vector3 NearBandWorld => transform.TransformPoint(new Vector3(0, 0, -PH / 2 - 0.035f));   // 纸的近边再往外一点（木框上方）
+        /// <summary>近侧空出来的那条（原来印编成表的地方）中点，世界坐标；略抬并微内收，使中栏与「暂停/退出」完整落入视野不裁底边。</summary>
+        public Vector3 NearBandWorld => transform.TransformPoint(new Vector3(0f, 0.024f, -PH / 2f + 0.006f));
         public Transform Ledger => ledger;
 
         /// <summary>编成表浮在地图远边上方，整块转向眼睛（纸面法线指着人、字头朝上）；离得越远放得越大。</summary>
@@ -129,11 +283,11 @@ namespace WarTable.Campaign
             if (!ledger) return;
             var e = Eye;
             bool headset = mr && mr.Active;
-            var local = new Vector3(0, headset ? 0.2f : 0.3f, PH / 2 + 0.03f);
+            var local = new Vector3(0, headset ? 0.23f : 0.31f, PH / 2 + 0.04f);
             var pos = transform.TransformPoint(local);
             float k = transform.lossyScale.x;
             float dist = e ? Vector3.Distance(e.position, pos) / Mathf.Max(k, 1e-3f) : 1.2f;
-            float s = headset ? Mathf.Clamp(dist * 0.62f, 0.55f, 1f) : Mathf.Lerp(0.68f, 1.05f, Mathf.InverseLerp(0.85f, 1.85f, dist));
+            float s = headset ? Mathf.Clamp(dist * 0.72f, 0.65f, 1.08f) : Mathf.Lerp(0.72f, 1.08f, Mathf.InverseLerp(0.85f, 1.85f, dist));
             ledger.localScale = Vector3.one * s;
             ledger.position = pos;
             if (e)
@@ -144,7 +298,11 @@ namespace WarTable.Campaign
             else ledger.localRotation = Quaternion.Euler(-90f, 0f, 0f);
         }
 
-        void LateUpdate() { if (paper) PlaceLedger(); }
+        void LateUpdate()
+        {
+            if (paper) PlaceLedger();
+            SyncOverlayVisibility();
+        }
 
         /// <summary>射线打到立起来的编成表上：返回编成表纸面上的点（和地图同一套 P 坐标）。</summary>
         bool LedgerHit(Ray ray, out Vector3 p)
@@ -169,6 +327,7 @@ namespace WarTable.Campaign
                 if (edge.f && edge.f.sharedMesh) Destroy(edge.f.sharedMesh);
             if (moveLineF && moveLineF.sharedMesh) Destroy(moveLineF.sharedMesh);
             foreach (Transform c in transform) Destroy(c.gameObject);
+            nearWingRoot = null; nearRosterTitle = nearRosterBody = nearIntelTitle = nearIntelBody = null; nearWingKey = null;
             nodes.Clear(); edges.Clear(); cells.Clear(); capKey = crysKey = relicKey = null; ClearPointer(); moveT = -1f;
             if (!CampaignArt.Ready) return;
             // 纸
@@ -255,7 +414,7 @@ namespace WarTable.Campaign
         void BuildLabels()
         {
             if (!print) print = new Material(Game.BattleHUD.CreateUIMaterial()) { renderQueue = CampaignArt.QPaper + 3 };
-            if (!ledgerPrint) ledgerPrint = new Material(Game.BattleHUD.CreateUIMaterial()) { renderQueue = LQPaper + 3 };
+            if (!ledgerPrint) ledgerPrint = new Material(Game.BattleHUD.CreateUIMaterial()) { renderQueue = LQPaper + 1 };
             RectTransform MakeCanvas(string name, Transform parent)
             {
                 var go = new GameObject(name, typeof(RectTransform), typeof(Canvas));
@@ -298,11 +457,26 @@ namespace WarTable.Campaign
             string chapter = CampaignBriefing.Chapter(run.chapter);
             Label(Paper("Chapter", 628, 132, 1080, 148, Ink, mapRoot),
                 zh ? $"第 {run.chapter + 1} 章   ·   {chapter}" : $"CHAPTER {run.chapter + 1}   ·   {chapter}", 77, Gold);
-            academy = Paper("Academy", 2030, 2060, 484, 76, Live ? Blue : Ink);
-            Label(academy, zh ? "战争学院   〉" : "ACADEMY   >", 43, Ivory);
+            // 微微上抬战争学院徽标（y=2024）留出干净边缝不压表框；同时加高表头格高至 58px 消除英文列名挤线
+            academy = Paper("Academy", 2030, 2024, 484, 66, Live ? Blue : Ink);
+            Label(academy, zh ? "战争学院   〉" : "ACADEMY   >", 41, Ivory);
             troopLabels.Clear();
             for (int i = 0; i < Troops.Length; i++)
-                troopLabels[Troops[i]] = Label(Paper(Troops[i], OobCols[i], 2188, 211, 47, Ink), "", 30, Ivory);
+                troopLabels[Troops[i]] = Label(Paper(Troops[i], OobCols[i], 2188, 214, 58, Ink), "", 32, Ivory);
+        }
+
+        /// <summary>英文编成表表头采用简洁短兵种名（去掉 Kingdom / Border 等冗长前缀），防止宽窄列内挤成糊白线。</summary>
+        static string ShortTroopHeader(string full)
+        {
+            if (Loc.Current == Loc.Lang.Zh || string.IsNullOrEmpty(full)) return full;
+            string s = full.Trim();
+            foreach (var p in new[] { "Kingdom ", "Border ", "Royal ", "Imperial ", "Heavy " })
+                if (s.StartsWith(p, System.StringComparison.OrdinalIgnoreCase) && s.Length > p.Length + 2)
+                { s = s.Substring(p.Length); break; }
+            if (s.Equals("Crossbowman", System.StringComparison.OrdinalIgnoreCase)) return "Crossbow";
+            if (s.Equals("Halberdier", System.StringComparison.OrdinalIgnoreCase)) return "Halberd";
+            if (s.Equals("Swordsman", System.StringComparison.OrdinalIgnoreCase)) return "Swords";
+            return s;
         }
 
         static string Key(params int[] a) => string.Join(",", a);
@@ -313,6 +487,13 @@ namespace WarTable.Campaign
             if (run == null || paper == null) return;
             var reach = new HashSet<int>(run.Reachable().Select(n => n.id));
             var path = Path();
+            // 同层多面悬浮军旗按前后位置（本地 +Z 朝远处）分配温和阶梯高度（每级 +2.2cm），错开牌面且不挡上方编成表或拦截后排射线
+            var openOrder = nodes.Where(v => reach.Contains(v.n.id) && moveT < 0f)
+                                 .OrderBy(v => v.root.localPosition.z).ToList();
+            var liftById = new Dictionary<int, float>();
+            for (int oi = 0; oi < openOrder.Count; oi++)
+                liftById[openOrder[oi].n.id] = oi * 0.022f;
+
             foreach (var v in nodes)
             {
                 bool done = v.n.done;
@@ -321,13 +502,15 @@ namespace WarTable.Campaign
                 if (done) v.mark = CampaignArt.Flat(v.root, v.n.kind is NodeKind.Supply or NodeKind.Armory or NodeKind.Ruins ? "check" : "cross", SymH(v.n) * 0.85f, Pencil, new Vector3(0, 0.001f, 0), v.n.id * 31 % 40 - 20, CampaignArt.QTop);
                 bool open = reach.Contains(v.n.id) && moveT < 0f;
                 v.ring.gameObject.SetActive(open);
+                float lift = liftById.TryGetValue(v.n.id, out var lv) ? lv : 0f;
                 // 悬浮军旗：能去的节点才有；点选范围 = 地上棋子 + 军旗
-                if (open && !v.choice) v.choice = MapChoice.Build(v.root, run, v.n, scenery, () => Eye);
+                if (open && !v.choice) v.choice = MapChoice.Build(v.root, run, v.n, scenery, () => Eye, lift);
+                else if (open && v.choice) v.choice.SetLift(lift);
                 else if (!open && v.choice && moveT < 0f) { Destroy(v.choice.gameObject); v.choice = null; }
                 v.token = null;
                 if (v.choice)
                 {
-                    var box = MapChoice.HitBox; box.center += v.root.localPosition;
+                    var box = MapChoice.HitBoxAt(lift); box.center += v.root.localPosition;
                     if (v.ground.HasValue) box.Encapsulate(v.ground.Value);
                     v.token = box;
                 }
@@ -359,6 +542,7 @@ namespace WarTable.Campaign
             if (moveT < 0f) marker.localPosition = (run.at >= 0 ? NodePos(run.Node(run.at)) : StartPos) + new Vector3(0f, 0f, -0.045f);
             moveLine.gameObject.SetActive(false);
             RefreshOob();
+            SyncOverlayVisibility();
         }
 
         /// <summary>走过的节点（按顺序）：从起点一路连到现在的位置。存档里没记路径，按“已完成且相连”往回推。</summary>
@@ -390,7 +574,7 @@ namespace WarTable.Campaign
                 if (key == c.lastKey) continue;
                 c.lastKey = key;
                 var label = troopLabels[c.id];
-                label.text = CampaignBriefing.Troop(run, c.id);
+                label.text = ShortTroopHeader(CampaignBriefing.Troop(run, c.id));
                 label.color = tier != 0 ? Gold : open ? Ivory : GoldDim;
                 foreach (var t in new[] { c.fit, c.wound, c.dep }) if (t) Destroy(t.gameObject);
                 int i = System.Array.IndexOf(Troops, c.id); float x = OobCols[i];
@@ -406,10 +590,11 @@ namespace WarTable.Campaign
                 c.wound = CampaignArt.Number(oobRoot, wnd > 0 ? wnd.ToString() : "-", 0.022f, wnd > 0 ? Wound : GoldDim, true, 0.5f, LQInk); c.wound.localPosition = P(x, RowWound, 0.002f);
                 c.dep = CampaignArt.Number(oobRoot, dep.ToString(), 0.028f, dep > 0 ? Gold : GoldDim, true, 0.5f, LQInk); c.dep.localPosition = P(x, RowDeploy, 0.002f);
             }
+            // 右侧羊皮纸上的数值采用深墨蓝/深红加粗放大，并给左侧标签/纹章槽加深对比，防止在头显白底上发虚
             string ck = Key(tot, run.cap);
-            if (ck != capKey) { capKey = ck; if (capNum) Destroy(capNum.gameObject); capNum = CampaignArt.Number(oobRoot, tot + "/" + run.cap, 0.028f, tot > 0 ? Blue : Red, true, 1f, LQInk); capNum.localPosition = P(SideR, (SideRows[0] + SideRows[1]) / 2, 0.002f); }
+            if (ck != capKey) { capKey = ck; if (capNum) Destroy(capNum.gameObject); capNum = CampaignArt.Number(oobRoot, tot + "/" + run.cap, 0.032f, tot > 0 ? Ink : Red, true, 1f, LQInk); capNum.localPosition = P(SideR, (SideRows[0] + SideRows[1]) / 2, 0.002f); }
             string kk = Key(run.crystals);
-            if (kk != crysKey) { crysKey = kk; if (crysNum) Destroy(crysNum.gameObject); crysNum = CampaignArt.Number(oobRoot, run.crystals.ToString(), 0.028f, Blue, true, 1f, LQInk); crysNum.localPosition = P(SideR, (SideRows[1] + SideRows[2]) / 2, 0.002f); }
+            if (kk != crysKey) { crysKey = kk; if (crysNum) Destroy(crysNum.gameObject); crysNum = CampaignArt.Number(oobRoot, run.crystals.ToString(), 0.032f, Ink, true, 1f, LQInk); crysNum.localPosition = P(SideR, (SideRows[1] + SideRows[2]) / 2, 0.002f); }
             string rk = string.Join(",", run.relics);
             if (rk != relicKey)
             {
@@ -418,6 +603,7 @@ namespace WarTable.Campaign
                 for (int i = 0; i < run.relics.Count && i < 7; i++)
                     CampaignArt.Flat(relicRoot, "badge_" + run.relics[i], 0.026f, Color.white, P((SideL + SideR) / 2 + (i - 3) * 84, SideRows[2] + 128, 0.002f), 0, LQInk);   // 和底图上七个圈对齐
             }
+            RefreshNearWings();
         }
 
         public bool Moving => moveT >= 0f;
@@ -581,7 +767,7 @@ namespace WarTable.Campaign
                 moveLine.gameObject.SetActive(true);
                 moveLineF.sharedMesh = CampaignArt.Strip(moveLineF.sharedMesh, new[] { s + Vector3.up * 0.0003f, e + Vector3.up * 0.0003f }, 0.008f, 0.05f);
                 marker.localPosition = Vector3.Lerp(moveFrom, to, k) + new Vector3(0f, 0.004f * Mathf.Sin(k * Mathf.PI), -0.045f);
-                if (moveT >= 1.25f) { var n = moving; moveT = -1f; moving = null; OnPick?.Invoke(n); }
+                if (moveT >= 1.25f) { var n = moving; moveT = -1f; moving = null; SyncOverlayVisibility(); OnPick?.Invoke(n); }
                 return;
             }
             if (!Live || owner && owner.pause && owner.pause.Captures) { ClearPointer(); return; }

@@ -20,7 +20,8 @@ namespace WarTable.Game
         public WarGame game;
 
         const float Cell = 12f;   // 一格 12 码，正好放下一个 6–8 人的小队
-        const float TrayZ = 0.775f, TrayX0 = 0.45f, Slot = 0.06f, PieceY = 0.012f, PickR = 0.035f;
+        // 近边两角往中间微收（0.36m），保证初期 2~4 支小队完整落在头显平视主视野内，且与中心击鼓大按钮保持安全间距
+        const float TrayZ = 0.775f, TrayX0 = 0.36f, Slot = 0.06f, PieceY = 0.012f, PickR = 0.035f;
         const int PerRow = 5;
 
         class Piece { public BlockPlan b; public Transform root; public Vector3 rest; public FigureRig rig; public MeshRenderer ring; public bool placed; }
@@ -65,10 +66,9 @@ namespace WarTable.Game
             kit = new GameObject("CampaignPrepTray").transform; kit.SetParent(board, false);
             var stone = DeckMat("M_DeckStone"); var gilt = DeckMat("M_DeckGilt");
             var blocks = cmd.MyBlocks.ToList();
-            // 先放玩家右手边（沙盘本地 -x），满 5 枚再放左手边
-            int right = Mathf.Min(blocks.Count, PerRow * 2), left = blocks.Count - right;
-            right = Mathf.Min(right, Mathf.Max(PerRow, (blocks.Count + 1) / 2));
-            left = blocks.Count - right;
+            // 只要有 2 支及以上小队即左右两侧对称分排（与“两侧备战区”引导一致，避免全部偏挤在右下角切出视野）
+            int right = (blocks.Count + 1) / 2;
+            int left = blocks.Count - right;
             foreach (var (side, n) in new[] { (-1, right), (1, left) })
             {
                 if (n <= 0) continue;

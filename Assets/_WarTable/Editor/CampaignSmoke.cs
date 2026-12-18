@@ -174,6 +174,20 @@ namespace WarTable.EditorTools
             while (EditorApplication.timeSinceStartup < until) yield return null;
             Check(c.Cards.Count == 6, "skins page");
             WTCapture.Seat("Logs/ExpeditionSkins.png", 55);
+            // 皮肤和定制页退回军需处，军需处再退回补给站，最后确认能出发。
+            c.Cards.PickIndex(c.Cards.Count - 1);
+            while (c.Cards.Count != 4) yield return null;
+            c.Cards.PickIndex(2);
+            while (c.Cards.Count != 6) yield return null;
+            c.Cards.PickIndex(c.Cards.Count - 1);
+            while (c.Cards.Count != 4) yield return null;
+            c.Cards.PickIndex(3);
+            until = EditorApplication.timeSinceStartup + 4;
+            while (c.Cards.Count != 6 && EditorApplication.timeSinceStartup < until) yield return null;
+            Check(c.Cards.Count == 6, "quartermaster back to supply");
+            c.Cards.PickIndex(5);
+            while (c.Now != CampaignDirector.State.Map) yield return null;
+            Check(c.Map.Live, "depart after shopping");
             game.ShowCover();
             yield return null;
             var stop = CampaignRules.NewRun(17, 40);
@@ -263,6 +277,26 @@ namespace WarTable.EditorTools
             while (game.Now == WarGame.Phase.Place) yield return null;
             Check(!game.CampaignMode && game.Battle.Moba != null && game.view.mobaView.gameObject.activeInHierarchy && !game.view.gateView.gameObject.activeInHierarchy, "demo isolation");
             CheckFigureSizes(game, 2.45f, 2.45f);
+            if (Settings.Era == 0 && BoardLook.Grim)
+            {
+                var roads = game.board.Find("Arena roads");
+                Check(roads && roads.gameObject.activeInHierarchy && !roads.GetComponentInChildren<Collider>() &&
+                      roads.GetComponentsInChildren<MeshFilter>().Count(f => f.sharedMesh.vertexCount > 0) == 2,
+                      "arena grass and stones without collision");
+                var terrain = game.view.terrainCollider;
+                var display = terrain.GetComponent<MeshFilter>().sharedMesh;
+                Check(terrain.sharedMesh == game.view.GetComponent<CampaignScenery>().arena &&
+                      display != terrain.sharedMesh && display.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord0),
+                      "arena road UVs use render mesh only");
+                game.ShowCover();
+                yield return null;
+                Check(!roads.gameObject.activeInHierarchy, "arena details hidden on exit");
+                game.menu.FireAction(MenuCover.Action.Skirmish);
+                while (game.Now == WarGame.Phase.Place) yield return null;
+                Check(game.SkirmishMode && roads.gameObject.activeInHierarchy &&
+                      game.board.Find("Arena roads") == roads && game.Battle.Moba == null,
+                      "skirmish reuses arena roads without towers");
+            }
             CampaignStore.Clear();
         }
     }

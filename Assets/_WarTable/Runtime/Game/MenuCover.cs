@@ -18,7 +18,7 @@ namespace WarTable.Game
     /// </summary>
     public class MenuCover : MonoBehaviour
     {
-        public enum Action { Begin, Settings, Quit, Language, Speed, Dim, Back, Tutorial, Era, EraPick, Replace, Demo, Moba, Skirmish, PieceLib }   // 新动作只能加在最后（预制体 / 场景里按下标存）；12-16 合并同事 Moba / Skirmish 后，棋子库排在最后
+        public enum Action { Begin, Settings, Quit, Language, Speed, Dim, Back, Tutorial, Era, EraPick, Replace, Demo, Moba, Skirmish, PieceLib, Lan1v1 }   // 新动作只能加在最后（预制体 / 场景里按下标存）；12-18 新增 Lan1v1 放在更多玩法二级页
 
         [System.Serializable]
         public class Item
@@ -143,6 +143,7 @@ namespace WarTable.Game
         {
             mpb = new MaterialPropertyBlock();
             if (helm) { helmRest = helm.localPosition; helmRot = helm.localRotation; }
+            UpgradeSubmenus();
             foreach (var it in items) if (it.root) { it.rest = it.root.localPosition; it.restScale = it.root.localScale; it.restRot = it.root.localRotation; }
             charRot = System.Array.ConvertAll(introChars ?? new Transform[0], x => x.localRotation);
             charRotEn = System.Array.ConvertAll(introCharsEn ?? new Transform[0], x => x.localRotation);
@@ -157,8 +158,206 @@ namespace WarTable.Game
             if (introSeal) sealScale = introSeal.localScale;
         }
 
-        Transform modeTagGo;
-        Text modeTagText;
+        Transform modeTagGo, pageHdrGo;
+        Text modeTagText, pageHdrText;
+        readonly System.Collections.Generic.Dictionary<Action, Text> settingBadges = new();
+        bool submenusUpgraded;
+
+        /// <summary>
+        /// 12-18 封面二级菜单升级：
+        /// 1) 在「更多玩法」页（page=3）加入「联机 1v1」并与「返回」组成左 2 右 2 对称布局；
+        /// 2) 为二级页（设置 / 更多玩法）建立顶部简洁页头；
+        /// 3) 为设置页「语言 / 战速 / 暗度」挂载清晰的当前档位数值徽章，避免仅靠 3 颗小点难以识别。
+        /// </summary>
+        void UpgradeSubmenus()
+        {
+            if (submenusUpgraded || items == null) return;
+            submenusUpgraded = true;
+
+            // 1. 「更多玩法」页（page == 3）加入「联机 1v1」，原「返回」移至右下角对称
+            if (!System.Array.Exists(items, i => i.action == Action.Lan1v1))
+            {
+                var p3Back = System.Array.Find(items, i => i.page == 3 && i.action == Action.Back);
+                var p3Moba = System.Array.Find(items, i => i.page == 3 && i.action == Action.Moba);
+                var p3Skir = System.Array.Find(items, i => i.page == 3 && i.action == Action.Skirmish);
+                // 优先克隆同侧（右侧）同尺寸的长条纸片（如设置页的「重新定位」或主菜单的「设置」），锚点与热区天然匹配右侧
+                var tpl = System.Array.Find(items, i => i.page == 1 && i.action == Action.Replace)
+                       ?? System.Array.Find(items, i => i.page == 0 && i.action == Action.Settings)
+                       ?? p3Back;
+                if (tpl != null && tpl.root && p3Back != null && p3Back.root)
+                {
+                    var cloneGo = Instantiate(tpl.root.gameObject, tpl.root.parent, false);
+                    cloneGo.name = "Item_Lan1v1";
+                    var cloneT = cloneGo.transform;
+                    // 右上角与左上角「推塔」对称，原「返回」下移到右下角与左下角「沙盘对战」对称
+                    float rx = p3Back.root.localPosition.x;
+                    float rz = p3Back.root.localPosition.z;
+                    float topY = (p3Moba != null && p3Moba.root ? p3Moba.root.localPosition.y : 0.112f) + 0.018f;
+                    float botY = (p3Skir != null && p3Skir.root ? p3Skir.root.localPosition.y : 0.030f) - 0.012f;
+                    cloneT.localPosition = new Vector3(rx, topY, rz);
+                    cloneT.localRotation = Quaternion.Euler(0f, 0f, 11f);
+                    p3Back.root.localPosition = new Vector3(rx, botY, rz);
+                    p3Back.root.localRotation = Quaternion.Euler(0f, 0f, -8f);
+
+                    GameObject FindMatch(GameObject orig)
+                    {
+                        if (!orig) return null;
+                        int idx = orig.transform.GetSiblingIndex();
+                        return idx >= 0 && idx < cloneT.childCount ? cloneT.GetChild(idx).gameObject : null;
+                    }
+                    Renderer FindMatchR(Renderer orig) => orig ? FindMatch(orig.gameObject)?.GetComponent<Renderer>() : null;
+
+                    var lanItem = new Item
+                    {
+                        action = Action.Lan1v1,
+                        page = 3,
+                        root = cloneT,
+                        hit = tpl.hit,
+                        hitZh = tpl.hitZh,
+                        hitEn = tpl.hitEn,
+                        highlight = FindMatchR(tpl.highlight),
+                        glowZh = FindMatchR(tpl.glowZh),
+                        glowEn = FindMatchR(tpl.glowEn),
+                        zh = FindMatch(tpl.zh),
+                        en = FindMatch(tpl.en),
+                        era = -1
+                    };
+                    if (tpl.hot != null && tpl.hot.Length > 0)
+                    {
+                        var hots = new System.Collections.Generic.List<Renderer>();
+                        foreach (var r in tpl.hot)
+                        {
+                            var nr = FindMatchR(r);
+                            if (nr) hots.Add(nr);
+                            else if (r && r.transform.parent && r.transform.parent.parent == tpl.root)
+                            {
+                                var pChild = FindMatch(r.transform.parent.gameObject);
+                                if (pChild)
+                                {
+                                    int cIdx = r.transform.GetSiblingIndex();
+                                    if (cIdx >= 0 && cIdx < pChild.transform.childCount)
+                                    {
+                                        var cr = pChild.transform.GetChild(cIdx).GetComponent<Renderer>();
+                                        if (cr) hots.Add(cr);
+                                    }
+                                }
+                            }
+                        }
+                        lanItem.hot = hots.ToArray();
+                    }
+
+                    // 替换克隆纸片的普通 / 热态贴图为原生撕边「联机 1v1 / LAN 1V1」
+                    void SwapTex(GameObject holder, string baseRes, string hotRes)
+                    {
+                        if (!holder) return;
+                        var baseTex = Resources.Load<Texture2D>(baseRes);
+                        var hotTex = Resources.Load<Texture2D>(hotRes);
+                        foreach (var r in holder.GetComponentsInChildren<Renderer>(true))
+                        {
+                            if (!r || !r.sharedMaterial) continue;
+                            bool isHotLayer = lanItem.hot != null && System.Array.IndexOf(lanItem.hot, r) >= 0;
+                            var targetTex = isHotLayer ? hotTex : baseTex;
+                            if (!targetTex) continue;
+                            var mat = new Material(r.sharedMaterial);
+                            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", targetTex);
+                            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", targetTex);
+                            r.sharedMaterial = mat;
+                        }
+                    }
+                    SwapTex(lanItem.zh, "Cover6/shard_lan1v1_zh", "Cover6/shard_lan1v1_zh_hot");
+                    SwapTex(lanItem.en, "Cover6/shard_lan1v1_en", "Cover6/shard_lan1v1_en_hot");
+
+                    System.Array.Resize(ref items, items.Length + 1);
+                    items[^1] = lanItem;
+                }
+            }
+
+            // 2. 为设置页（语言 / 战速 / 暗度）挂载清晰当前值徽章
+            var uiMat = BattleHUD.CreateUIMaterial(false);
+            var uiFont = BattleHUD.LoadUIFont();
+            foreach (var it in items)
+            {
+                if (it.page != 1 || !it.root) continue;
+                if (it.action != Action.Language && it.action != Action.Speed && it.action != Action.Dim) continue;
+                var badgeGo = new GameObject("SettingValueBadge");
+                badgeGo.transform.SetParent(it.root, false);
+                var cv = badgeGo.AddComponent<Canvas>();
+                cv.renderMode = RenderMode.WorldSpace;
+                cv.sortingOrder = 58;
+                var rt = badgeGo.GetComponent<RectTransform>();
+                rt.sizeDelta = new Vector2(210f, 44f);
+                // 放在纸片外端下方微偏处，不挡原书法大字，抬头一眼可见当前档位
+                float cx = it.hit.width > 0.01f ? it.hit.center.x : -0.10f;
+                float by = (it.hit.height > 0.01f ? it.hit.yMin : -0.025f) - 0.012f;
+                rt.localPosition = new Vector3(cx, by, 0.004f);
+                rt.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                rt.localScale = Vector3.one * 0.00038f;
+
+                var bg = new GameObject("Bg");
+                var bgrt = bg.AddComponent<RectTransform>();
+                bgrt.SetParent(rt, false);
+                bgrt.sizeDelta = new Vector2(210f, 44f);
+                var img = bg.AddComponent<Image>();
+                img.color = new Color(0.05f, 0.08f, 0.15f, 0.90f);
+                img.material = uiMat;
+                img.raycastTarget = false;
+
+                var bd = new GameObject("Line");
+                var bdrt = bd.AddComponent<RectTransform>();
+                bdrt.SetParent(rt, false);
+                bdrt.anchoredPosition = new Vector2(0f, 20f);
+                bdrt.sizeDelta = new Vector2(196f, 2f);
+                var bdImg = bd.AddComponent<Image>();
+                bdImg.color = new Color(0.86f, 0.72f, 0.42f, 0.85f);
+                bdImg.material = uiMat;
+                bdImg.raycastTarget = false;
+
+                var tg = new GameObject("Txt");
+                var trt = tg.AddComponent<RectTransform>();
+                trt.SetParent(rt, false);
+                trt.sizeDelta = new Vector2(198f, 38f);
+                var txt = tg.AddComponent<Text>();
+                txt.font = uiFont;
+                txt.fontSize = 23;
+                txt.alignment = TextAnchor.MiddleCenter;
+                txt.color = new Color(0.97f, 0.91f, 0.72f, 1f);
+                txt.material = uiMat;
+                txt.raycastTarget = false;
+                txt.resizeTextForBestFit = true;
+                txt.resizeTextMinSize = 15;
+                txt.resizeTextMaxSize = 24;
+                settingBadges[it.action] = txt;
+            }
+        }
+
+        void RefreshSettingBadges()
+        {
+            bool zh = Loc.Current == Loc.Lang.Zh;
+            if (settingBadges.TryGetValue(Action.Language, out var tLang) && tLang)
+                tLang.text = zh ? "语言 · 简体中文" : "LANG · ENGLISH";
+            if (settingBadges.TryGetValue(Action.Speed, out var tSpd) && tSpd)
+            {
+                string[] spZh = { "战速 · 慢速", "战速 · 标准", "战速 · 快速" };
+                string[] spEn = { "SPEED · SLOW", "SPEED · NORMAL", "SPEED · FAST" };
+                tSpd.text = (zh ? spZh : spEn)[Settings.SpeedLevel];
+            }
+            if (settingBadges.TryGetValue(Action.Dim, out var tDim) && tDim)
+            {
+                string[] dmZh = { "透视压暗 · 轻", "透视压暗 · 中", "透视压暗 · 深" };
+                string[] dmEn = { "DIMMING · LOW", "DIMMING · MID", "DIMMING · HIGH" };
+                tDim.text = (zh ? dmZh : dmEn)[Settings.DimLevel];
+            }
+            if (pageHdrText)
+            {
+                pageHdrText.text = page switch
+                {
+                    1 => zh ? "系 统 设 置" : "SETTINGS",
+                    2 => zh ? "战 场 风 格" : "BATTLEFIELD ERA",
+                    3 => zh ? "更 多 玩 法" : "MORE MODES",
+                    _ => ""
+                };
+            }
+        }
 
         void EnsureModeTag()
         {
@@ -222,6 +421,56 @@ namespace WarTable.Game
             modeTagGo = go.transform;
             modeTagText = txt;
             go.SetActive(false);
+
+            // 二级子页顶部简洁页头（位于主角头顶光轮上方，明确告知当前所在菜单）
+            var hGo = new GameObject("CoverSubPageHeader");
+            hGo.transform.SetParent(transform, false);
+            var hCv = hGo.AddComponent<Canvas>();
+            hCv.renderMode = RenderMode.WorldSpace;
+            hCv.sortingOrder = 56;
+            var hrt = hGo.GetComponent<RectTransform>();
+            hrt.sizeDelta = new Vector2(360f, 46f);
+            // 抬高至主角头顶光轮正上方空白区，避免贴压头盔顶部
+            hrt.localPosition = new Vector3(0f, 0.308f, 0.045f);
+            hrt.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            hrt.localScale = Vector3.one * 0.00046f;
+
+            var hBd = new GameObject("Border");
+            var hbrt = hBd.AddComponent<RectTransform>();
+            hbrt.SetParent(hrt, false);
+            hbrt.sizeDelta = new Vector2(360f, 46f);
+            var hbImg = hBd.AddComponent<Image>();
+            hbImg.color = new Color(0.86f, 0.72f, 0.42f, 0.90f);
+            hbImg.material = uiMat;
+            hbImg.raycastTarget = false;
+
+            var hBg = new GameObject("Bg");
+            var hbgrt = hBg.AddComponent<RectTransform>();
+            hbgrt.SetParent(hrt, false);
+            hbgrt.sizeDelta = new Vector2(354f, 40f);
+            var hbgImg = hBg.AddComponent<Image>();
+            hbgImg.color = new Color(0.06f, 0.09f, 0.16f, 0.92f);
+            hbgImg.material = uiMat;
+            hbgImg.raycastTarget = false;
+
+            var hTxtGo = new GameObject("Text");
+            var htrt = hTxtGo.AddComponent<RectTransform>();
+            htrt.SetParent(hrt, false);
+            htrt.sizeDelta = new Vector2(336f, 36f);
+            var hTxt = hTxtGo.AddComponent<Text>();
+            hTxt.font = uiFont;
+            hTxt.fontSize = 24;
+            hTxt.color = new Color(0.97f, 0.91f, 0.74f, 1f);
+            hTxt.alignment = TextAnchor.MiddleCenter;
+            hTxt.material = uiMat;
+            hTxt.raycastTarget = false;
+            hTxt.resizeTextForBestFit = true;
+            hTxt.resizeTextMinSize = 16;
+            hTxt.resizeTextMaxSize = 25;
+
+            pageHdrGo = hGo.transform;
+            pageHdrText = hTxt;
+            hGo.SetActive(false);
         }
 
         void OnEnable()
@@ -274,8 +523,9 @@ namespace WarTable.Game
             if (creditZh) creditZh.SetActive(zh); if (creditEn) creditEn.SetActive(!zh);
             if (modeTagText)
                 modeTagText.text = zh
-                    ? "奇幻轻 RTS 沙盘 · 草丛伏击 · 占点运营 · 三阶科技（支持鼠键 & XR）"
-                    : "Fantasy Tabletop Light-RTS · Brush Ambush · Objectives · 3-Tier Tech (Desktop & XR)";
+                    ? "空间战棋沙盘 · 征战肉鸽 · 棋子库收藏 · 局域网对战"
+                    : "MR Tabletop Tactics · Campaign · Piece Vault · LAN Skirmish";
+            RefreshSettingBadges();
         }
 
         Transform Eye => mr && mr.Active ? mr.cam.transform : editorEye;
@@ -294,12 +544,23 @@ namespace WarTable.Game
             if (soonCheck > 0f && Time.time > soonCheck) { soonCheck = 0f; ShowLang(); }   // “敬请期待”到时收起
             float dt = Time.deltaTime;
             if (halo) halo.Rotate(0f, 0f, dt * 1.5f, Space.Self);
-            if (!Ready) { HideUntilReady(true); if (modeTagGo && modeTagGo.gameObject.activeSelf) modeTagGo.gameObject.SetActive(false); return; }
+            if (!Ready)
+            {
+                HideUntilReady(true);
+                if (modeTagGo && modeTagGo.gameObject.activeSelf) modeTagGo.gameObject.SetActive(false);
+                if (pageHdrGo && pageHdrGo.gameObject.activeSelf) pageHdrGo.gameObject.SetActive(false);
+                return;
+            }
             HideUntilReady(false);
             if (modeTagGo)
             {
                 bool showTag = page == 0 && outT < 0f && Intro >= SealAt;
                 if (modeTagGo.gameObject.activeSelf != showTag) modeTagGo.gameObject.SetActive(showTag);
+            }
+            if (pageHdrGo)
+            {
+                bool showHdr = page != 0 && outT < 0f;
+                if (pageHdrGo.gameObject.activeSelf != showHdr) pageHdrGo.gameObject.SetActive(showHdr);
             }
             if (outT < 0f) Place(dt);
             float t = Time.time - t0;
@@ -613,12 +874,12 @@ namespace WarTable.Game
             switch (a)
             {
                 case Action.Language: Loc.Current = Loc.Current == Loc.Lang.Zh ? Loc.Lang.En : Loc.Lang.Zh; break;
-                case Action.Settings: page = 1; if (sound) sound.Cue("page"); break;
-                case Action.Back: page = 0; if (sound) sound.Cue("page"); break;
+                case Action.Settings: page = 1; RefreshSettingBadges(); if (sound) sound.Cue("page"); break;
+                case Action.Back: page = 0; RefreshSettingBadges(); if (sound) sound.Cue("page"); break;
                 // 设置里的“教学”：直接带着新手引导开一局（确保重置 Done/Seen 重新走 5 步教学）
                 case Action.Tutorial: Tutorial.Done = false; Tutorial.Seen = false; pendingBy = Action.Tutorial; Fire(Action.Begin); break;
                 case Action.Replace: ReplaceRequested = true; Fire(Action.Begin); break;
-                case Action.Speed: Settings.SpeedLevel++; break;
+                case Action.Speed: Settings.SpeedLevel++; RefreshSettingBadges(); break;
                 case Action.Era: page = 2; ShowLang(); if (sound) sound.Cue("page"); break;
                 case Action.EraPick:
                     if (pickEra >= 0 && !Settings.Ready(pickEra))
@@ -627,19 +888,19 @@ namespace WarTable.Game
                         foreach (var it in items) if (it.era == pickEra) it.soonUntil = Time.time + SoonTime;
                         soonCheck = Time.time + SoonTime + 0.05f; ShowLang(); if (sound) sound.Cue("hover"); break;
                     }
-                    // 12-15：五套时代只留在“演示”里——主菜单“演示”先进这一页，选好时代直接开演示局
+                    // 12-15：五套时代只留在“更多玩法”里
                     if (pickEra >= 0) { Settings.Era = pickEra; PlayerPrefs.Save(); } ShowLang(); if (sound) sound.Cue("stamp"); Fire(Action.Demo); break;
-                case Action.Dim: Settings.DimLevel++; dim = Settings.Dim; break;
+                case Action.Dim: Settings.DimLevel++; dim = Settings.Dim; RefreshSettingBadges(); break;
                 case Action.Quit: if (!Application.isEditor) Application.Quit(); break;
                 case Action.PieceLib:
                     if (Started || outT >= 0f) return;
                     ToLibrary = true; outT = 0f; if (sound) sound.Cue("page");
                     OnPieceLib?.Invoke();
                     break;
-                // 11-19 用户：现在这版（单局对战）是“演示”；“出征”进玩法版（肉鸽战役，WarTable.Campaign）。教学走演示那一局
-                // 12-15 用户：「演示」分二级页（第 3 页）——推塔（原单局人机）/ 沙盘对战 / 返回
-                case Action.Demo: page = 3; if (sound) sound.Cue("page"); break;
+                // 12-18：「更多玩法」二级页（第 3 页）——推塔 / 沙盘对战 / 联机 1v1 / 返回
+                case Action.Demo: page = 3; RefreshSettingBadges(); if (sound) sound.Cue("page"); break;
                 case Action.Moba: pendingBy = Action.Demo; Fire(Action.Begin); break;   // 推塔仍按 StartedBy == Demo 走原单局流程
+                case Action.Lan1v1:
                 case Action.Skirmish:
                 case Action.Begin:
                     if (Started) return;

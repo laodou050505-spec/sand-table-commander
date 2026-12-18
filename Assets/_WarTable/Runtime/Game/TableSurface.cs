@@ -94,6 +94,12 @@ namespace WarTable.Game
                     Edge(m, d, b, right); Edge(m, b, a, bottom);
                 }
             var result = new Mesh { name = source.name + " (table)", vertices = p };
+            if (source.HasVertexAttribute(VertexAttribute.TexCoord0))
+            {
+                var track = new System.Collections.Generic.List<Vector3>(p.Length);
+                source.GetUVs(0,track);
+                result.SetUVs(0,track);
+            }
             result.SetTriangles(indices, 0, false);
             result.bounds = source.bounds;
             result.UploadMeshData(true);

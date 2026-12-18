@@ -10,14 +10,23 @@ namespace WarTable.Campaign
         readonly int side;
         readonly bool siege;
         readonly BattleView view;
+        public readonly bool Arena;
         public readonly float Width;
         public readonly int Chapter;
         // Select geometry once at scene construction, never from head motion.
-        public readonly bool Headset = Application.platform == RuntimePlatform.Android;
+        public readonly bool Lightweight = Application.platform == RuntimePlatform.Android;
         // One set of sites for the trees, the rocky foot of each stand and
         // its understory. Height steps down towards the open field.
         public readonly List<(Vector2 centre, float size, bool trees)> Groves = new();
         public readonly List<Vector3> RootShadows = new();
+
+        public RoadVerge(BattleView view)
+        {
+            this.view = view;
+            Arena = true;
+            Lightweight = true; // Two lanes and a crossroad share one mobile geometry budget.
+            Width = ArenaRoads.Width;
+        }
 
         public RoadVerge(BattleView view, int side, bool siege, bool boss, int chapter)
         {
@@ -46,13 +55,23 @@ namespace WarTable.Campaign
             Stand(18,38,.69f); Stand(-22,34,.69f);
         }
 
+        public void Build(Transform parent, Texture grain, Transform scatter)
+        {
+            var stones = new GameObject("Roadside stones");
+            stones.transform.SetParent(parent,false);
+            var contact = stones.AddComponent<RoadStones>().Build(this,grain);
+            var grass = new GameObject("Roadside grass");
+            grass.transform.SetParent(parent,false);
+            grass.AddComponent<RoadGrass>().Build(this,scatter,contact);
+        }
+
         public float Ground(float x, float z) => view.SurfaceY(x,z) / BoardMap.Yard;
         public bool Gate(float z) => siege && Mathf.Abs(z+10.5f) < 5.5f;
 
         // Same centre line and apron as TerrainSplat.approachBend.
         public float Bend(float z) => side * Mathf.Sin(z*.086f)*3.7f *
             (siege ? Mathf.SmoothStep(0,1,Mathf.InverseLerp(3,25,Mathf.Abs(z+10.5f))) : 1);
-        public float Across(float x, float z) => Mathf.Abs(x - Bend(z));
+        public float Across(float x, float z) => Arena ? BoardMap.RoadDistance(x,z) : Mathf.Abs(x - Bend(z));
 
         // Broad sweeps of exposed shale, interrupted by softer pockets of soil.
         public float Exposure(float x, float z) =>

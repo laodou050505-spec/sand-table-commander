@@ -43,25 +43,28 @@ namespace WarTable.Game
                 m.SetColor("_BaseColor", new Color(0.83f * f, 0.80f * f, 0.72f * f, 1f));   // 旧卡片的米黄，比纸签暗一档
                 paperMats[k] = m;
             }
-            // 抽屉：底板 + 前面板（顶边比架子底面低 2 mm，收进去时整只藏在底座下面）+ 两侧板 + 前沿铁条 + 两只铁拉手 + 卡片穿杆
+            // 抽屉：深焙胡桃木底板/前面板/侧板 + 古铜鎏金前沿压条/双拉环/卡片穿杆（与皇家展柜一体成形）
+            var dWood = cabinetWalnut ? cabinetWalnut : walnut;
+            var dMetal = cabinetBrass ? cabinetBrass : iron;
             const float DD = 0.15f;
-            Box(drawer, walnut, new Vector3(0f, -0.042f, FrontZ + 0.012f + DD * 0.5f), new Vector3(DrawerW - 0.02f, 0.005f, DD), 0.0015f, "Floor");
-            Box(drawer, walnut, new Vector3(0f, -0.023f, FrontZ + 0.006f), new Vector3(DrawerW, 0.042f, 0.012f), 0.003f, "Front");
+            Box(drawer, dWood, new Vector3(0f, -0.042f, FrontZ + 0.012f + DD * 0.5f), new Vector3(DrawerW - 0.02f, 0.005f, DD), 0.0015f, "Floor");
+            Box(drawer, dWood, new Vector3(0f, -0.023f, FrontZ + 0.006f), new Vector3(DrawerW, 0.042f, 0.012f), 0.003f, "Front");
             for (int s = -1; s <= 1; s += 2)
             {
-                Box(drawer, walnut, new Vector3(s * (DrawerW * 0.5f - 0.006f), -0.024f, FrontZ + 0.012f + DD * 0.5f), new Vector3(0.012f, 0.036f, DD), 0.002f, "Side");
+                Box(drawer, dWood, new Vector3(s * (DrawerW * 0.5f - 0.006f), -0.024f, FrontZ + 0.012f + DD * 0.5f), new Vector3(0.012f, 0.036f, DD), 0.002f, "Side");
                 float px = s * (DrawerW * 0.5f - 0.05f);
                 for (int k = -1; k <= 1; k += 2)
-                    Box(drawer, iron, new Vector3(px + k * 0.014f, -0.023f, FrontZ - 0.005f), new Vector3(0.004f, 0.004f, 0.012f), 0.001f, "PullPost");
-                Box(drawer, iron, new Vector3(px, -0.023f, FrontZ - 0.011f), new Vector3(0.036f, 0.005f, 0.005f), 0.0015f, "PullBar");
+                    Box(drawer, dMetal, new Vector3(px + k * 0.014f, -0.023f, FrontZ - 0.005f), new Vector3(0.0045f, 0.0045f, 0.012f), 0.001f, "PullPost");
+                Box(drawer, dMetal, new Vector3(px, -0.023f, FrontZ - 0.011f), new Vector3(0.038f, 0.0055f, 0.0055f), 0.0015f, "PullBar");
             }
-            Box(drawer, iron, new Vector3(0f, -0.0035f, FrontZ + 0.006f), new Vector3(DrawerW + 0.004f, 0.003f, 0.014f), 0.001f, "FrontRail");
-            Box(drawer, iron, new Vector3(0f, -0.034f, FrontZ + 0.07f), new Vector3(DrawerW - 0.04f, 0.004f, 0.004f), 0.0012f, "Rod");
+            Box(drawer, dMetal, new Vector3(0f, -0.0035f, FrontZ + 0.006f), new Vector3(DrawerW + 0.004f, 0.0035f, 0.014f), 0.001f, "FrontRail");
+            Box(drawer, dMetal, new Vector3(0f, -0.0425f, FrontZ + 0.006f), new Vector3(DrawerW + 0.004f, 0.0030f, 0.013f), 0.001f, "FrontRailLow");
+            Box(drawer, dMetal, new Vector3(0f, -0.034f, FrontZ + 0.07f), new Vector3(DrawerW - 0.04f, 0.004f, 0.004f), 0.0012f, "Rod");
 
-            // 三叠索引卡：最前面那张是能翻的（纸签），后面垫几张空白卡（真的卡片目录里一叠一叠的样子）
+            // 四叠索引卡微调至 y=-0.027f、仰角 18°：与上方古铜底边彻底留出清晰呼吸缝，不碰底栏古铜压条
             cardsRoot = new GameObject("Cards").transform; cardsRoot.SetParent(drawer, false);
-            cardsRoot.localPosition = new Vector3(0f, -0.031f, FrontZ + 0.042f);
-            cardsRoot.localRotation = Quaternion.Euler(12f, 0f, 0f);
+            cardsRoot.localPosition = new Vector3(0f, -0.027f, FrontZ + 0.044f);
+            cardsRoot.localRotation = Quaternion.Euler(18f, 0f, 0f);
             float[] xs = CardXs;
             var rng = new System.Random(1217);
             for (int i = 0; i < 4; i++)
@@ -89,12 +92,13 @@ namespace WarTable.Game
             // 筛空了：中间一级台阶的立面上贴一张纸条，捏它清除筛选
             bEmpty = MakeBtn(face, "empty_clear", 0.034f, new Vector3(0f, BaseH + StepH * 0.5f, StepD - 0.0015f), 1.2f, () => { if (!busy && mode == Mode.Shelf) { ClearFiltersVisual(); StartCoroutine(RefilterSeq()); } });
 
-            // 细看时展牌左边的小木台：“收藏”纸签 + 盖上去的红蜡封
+            // 细看时展牌左边的小木台：“收藏”纸签 + 盖上去的红蜡封（同步深胡桃木 + 古铜鎏金上下双轨与夹具）
             var block = favBlock = new GameObject("FavBlock").transform; block.SetParent(plaque, false);
             block.localPosition = new Vector3(-0.19f, 0f, 0f);
-            Box(block, walnut, new Vector3(0f, 0f, 0.004f), new Vector3(0.07f, 0.055f, 0.008f), 0.0022f, "Board");
-            Box(block, iron, new Vector3(0f, 0.0285f, 0.004f), new Vector3(0.074f, 0.0045f, 0.011f), 0.0014f, "Rail");
-            Box(block, iron, new Vector3(0.033f, 0f, 0.004f), new Vector3(0.006f, 0.04f, 0.006f), 0.0014f, "Clamp");   // 和展牌夹在一起
+            Box(block, dWood, new Vector3(0f, 0f, 0.004f), new Vector3(0.07f, 0.056f, 0.009f), 0.0024f, "Board");
+            Box(block, dMetal, new Vector3(0f, 0.029f, 0.004f), new Vector3(0.074f, 0.0052f, 0.012f), 0.0015f, "Rail");
+            Box(block, dMetal, new Vector3(0f, -0.029f, 0.004f), new Vector3(0.074f, 0.0042f, 0.011f), 0.0012f, "RailLow");
+            Box(block, dMetal, new Vector3(0.033f, 0f, 0.004f), new Vector3(0.006f, 0.042f, 0.0065f), 0.0014f, "Clamp");   // 和展牌夹在一起
             bFav = MakeBtn(block, "act_fav", 0.022f, new Vector3(-0.004f, -0.01f, -0.003f), 1.5f, ToggleFav);
             favSeal = MakeSeal(block, 0.026f, false);
             favSeal.localPosition = new Vector3(0.014f, 0.01f, -0.005f);
@@ -120,9 +124,10 @@ namespace WarTable.Game
             }
             float bw = Mathf.Max(0.07f, cw + 0.016f);
             favBlock.localPosition = new Vector3(-0.155f - bw * 0.5f, 0f, 0f);
-            var board = favBlock.Find("Board"); var rail = favBlock.Find("Rail"); var clamp = favBlock.Find("Clamp");
+            var board = favBlock.Find("Board"); var rail = favBlock.Find("Rail"); var low = favBlock.Find("RailLow"); var clamp = favBlock.Find("Clamp");
             if (board) board.localScale = new Vector3(bw / 0.07f, 1f, 1f);
             if (rail) rail.localScale = new Vector3((bw + 0.004f) / 0.074f, 1f, 1f);
+            if (low) low.localScale = new Vector3((bw + 0.004f) / 0.074f, 1f, 1f);
             if (clamp) clamp.localPosition = new Vector3(bw * 0.5f - 0.002f, 0f, 0.004f);
             favSeal.localPosition = new Vector3(-0.004f + cw * 0.5f - 0.006f, 0.01f, -0.005f);
         }
@@ -212,13 +217,14 @@ namespace WarTable.Game
             LayoutDrawer();
         }
 
-        /// <summary>ShowButtons 的第 3 步部分：抽屉里的一直在（不在陈列架模式时变灰不能点），收藏签只在细看时出来。</summary>
+        /// <summary>ShowButtons 的筛选部分：非陈列架模式（细看/上传/兑换）时连同抽屉按钮一并隐藏，避免与前景转台铭牌栏撞车。</summary>
         void ShowFilterButtons(Mode m)
         {
             if (!drawer) return;
-            foreach (var b in drawerBtns) { b.visible = true; b.on = m == Mode.Shelf; }
+            foreach (var b in drawerBtns) { b.visible = m == Mode.Shelf; b.on = m == Mode.Shelf; }
             bEmpty.visible = m == Mode.Shelf && matched == 0 && PieceStore.FilterActive;
             bFav.visible = m == Mode.Inspect;
+            if (favBlock) favBlock.gameObject.SetActive(m == Mode.Inspect);
             if (m != Mode.Inspect && favSeal) favSeal.localScale = Vector3.zero;
             foreach (var b in bTabs) if (b != null) { b.visible = desk && desk.Shown; b.on = m == Mode.Shelf; }
         }
@@ -230,19 +236,20 @@ namespace WarTable.Game
         void TickFilter(float dt)
         {
             if (!drawer) return;
-            // 抽屉：打开后 0.35 秒开始拉出来；关的时候先推回去。前 60% 是滑出来，后 40% 卡片从平躺立起来（收进去时反过来，卡片不会顶到底座）
+            // 抽屉：仅在陈列架浏览模式（Mode.Shelf）滑出；进入细看/上传/兑换或关闭时先平稳收回底座，避免与前景铭牌栏叠压
             float intro = openT >= 0f ? Time.time - openT : 0f;
-            drawerK = Mathf.MoveTowards(drawerK, closing || intro < 0.35f ? 0f : 1f, dt * 2.2f);
+            bool wantDrawer = !closing && mode == Mode.Shelf && intro >= 0.35f;
+            drawerK = Mathf.MoveTowards(drawerK, wantDrawer ? 1f : 0f, dt * 2.8f);
             drawer.gameObject.SetActive(drawerK > 0.001f);
             float slide = Smooth(drawerK / 0.6f), stand = Smooth((drawerK - 0.6f) / 0.4f);
             drawer.localPosition = new Vector3(0f, 0f, 0.1f * (1f - slide));
-            cardsRoot.localRotation = Quaternion.Euler(Mathf.Lerp(86f, 12f, stand), 0f, 0f);
+            cardsRoot.localRotation = Quaternion.Euler(Mathf.Lerp(86f, 20f, stand), 0f, 0f);
 
-            // 收藏过的棋子：底座前的台阶上贴一枚小蜡封
+            // 收藏过的棋子：底座前的台阶上贴一枚小蜡封（仅陈列架浏览模式显示）
             foreach (var p in pieces)
             {
                 if (!p.seal) continue;
-                bool show = p.Filled && p.go && p.pop > 0.9f && !p.flying && !paging && p != inspected && PieceStore.Fav(p.def.id);
+                bool show = mode == Mode.Shelf && p.Filled && p.go && p.pop > 0.9f && !p.flying && !paging && p != inspected && PieceStore.Fav(p.def.id);
                 float s = Mathf.MoveTowards(p.seal.localScale.x, show ? 1f : 0f, dt * 6f);
                 p.seal.localScale = Vector3.one * s;
             }

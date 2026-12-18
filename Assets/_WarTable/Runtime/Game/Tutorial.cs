@@ -260,8 +260,9 @@ namespace WarTable.Game
             }
 
             Hint? show;
+            // 摆沙盘时左右圆扣已放大呼吸提示，不再在右侧把手叠加第二枚重复的 pinch 图标造成重影
             if (g.Now == WarGame.Phase.Place)
-                show = g.tray && g.tray.Placed ? Hint.Adjust : null;
+                show = null;
             else show = Pick(g);
             if (show != cur) { cur = show; curT = Time.time; if (show.HasValue && show.Value >= Hint.Move) shows[(int)show.Value]++; }
 
@@ -556,7 +557,9 @@ namespace WarTable.Game
             else if (learning.HasValue && Get(learnSet, learning.Value)) { tex = Get(learnSet, learning.Value); learned = true; }
             else if (cur.HasValue) tex = Get(set, cur.Value);
             bool paused = g.pause && g.pause.Open;
-            if (!tex || paused || !holder || !eye) { if (tip.gameObject.activeSelf) tip.gameObject.SetActive(false); return; }
+            // 战役布阵阶段已改用 DeployGrid 网格托盘并在顶栏显示实时落点指引，收起旧版“拖蓝旗”悬浮大条以免压住战场和文案冲突
+            bool hideForGrid = g.Now == WarGame.Phase.Deploy && g.deployGrid && g.deployGrid.Showing && !lost;
+            if (!tex || paused || hideForGrid || !holder || !eye) { if (tip.gameObject.activeSelf) tip.gameObject.SetActive(false); return; }
             if (!tip.gameObject.activeSelf) tip.gameObject.SetActive(true);
             float tipH = tipWidth / UiAspect.Of(tex, 5f);
             tipFollow.below = ViewClear.Below(eye, tipFollow.distance, tipWidth * 0.5f, tipH * 0.5f, 0.2f, 0.1f);

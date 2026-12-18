@@ -96,6 +96,7 @@ Shader "WarTable/MiniLit"
             #pragma shader_feature_local_fragment _ _SIEGE_STONE _SIEGE_ROOF _SIEGE_WOOD
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _LIGHT_LAYERS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
@@ -292,12 +293,17 @@ Shader "WarTable/MiniLit"
                 #endif
 
                 #if defined(_ADDITIONAL_LIGHTS)
+                // 12-18：严格遵守 URP RenderingLayerMask（杜绝巨像/棋子库/边桌专用聚光灯串照沙盘导致西塔与石桥发白过曝）
+                uint meshRenderingLayers = GetMeshRenderingLayer();
                 uint count = GetAdditionalLightsCount();
                 for (uint li = 0; li < count; li++)
                 {
                     Light l = GetAdditionalLight(li, i.positionWS);
-                    half d = saturate(dot(n, l.direction) * 0.5 + 0.5);
-                    col += tex.rgb * l.color * d * l.distanceAttenuation;
+                    #ifdef _LIGHT_LAYERS
+                    if (!IsMatchingLightLayer(l.layerMask, meshRenderingLayers)) continue;
+                    #endif
+                    half d = saturate(dot(n, l.direction));
+                    col += tex.rgb * l.color * d * l.distanceAttenuation * l.shadowAttenuation;
                 }
                 #endif
 

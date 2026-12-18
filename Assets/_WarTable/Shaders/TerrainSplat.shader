@@ -98,11 +98,11 @@ Shader "WarTable/TerrainSplat"
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile_local _ WT_SURFACE_CAPTURE WT_SURFACE_TABLE
 
-            struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; float3 route : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct V
             {
                 float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; float3 normalWS : TEXCOORD1;
-                float3 positionOS : TEXCOORD2; float3 normalOS : TEXCOORD3; half4 w : TEXCOORD4; half fog : TEXCOORD5;
+                float3 positionOS : TEXCOORD2; float3 normalOS : TEXCOORD3; half4 w : TEXCOORD4; half fog : TEXCOORD5; float3 route : TEXCOORD6;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -121,6 +121,7 @@ Shader "WarTable/TerrainSplat"
                     #endif
                     o.positionCS = float4(clip, .5, 1);
                 #endif
+                o.route = v.route;
                 o.w = v.color;
                 o.fog = ComputeFogFactor(p.positionCS.z);
                 return o;
@@ -173,6 +174,7 @@ Shader "WarTable/TerrainSplat"
                     {
                         float2 yard = p * 100;
                         float2 trackUV = .5 + float2((yard.x - approachBend(yard.y, 0)) / (2 * trackHalfWidth()), yard.y / 114);
+                        if (_Expedition.x < .5) trackUV = i.route.xy;
                         float2 trackDx = ddx(trackUV), trackDy = ddy(trackUV);
                         UNITY_BRANCH
                         if (close > .001h)
@@ -182,8 +184,9 @@ Shader "WarTable/TerrainSplat"
                             half soilGrain = scanGrain(TEXTURE2D_ARGS(_DirtTex, sampler_GrassTex), p*dirt + float2(.67,.14), dx*dirt, dy*dirt);
                             half grain = lerp(textureGrain, soilGrain, cached.a);
                             half track = (1 - smoothstep(.27, .49, abs(trackUV.x-.5))) * (1 - smoothstep(.41, .49, abs(trackUV.y-.5)));
+                            if (_Expedition.x < .5) track *= saturate(i.route.z);
                             UNITY_BRANCH
-                            if (_Expedition.x > .5 && track > .001h)
+                            if (track > .001h)
                                 grain += track * cached.a * scanGrain(TEXTURE2D_ARGS(_TrackColor, sampler_TrackColor), trackUV, trackDx, trackDy);
                             surface *= 1 + close * clamp(grain * 1.35h, -.48h, .65h);
                         }
@@ -272,6 +275,16 @@ Shader "WarTable/TerrainSplat"
                     }
                     w.g = lerp(w.g, saturate(march + 0.2 * rut), field * (1 - w.a));
                     w.r = lerp(w.r, saturate((n1 - 0.29) * 0.8 + churn * 0.25) * (1 - w.g), field * 0.7);
+                }
+                else if (_ScanGround > .5)
+                {
+                    // The arena follows the existing lanes. Keep the rain mask,
+                    // river banks, slopes and resource clearings in board space.
+                    trackUV = i.route.xy;
+                    float shoulder = abs(trackUV.x-.5) + .08*(n2-.5);
+                    scan = saturate(i.route.z) * (1-smoothstep(.24,.49,shoulder))
+                        * smoothstep(.08h,.55h,w.g) * saturate(1-w.b-w.a);
+                    w.g = max(w.g,scan*.88h);
                 }
                 // 松针和枯叶混入树下的裸土，保留河面及岩石。
                 w.rg = lerp(w.rg, half2(0.53h, 0.39h), undergrowth * saturate(1 - w.b - w.a));

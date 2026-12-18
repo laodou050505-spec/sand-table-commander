@@ -58,6 +58,8 @@ namespace WarTable.Game
         float[] groundY;
         Vector3[] groundN;
         bool groundBaked;
+        Mesh arenaDisplay;
+        Transform arenaDetails;
         readonly SoleGrounding.Buffer bootBuffer = new();
         Material collectorRingMat, bannerPoleMat, bannerClothBlueMat, bannerClothRedMat;
 
@@ -126,10 +128,15 @@ namespace WarTable.Game
             if (TryGetComponent<Campaign.CampaignScenery>(out var scenery))
             {
                 var surface = b.IsExpedition ? (b.Siege ? scenery.siege : scenery.field) : scenery.arena;
-                if (surface && terrainCollider.sharedMesh != surface)
+                // The wheel tracks use a render-only UV stream. Keep raycasts and
+                // the boot height cache on the original arena mesh.
+                bool firstArena = !b.IsExpedition && !arenaDisplay && surface && surface.isReadable &&
+                                  Settings.Era == 0 && BoardLook.Grim;
+                if (firstArena) arenaDisplay = Campaign.ArenaRoads.RenderMesh(surface);
+                if (surface && (terrainCollider.sharedMesh != surface || firstArena))
                 {
-                    terrainCollider.GetComponent<MeshFilter>().sharedMesh = surface;
-                    terrainCollider.sharedMesh = surface;
+                    terrainCollider.GetComponent<MeshFilter>().sharedMesh = !b.IsExpedition && arenaDisplay ? arenaDisplay : surface;
+                    if (terrainCollider.sharedMesh != surface) terrainCollider.sharedMesh = surface;
                     // A mode switch can change the mesh after EraLook has run.
                     if (terrainCollider.TryGetComponent<TableSurface>(out var cache))
                         cache.Refresh(terrainCollider.GetComponent<Renderer>());
@@ -157,6 +164,7 @@ namespace WarTable.Game
             missiles.SetParent(boardRoot, false);
             BakeGroundTable();
             bootBuffer.SetSurface(terrainCollider, board);
+            if (!b.IsExpedition && Settings.Era == 0 && BoardLook.Grim) ShowArenaDetails();
             if (b.Moba != null && boardRoot)
             {
                 var fogGo = new GameObject("FogOfWarOverlay");
@@ -179,10 +187,29 @@ namespace WarTable.Game
             }
         }
 
-        void OnDestroy() => bootBuffer.Clear();
+        void ShowArenaDetails()
+        {
+            if (arenaDetails) { arenaDetails.gameObject.SetActive(true); return; }
+            if (!terrainCollider || !terrainCollider.TryGetComponent<EraLook>(out var look)) return;
+            var grain = look.modRoad ? look.modRoad : look.grimRockTex;
+            if (!grain) return;
+            arenaDetails = new GameObject("Arena roads").transform;
+            arenaDetails.SetParent(board,false);
+            // Shared across both seats, deployments and restarts. The baked arena
+            // scatter already excludes the road, so no tiles need to be replaced.
+            new Campaign.RoadVerge(this).Build(arenaDetails,grain,null);
+        }
+
+        void OnDestroy()
+        {
+            bootBuffer.Clear();
+            if (arenaDisplay) Destroy(arenaDisplay);
+            if (arenaDetails) Destroy(arenaDetails.gameObject);
+        }
 
         public void Clear()
         {
+            if (arenaDetails) arenaDetails.gameObject.SetActive(false);
             if (TryGetComponent<Campaign.CampaignScenery>(out var scenery)) scenery.Clear();
             foreach (var v in views.Values) v.Destroy();
             views.Clear();
@@ -257,29 +284,33 @@ namespace WarTable.Game
             // Expedition leaders already have a crown. A second solid base obscures nearby feet.
             if ((collector || (a.SquadLeader && !battle.IsExpedition)) && v.Root)
             {
-                // 典藏鎏金底座（v.Root 为 1m 米制棋盘坐标，与 ContactShadow 0.015~0.032m 同尺度）
-                float ringDia = a.Mount != null ? 0.028f : 0.019f;
-                var ringGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                ringGo.name = "CollectorGiltRing";
-                Destroy(ringGo.GetComponent<Collider>());
+                // 12-18：典藏/队长鎏金细环——按棋子缩放反补偿真实米制直径，并用镂空暗金环代替原本发刺眼的实心亮黄大煎饼
+                float invS = 1f / Mathf.Max(0.25f, v.Root.transform.localScale.x);
+                float outerR = (a.Mount != null ? 0.017f : 0.012f) * invS;
+                float innerR = outerR * 0.78f;
+                float ringH = 0.0014f * invS;
+                var ringGo = new GameObject("CollectorGiltRing");
                 ringGo.transform.SetParent(v.Root.transform, false);
-                ringGo.transform.localPosition = new Vector3(0f, 0.0020f, 0f);
-                ringGo.transform.localScale = new Vector3(ringDia, 0.0008f, ringDia);
+                ringGo.transform.localPosition = new Vector3(0f, 0.0005f * invS, 0f);
+                var mf = ringGo.AddComponent<MeshFilter>();
+                mf.sharedMesh = PieceLibrary.Lathe(new[]
+                {
+                    new Vector2(innerR, 0f), new Vector2(outerR, 0f),
+                    new Vector2(outerR, ringH), new Vector2(innerR, ringH), new Vector2(innerR, 0f)
+                }, 36);
                 if (!collectorRingMat)
                 {
                     var sh = Shader.Find("WarTable/StylizedMini") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
                     collectorRingMat = new Material(sh) { name = "M_CollectorGiltRing", enableInstancing = true };
-                    if (collectorRingMat.HasProperty("_BaseColor")) collectorRingMat.SetColor("_BaseColor", new Color(0.98f, 0.80f, 0.24f, 1f));
-                    if (collectorRingMat.HasProperty("_EmissionColor")) collectorRingMat.SetColor("_EmissionColor", new Color(0.36f, 0.26f, 0.06f, 1f));
+                    // 低饱和写实古铜鎏金，告别刺眼廉价纯黄
+                    if (collectorRingMat.HasProperty("_BaseColor")) collectorRingMat.SetColor("_BaseColor", new Color(0.66f, 0.50f, 0.22f, 1f));
+                    if (collectorRingMat.HasProperty("_EmissionColor")) collectorRingMat.SetColor("_EmissionColor", new Color(0.06f, 0.04f, 0.01f, 1f));
                 }
-                var mr = ringGo.GetComponent<MeshRenderer>();
+                var mr = ringGo.AddComponent<MeshRenderer>();
                 if (a.SquadLeader && TryGetComponent<Campaign.CampaignScenery>(out var scenery) && scenery.brass)
-                {
-                    ringGo.transform.localScale *= 0.76f;
-                    ringGo.transform.localPosition = new Vector3(0, 0.0006f, 0);
                     mr.sharedMaterial = scenery.brass;
-                }
-                else mr.sharedMaterial = collectorRingMat;
+                else
+                    mr.sharedMaterial = collectorRingMat;
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 mr.receiveShadows = false;
             }

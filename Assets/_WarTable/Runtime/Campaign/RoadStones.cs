@@ -24,6 +24,7 @@ namespace WarTable.Campaign
             var debris = new System.Random(9121);
             float D(float lo, float hi) => Mathf.Lerp(lo, hi, (float)debris.NextDouble());
             bool Open(float x, float z, float radius) =>
+                (!road.Arena || !ArenaRoads.Reserved(new Vector2(x,z))) &&
                 road.Across(x,z) >= road.Width * .53f + radius && !road.Gate(z);
 
             // Split shared edges only on the larger pieces. Each fracture has
@@ -46,7 +47,7 @@ namespace WarTable.Campaign
             }
             void WeatherSlab(int first, int firstFace, float radius)
             {
-                int passes = !road.Headset && radius > .36f ? 2 : 1;
+                int passes = !road.Lightweight && radius > .36f ? 2 : 1;
                 for (int pass = 0; pass < passes; pass++)
                 {
                     splits.Clear();
@@ -78,15 +79,15 @@ namespace WarTable.Campaign
             {
                 // Keep the same layout RNG and large outcrops. Fine grit below
                 // a pixel on the table is supplied by the scanned soil instead.
-                if (road.Headset && radius < (grit ? .064f : .09f)) return;
+                if (road.Lightweight && radius < (grit ? .064f : .09f)) return;
                 var random = grit ? debris : rng;
                 float Sample(float lo, float hi) => Mathf.Lerp(lo, hi, (float)random.NextDouble());
                 int edges = grit ? random.Next(5,8) : random.Next(7,11);
-                if (road.Headset && !boulder) edges = Mathf.Min(edges, 6);
-                bool slab = radius > (road.Headset ? .42f : .19f);
+                if (road.Lightweight && !boulder) edges = Mathf.Min(edges, 6);
+                bool slab = radius > (road.Lightweight ? .42f : .19f);
                 // On millimetre chips the bevel is subpixel. Join the buried
                 // footing to the crown directly, without moving the outline.
-                bool chip = road.Headset && radius < .17f;
+                bool chip = road.Lightweight && radius < .17f;
                 int rings = slab ? 6 : chip ? 2 : 3;
                 int start = points.Count, firstFace = faces.Count;
                 var origin = new Vector3(x, road.Ground(x,z), z);
@@ -166,10 +167,10 @@ namespace WarTable.Campaign
                     }
                     faces.Add(a); faces.Add(top); faces.Add(b);
                 }
-                if (slab && (!road.Headset || boulder)) WeatherSlab(start,firstFace,radius);
+                if (slab && (!road.Lightweight || boulder)) WeatherSlab(start,firstFace,radius);
 
                 // A short, warm occlusion falloff follows the actual outline.
-                if (radius < (road.Headset ? .15f : .045f)) return;
+                if (radius < (road.Lightweight ? .15f : .045f)) return;
                 int centre = points.Count;
                 points.Add(origin + Vector3.up*.007f);
                 uv.Add(new Vector2(.5f,1)); colors.Add(Color.white);
@@ -186,7 +187,7 @@ namespace WarTable.Campaign
             {
                 if (!Open(x,z,radius)) return;
                 Fragment(x,z,radius,yaw,relief,false);
-                if (radius <= .16f || road.Headset) return;
+                if (radius <= .16f || road.Lightweight) return;
 
                 // One or two short trails of spalls on the broken side, with
                 // the thinnest flakes furthest out in the verge.
@@ -212,44 +213,64 @@ namespace WarTable.Campaign
             // local bend and spread small loose pieces towards the worn track.
             var layout = new System.Random(743);
             float L(float lo, float hi) => Mathf.Lerp(lo,hi,(float)layout.NextDouble());
-            foreach (int bank in new[] { -1, 1 })
+            if (road.Arena)
             {
-                for (float z = -41+L(0,2); z < 42; z += L(1.3f,3.4f))
+                ArenaRoads.Scatter(layout, 2.4f, (p, along, normal) =>
                 {
-                    float verge = road.Width + L(-1.3f,2.75f);
-                    float x = road.Bend(z) + bank*verge;
-                    float rockiness = Mathf.InverseLerp(.31f,.69f,road.Exposure(x,z));
-                    if (road.Gate(z) || L(0,1) > .13f+.82f*rockiness) continue;
-                    float radius = L(.23f,.54f) * (.77f + .56f*rockiness);
-                    float tangent = Mathf.Atan(road.Bend(z+.5f)-road.Bend(z-.5f))*Mathf.Rad2Deg;
-                    float yaw = tangent + 90 + L(-48,48);
-                    Chip(x,z,radius,yaw,L(.33f,.67f));
-                    int count = layout.Next(4,18);
-                    float length = L(.9f,3.4f);
-                    float drift = L(-.5f,.5f);
-                    for (int i=0; i<count; i++)
+                    p += normal * L(-.5f, 2.4f);
+                    if (L(0,1) > road.Exposure(p.x,p.y)) return;
+                    float yaw = Mathf.Atan2(along.x,along.y)*Mathf.Rad2Deg + 90;
+                    float radius = L(.18f,.45f);
+                    for (int j=0; j<6; j++)
                     {
-                        float run = L(-.55f,1)*length;
-                        float across = verge + run*drift + L(-.93f,.93f);
-                        float size = radius*L(.13f,.78f)/(1+Mathf.Abs(run)*.87f);
-                        Chip(road.Bend(z+run)+bank*across,z+run,size,yaw+L(-36,36),L(.27f,.69f));
+                        var q = p + along*L(-1.6f,1.6f) + normal*L(-.65f,.65f);
+                        Chip(q.x,q.y,j==0 ? radius : radius*L(.22f,.58f),yaw+L(-38,38),L(.34f,.71f));
                     }
-                }
-                for (int i=0; i<49; i++)
+                });
+            }
+            else PlaceCampaignStones();
+
+            void PlaceCampaignStones()
+            {
+                foreach (int bank in new[] { -1, 1 })
                 {
-                    float z = L(-41,43), x = road.Bend(z)+bank*L(road.Width+3,19);
-                    if (road.Exposure(x,z) < .47f) continue;
-                    float r = L(.2f,.8f), yaw = L(0,180);
-                    Chip(x,z,r,yaw,L(.4f,.79f));
-                    int count = layout.Next(2,9);
-                    for (int j=0; j<count; j++)
-                        Chip(x+L(-1.25f,1.25f),z+L(-.94f,.94f),r*L(.12f,.59f),yaw+L(-35,35),L(.3f,.57f));
+                    for (float z = -41+L(0,2); z < 42; z += L(1.3f,3.4f))
+                    {
+                        float verge = road.Width + L(-1.3f,2.75f);
+                        float x = road.Bend(z) + bank*verge;
+                        float rockiness = Mathf.InverseLerp(.31f,.69f,road.Exposure(x,z));
+                        if (road.Gate(z) || L(0,1) > .13f+.82f*rockiness) continue;
+                        float radius = L(.23f,.54f) * (.77f + .56f*rockiness);
+                        float tangent = Mathf.Atan(road.Bend(z+.5f)-road.Bend(z-.5f))*Mathf.Rad2Deg;
+                        float yaw = tangent + 90 + L(-48,48);
+                        Chip(x,z,radius,yaw,L(.33f,.67f));
+                        int count = layout.Next(4,18);
+                        float length = L(.9f,3.4f);
+                        float drift = L(-.5f,.5f);
+                        for (int i=0; i<count; i++)
+                        {
+                            float run = L(-.55f,1)*length;
+                            float across = verge + run*drift + L(-.93f,.93f);
+                            float size = radius*L(.13f,.78f)/(1+Mathf.Abs(run)*.87f);
+                            Chip(road.Bend(z+run)+bank*across,z+run,size,yaw+L(-36,36),L(.27f,.69f));
+                        }
+                    }
+                    for (int i=0; i<49; i++)
+                    {
+                        float z = L(-41,43), x = road.Bend(z)+bank*L(road.Width+3,19);
+                        if (road.Exposure(x,z) < .47f) continue;
+                        float r = L(.2f,.8f), yaw = L(0,180);
+                        Chip(x,z,r,yaw,L(.4f,.79f));
+                        int count = layout.Next(2,9);
+                        for (int j=0; j<count; j++)
+                            Chip(x+L(-1.25f,1.25f),z+L(-.94f,.94f),r*L(.12f,.59f),yaw+L(-35,35),L(.3f,.57f));
+                    }
                 }
             }
 
             // Low fragments in the sward between the track and the outer
             // stands. The thin end of each deposit runs down the local slope.
-            for (int i=0; i<490; i++)
+            for (int i=0; i<(road.Arena ? 240 : 490); i++)
             {
                 float x = L(-49,49), z = L(-46,46);
                 if (road.Across(x,z)<road.Width+7 || road.Gate(z)) continue;
@@ -269,7 +290,7 @@ namespace WarTable.Campaign
             }
             // Scattered grit on the compacted track, never large enough
             // to break up the clear wheel paths.
-            for (int i=0; i<180; i++)
+            for (int i=0; i<180 && !road.Arena; i++)
             {
                 float z = L(-43,43);
                 if (road.Gate(z)) continue;
@@ -314,7 +335,9 @@ namespace WarTable.Campaign
             shade.SetFloat("_VFade",1);
             shade.SetColor("_BaseColor",new Color(.13f,.095f,.055f,.42f));
             gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
-            gameObject.AddComponent<MeshRenderer>().sharedMaterials = new[] { rock, shade };
+            var renderer = gameObject.AddComponent<MeshRenderer>();
+            renderer.sharedMaterials = new[] { rock, shade };
+            if (road.Arena) renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             return shade;
         }
 

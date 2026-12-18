@@ -136,7 +136,7 @@ namespace WarTable.Campaign
                 {
                     // Tiny shrubs can otherwise submit a whole mesh down to a
                     // single pixel. Keep both close foliage levels intact.
-                    if (road.Headset && item.TryGetComponent<LODGroup>(out var group) && group.lodCount >= 2)
+                    if (road.Lightweight && item.TryGetComponent<LODGroup>(out var group) && group.lodCount >= 2)
                     {
                         var levels = group.GetLODs();
                         int last = levels.Length - 1;
@@ -228,17 +228,12 @@ namespace WarTable.Campaign
 
             if (look && (look.modRoad || look.grimRockTex))
             {
-                var stones = new GameObject("Roadside stones");
-                stones.transform.SetParent(scenery, false);
                 // Use the fine gravel texture for hand-size fragments. The cliff
                 // texture has metre-wide joints that dwarf the little stones.
                 var grain = look.modRoad ? look.modRoad : look.grimRockTex;
                 var verge = new RoadVerge(view, side, battle.Siege, boss, chapter);
                 PlantGroves(verge);
-                var contact = stones.AddComponent<RoadStones>().Build(verge, grain);
-                var grass = new GameObject("Roadside grass");
-                grass.transform.SetParent(scenery, false);
-                grass.AddComponent<RoadGrass>().Build(verge, game.board.Find("Scatter"), contact);
+                verge.Build(scenery, grain, game.board.Find("Scatter"));
             }
 
             // Ambient braziers are siblings of their towers in older board scenes.

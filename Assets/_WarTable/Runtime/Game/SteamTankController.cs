@@ -36,12 +36,12 @@ namespace WarTable.Game
         /// <summary>当前剩余耐久度。</summary>
         public float Hp => hp;
 
-        // 布阵起始压阵点（位于蓝主堡前空地，车头正指 -Z 敌阵）与开阔西翼推进航点（Unity 码坐标）
-        static readonly Vector2 DeployPos = new(-5.5f, 34.0f);
+        // 12-18：调整布阵压阵位至蓝方西侧开阔草地，彻底避开我方步锤 / 弓兵起始方阵防止模型穿模
+        static readonly Vector2 DeployPos = new(-18.5f, 36.5f);
         static readonly Vector2[] WestPushWaypoints =
         {
-            new(-5.5f,  34.0f),
-            new(-20.0f, 31.0f),
+            new(-18.5f, 36.5f),
+            new(-26.0f, 32.0f),
             new(-34.0f, 29.0f),
             new(-37.5f, 15.0f),
             new(-38.5f,  0.0f),

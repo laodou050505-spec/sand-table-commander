@@ -78,8 +78,10 @@ namespace WarTable.Game
         Image topBg, topBorder, badgeBg, meBar, foeBar, barBg, toastBg, toastBorder;
         Image sepLine, sepTopLine, mobaPanelBg, meritTrack, meritFill;
         Text badgeText, meText, foeText, guideText, toastText, meritText, mobaIntelText;
-        Image pauseFrame, pauseFace;
+        Image pauseFrame;
         Text pauseText;
+        Image lanFrame;
+        Text lanText;
         GameObject barGroup, toastGroup, mobaRowGroup;
         readonly List<Image> mobaDummyRefs = new();
 
@@ -115,6 +117,8 @@ namespace WarTable.Game
         bool built;
 
         int lastLayoutMode = -1;
+        bool lastSkirmish;
+        static readonly Color Enamel = new(.09f, .17f, .20f, .98f);
         float lastMeRatio = -1f, lastMeritFrac = -1f, nextIntelTick;
         Color lastTopBgCol = new(-1f, -1f, -1f, -1f), lastGuideCol = new(-1f, -1f, -1f, -1f);
         Color lastMeritFillCol = new(-1f, -1f, -1f, -1f), lastMeritTxtCol = new(-1f, -1f, -1f, -1f);
@@ -146,10 +150,18 @@ namespace WarTable.Game
             (topCanvas, topRect) = MakeCanvas("HUD_TopBar", 980f, 270f, 0.00068f, 40);
             topBorder = MakePanel(topRect, "Border", new Vector2(0, 32), new Vector2(960, 146), ColGold, mat);
             topBg = MakePanel(topRect, "Bg", new Vector2(0, 32), new Vector2(952, 138), ColNavy, mat);
-            pauseFrame = MakePanel(topRect, "PauseExit", new Vector2(610, 32), new Vector2(212, 90), ColGold, mat);
-            pauseFace = MakePanel(pauseFrame.rectTransform, "Face", Vector2.zero, new Vector2(204, 82), ColBadgeBg, mat);
-            pauseText = MakeText(pauseFace.rectTransform, "Label", Vector2.zero, new Vector2(192, 70), font, 28, ColIvory, TextAnchor.MiddleCenter, mat);
+            pauseFrame = MakePanel(topRect, "PauseExit", new Vector2(610, 32), new Vector2(212, 90), Color.white, mat);
+            pauseFrame.sprite = SkirmishInlay.Plaque(false);
+            pauseText = MakeText(pauseFrame.rectTransform, "Label", Vector2.zero, new Vector2(162, 48), font, 28, ColIvory, TextAnchor.MiddleCenter, mat);
+            pauseText.horizontalOverflow = HorizontalWrapMode.Overflow;
             if (game.pause) game.pause.HudButton = pauseFrame.rectTransform;
+            lanFrame = MakePanel(topRect, "LanMatch", new Vector2(-624, 32), new Vector2(240, 90), Color.white, mat);
+            lanFrame.sprite = SkirmishInlay.Plaque(false);
+            lanText = MakeText(lanFrame.rectTransform, "Label", Vector2.zero, new Vector2(181, 48), font, 34, ColIvory, TextAnchor.MiddleCenter, mat);
+            lanText.resizeTextForBestFit = true;
+            lanText.resizeTextMinSize = 20;
+            lanText.resizeTextMaxSize = 34;
+            lanFrame.gameObject.SetActive(false);
 
             // 上行左侧：阶段 / 波次徽章
             badgeBg = MakePanel(topBg.rectTransform, "BadgeBg", new Vector2(-362, 32), new Vector2(204, 50), ColBadgeBg, mat);
@@ -260,6 +272,26 @@ namespace WarTable.Game
             return (c, rt);
         }
 
+        internal static Text MakeLanSign(Transform parent)
+        {
+            var canvas = new GameObject("LanSign", typeof(RectTransform), typeof(Canvas)).GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.sortingOrder = 55;
+            var rt = (RectTransform)canvas.transform;
+            rt.SetParent(parent, false);
+            rt.localPosition = new Vector3(0f, .054f, -.017f);
+            rt.localRotation = Quaternion.Euler(43f, 180f, 0f);
+            rt.localScale = Vector3.one * .0004f;
+            rt.sizeDelta = new Vector2(242, 84);
+            var mat = CreateUIMaterial();
+            MakePanel(rt, "Rim", Vector2.zero, rt.sizeDelta, Color.white, mat).sprite = SkirmishInlay.Plaque(false);
+            var text = MakeText(rt, "Label", Vector2.zero, new Vector2(182, 54), LoadUIFont(), 40, ColIvory, TextAnchor.MiddleCenter, mat);
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = 22;
+            text.resizeTextMaxSize = 40;
+            return text;
+        }
+
         static Image MakePanel(Transform parent, string name, Vector2 pos, Vector2 size, Color color, Material mat)
         {
             var go = new GameObject(name);
@@ -364,11 +396,25 @@ namespace WarTable.Game
         {
             bool zh = Loc.Current == Loc.Lang.Zh;
             bool canPause = game.pause && game.pause.Available && !CaptureOverride.HasValue;
+            // 12-18：非联机状态开战后隐藏「联机 1v1」按钮，防止战斗中途误导；联机入口已同步收编到主菜单「更多玩法」
+            bool showLan = canPause && game.SkirmishMode && game.Lan && !(game.armory && game.armory.IsOpen)
+                           && (game.Now == WarGame.Phase.Deploy || (game.Now == WarGame.Phase.Fight && Net.LanSession.Linked));
+            if (lanFrame.gameObject.activeSelf != showLan) lanFrame.gameObject.SetActive(showLan);
+            if (game.pause) game.pause.LanButton = showLan && !Net.LanSession.Fighting ? lanFrame.rectTransform : null;
+            if (showLan)
+            {
+                SetText(lanText, game.LanLabel(zh));
+                bool hot = game.pause.LanHot;
+                lanFrame.sprite = SkirmishInlay.Plaque(hot || game.ConfirmingLan);
+                lanFrame.color = game.ConfirmingLan ? new Color(1f, .72f, .56f) : Color.white;
+                lanText.color = hot || game.ConfirmingLan ? ColNavy : ColIvory;
+            }
             if (pauseFrame.gameObject.activeSelf != canPause) pauseFrame.gameObject.SetActive(canPause);
             if (canPause)
             {
+                pauseText.fontSize = zh ? 28 : 23;
                 SetText(pauseText, zh ? "暂停 / 退出" : "Pause / Exit");
-                pauseFace.color = game.pause.HudHot ? ColGold : ColBadgeBg;
+                pauseFrame.sprite = SkirmishInlay.Plaque(game.pause.HudHot);
                 pauseText.color = game.pause.HudHot ? ColNavy : ColIvory;
             }
             bool imm = game.tray && game.tray.Immersive;
@@ -401,12 +447,13 @@ namespace WarTable.Game
             }
             else
             {
-                // 桌面模式：稳立在沙盘远侧边缘上方并随视距动态放大，确保桌面显示器一眼看清战况与教学文字
+                // 桌面模式：稳立在沙盘远侧边缘上方并随视距动态放大，MOBA 额外上抬避免下方警告条压盖敌红堡主旗
                 bool desktopMonitor = !(mr && mr.Active);
+                bool mobaExtra = game.Battle?.Moba != null;
                 float farZ = -(BoardMap.HalfZ * BoardMap.Yard + 0.05f);
-                float liftY = desktopMonitor ? 0.42f : 0.27f;
+                float liftY = (desktopMonitor ? 0.43f : 0.30f) + (mobaExtra ? 0.055f : 0f);
                 var pos = game.board.TransformPoint(BoardMap.NearLocal(new Vector3(0f, liftY, farZ)));
-                pos.y = Mathf.Max(pos.y, game.board.position.y + (desktopMonitor ? 0.42f : 0.24f) * scaleK);
+                pos.y = Mathf.Max(pos.y, game.board.position.y + ((desktopMonitor ? 0.43f : 0.27f) + (mobaExtra ? 0.055f : 0f)) * scaleK);
                 topCanvas.transform.position = pos;
                 var look = pos - eye.position;
                 if (look.sqrMagnitude > 1e-4f) topCanvas.transform.rotation = Quaternion.LookRotation(look.normalized, Vector3.up);
@@ -417,8 +464,8 @@ namespace WarTable.Game
                     baseScale = Mathf.Lerp(0.00078f, 0.00138f, Mathf.InverseLerp(0.85f, 1.85f, dist));
                 }
                 float scale = baseScale * Mathf.Clamp(scaleK, 0.75f, 1.35f);
-                if (game.CampaignMode && !desktopMonitor)
-                    scale = Mathf.Clamp(look.magnitude * 0.00070f, 0.00055f, 0.00142f);
+                if (!desktopMonitor)
+                    scale = Mathf.Clamp(look.magnitude * 0.00070f, 0.00058f, 0.00142f);
                 topRect.localScale = Vector3.one * scale;
             }
 
@@ -446,13 +493,21 @@ namespace WarTable.Game
 
             // 动态切换四态布局（0=经典桌面 / 1=MOBA桌面 / 2=天际极简MOBA横条 / 3=天际极简经典横条）
             int wantMode = skyHud ? (controls ? 2 : 3) : (controls ? 1 : 0);
-            if (wantMode != lastLayoutMode)
+            if (wantMode != lastLayoutMode || lastSkirmish != game.SkirmishMode)
             {
+                lastSkirmish = game.SkirmishMode;
+                foreach (var panel in new[] { topBg, topBorder, toastBg, toastBorder })
+                {
+                    panel.sprite = lastSkirmish ? SkirmishInlay.Strip : null;
+                    panel.type = lastSkirmish ? Image.Type.Sliced : Image.Type.Simple;
+                }
+                badgeBg.color = lastSkirmish ? new Color(.03f,.09f,.12f,.65f) : ColBadgeBg;
+                badgeText.color = lastSkirmish ? new Color(.95f,.80f,.54f) : ColGold;
                 lastLayoutMode = wantMode;
                 bool showGuide = !skyHud;
                 if (guideText.gameObject.activeSelf != showGuide) guideText.gameObject.SetActive(showGuide);
                 if (sepLine.gameObject.activeSelf != showGuide) sepLine.gameObject.SetActive(showGuide);
-                var borderCol = ColGold; borderCol.a = skyHud ? 0.56f : 0.95f;
+                var borderCol = lastSkirmish ? new Color(.76f,.58f,.33f) : ColGold; borderCol.a = skyHud ? 0.56f : 0.95f;
                 topBorder.color = borderCol;
                 var mobaPanelCol = PanelDark(new Color(0.045f, 0.065f, 0.12f, skyHud ? 0.45f : 0.82f));
                 mobaPanelBg.color = mobaPanelCol;
@@ -575,10 +630,16 @@ namespace WarTable.Game
                 else if (game.Now == WarGame.Phase.Camp)
                     badge = zh ? $"第 {r.chapter + 1} 章 · {CampaignBriefing.Chapter(r.chapter)}" : $"Ch {r.chapter + 1} · {CampaignBriefing.Chapter(r.chapter)}";
             }
-            if (inDeploy && !CaptureOverride.HasValue && cmd?.Automatic == true)
+            if (game.LookingForPeer && !CaptureOverride.HasValue)
+                badge = zh ? "联机匹配中" : "Matchmaking";
+            else if (inDeploy && !CaptureOverride.HasValue && cmd?.Automatic == true && !game.SkirmishMode)
             {
                 int sec = Mathf.CeilToInt(game.DeployRemaining);
                 badge = zh ? $"{sec} 秒后开战" : $"Auto in {sec}s";
+            }
+            else if (inDeploy && !CaptureOverride.HasValue && game.SkirmishMode)
+            {
+                badge = zh ? "自由布阵" : "FREE DEPLOY";
             }
             SetText(badgeText, badge);
 
@@ -588,11 +649,11 @@ namespace WarTable.Game
                 int foeAlive = 0;
                 if (isMoba)
                 {
-                    // 小兵不归旗牌编组，但应计入可见敌军总数。
+                    // 小兵不归旗牌编组，但应计入可见敌军总数；蓝红双方格式保持对称统一
                     foreach (var a in b.Agents)
                         if (a.Team == BattleCommand.Foe && !a.Routed && b.Moba!.Fog.IsAgentVisibleTo(0, a, b)) foeAlive++;
                     SetText(meText, zh ? $"蓝军 {meAlive}/{TeamEconomy.PopCap}" : $"OURS {meAlive}/{TeamEconomy.PopCap}");
-                    SetText(foeText, zh ? $"红军 {foeAlive}" : $"FOE {foeAlive}");
+                    SetText(foeText, zh ? $"红军 {foeAlive}/{TeamEconomy.PopCap}" : $"FOE {foeAlive}/{TeamEconomy.PopCap}");
                 }
                 else
                 {
@@ -623,11 +684,12 @@ namespace WarTable.Game
             // 2. 动态一句话操作指引（亲临/4m巨台已隐藏底座大栏，同步降低顶栏底色不透明度防黑框糊脸）
             bool urgent = false;
             if (!skyHud) SetText(guideText, BuildGuide(zh, out urgent, cmd, b, inDeploy));
-            Color wantTopBg = ColNavy, wantGuideCol = ColIvory;
+            Color panelColor = lastSkirmish ? Enamel : ColNavy;
+            Color wantTopBg = panelColor, wantGuideCol = ColIvory;
             if (urgent)
             {
                 float p = 0.5f + 0.5f * Mathf.Sin(Mathf.Floor(Time.unscaledTime * 10f) * 0.52f);
-                wantTopBg = Color.Lerp(ColNavy, ColNavyAlert, 0.45f + 0.45f * p);
+                wantTopBg = Color.Lerp(panelColor, ColNavyAlert, 0.45f + 0.45f * p);
                 wantGuideCol = Color.Lerp(ColIvory, new Color(1f, 0.85f, 0.45f, 1f), p);
             }
             if (skyHud) wantTopBg.a = 0.48f;
@@ -647,7 +709,7 @@ namespace WarTable.Game
             if (showToast)
             {
                 SetText(toastText, toastAlert ? "⚠ " + toastStr : toastStr);
-                var wantToastBg = toastAlert ? ColNavyAlert : ColNavy;
+                var wantToastBg = toastAlert ? ColNavyAlert : panelColor;
                 var wantToastTxt = toastAlert ? new Color(1f, 0.82f, 0.42f, 1f) : ColSub;
                 if (wantToastBg != lastToastBgCol) { lastToastBgCol = wantToastBg; toastBg.color = wantToastBg; }
                 if (wantToastTxt != lastToastTxtCol) { lastToastTxtCol = wantToastTxt; toastText.color = wantToastTxt; }
@@ -739,7 +801,13 @@ namespace WarTable.Game
             }
             else
             {
-                rightTag = zh ? "<color=#b8d2f4>[E]升本 [H]姿态</color>" : "<color=#b8d2f4>[E]Tech [H]Stance</color>";
+                // 头显无键盘快捷键时，直接显示清晰科技状态，避免 KeyHint.Strip 去除 [E]/[H] 后粘连成「升本姿态」
+                if (KeyHint.Hidden)
+                    rightTag = eco.TechTier < 3
+                        ? (zh ? $"<color=#b8d2f4>T{eco.TechTier} · 升本{(int)eco.NextTechCost()}金</color>" : $"<color=#b8d2f4>T{eco.TechTier} · Next {(int)eco.NextTechCost()}G</color>")
+                        : (zh ? "<color=#ffd65a>★T3满科技</color>" : "<color=#ffd65a>★MAX T3</color>");
+                else
+                    rightTag = zh ? "<color=#b8d2f4>[E]升本 · [H]姿态</color>" : "<color=#b8d2f4>[E]Tech · [H]Stance</color>";
             }
 
             SetText(mobaIntelText, zh
@@ -793,6 +861,9 @@ namespace WarTable.Game
         /// <summary>12-15：亲自指挥时的战役提示（12-14 改自动作战前的原文案）。</summary>
         string CampaignTipManual(bool zh, Battle b, bool deploy, RunState r, MapNode n)
         {
+            if (deploy && game.deployGrid && game.deployGrid.Holding)
+                return game.deployGrid.HeldAimValid ? (zh ? "松手：这一队落到亮金的格子" : "Release: squad snaps to the gold square")
+                                                    : (zh ? "红色 = 不能放：有部队或不在我方布阵区" : "Red = blocked: taken or outside your zone");
             if (b.Boss != null)
             {
                 var name = b.ExpeditionChapter switch
@@ -807,6 +878,9 @@ namespace WarTable.Game
                 return $"{name}  {Mathf.CeilToInt((float)b.Boss.Hp)} / {Mathf.CeilToInt((float)b.Boss.MaxHp)}  ·  {hint}";
             }
             if (r.chapter == 0 && n.layer < 5 && !Tutorial.CampaignDone)
+            {
+                if (deploy && n.layer == 0 && game.deployGrid && game.deployGrid.Showing)
+                    return zh ? "从两侧备战区捏起棋子放进网格布阵，击鼓开战" : "Pick a piece from the side trays onto the grid, then tap the drum";
                 return n.layer switch
                 {
                     0 => zh ? "捏住蓝色旗牌，拖到空地移动部队" : "Pinch a blue flag and drag it to move the squad",
@@ -815,6 +889,7 @@ namespace WarTable.Game
                     3 => zh ? "坚守结盾墙，绕到敌人背后可造成 1.5 倍伤害" : "Hold to form a shield wall · Rear attacks deal 1.5x damage",
                     _ => zh ? "捏住旗牌不动 0.4 秒，向小队单独下令" : "Hold a flag for 0.4s to order one squad"
                 };
+            }
             if (n.kind == NodeKind.Outpost)
                 return zh ? "夺取哨塔 · 击溃守军后换上蓝旗，之后每场胜利多得 3 星晶" : "Take the watchtower · Defeat the garrison to earn +3 crystals per win";
             if (b.Siege) return zh ? "攻城 · 向城门推进，或派步兵沿云梯登城" : "Siege · Breach the gate or send infantry up the ladders";
@@ -867,12 +942,18 @@ namespace WarTable.Game
                 return CampaignTip(zh, battle, deploying);
             if (game.SkirmishMode && !CaptureOverride.HasValue)
             {
+                if (game.ConfirmingLan)
+                {
+                    urgent = true;
+                    return zh ? "再点一次结束本局，返回布阵并搜索对手。等待 5 秒取消。" : "Tap again to end this match and search for a LAN opponent. Wait 5s to cancel.";
+                }
+                if (game.skirmish && game.skirmish.HoverTip is string tip) return tip;
                 // 12-15 局域网：找对手 / 布阵 / 断线时顶条写联机状态（交战中正常时 Status 为空，走下面的通用提示）
                 var lanTip = game.Lan && game.Lan.Now != WarTable.Net.LanSession.State.Off ? game.Lan.Status(zh) : null;
                 if (!string.IsNullOrEmpty(lanTip)) return lanTip;
                 if (deploying)
-                    return zh ? "从两侧兵匣捏起棋子：放到我方半场加我军，放到对面加敌军；放到近边展台变成真人大小"
-                              : "Pick a piece from the side boxes: drop on your half to add allies, the far half to add foes, or on the stand for life size";
+                    return zh ? "拖两侧棋子入场布阵 · 左框切换时代风格 · 击鼓开战"
+                              : "Drag side pieces onto board · Switch era on left · Tap drum to fight";
                 if (cmd.Automatic)
                     return zh ? "自动对战中 · 暂停菜单可切换为人机对战（你指挥蓝方）" : "Auto battle · Switch to manual in the pause menu to command blue";
             }
@@ -995,6 +1076,13 @@ namespace WarTable.Game
             if (cmd.HoverTarget is { kind: TargetKind.Own } hov)
             {
                 string unitName = cmd.GroupLabel(GroupName(hov.group));
+                bool hasMoba = battle?.Moba != null;
+                if (!hasMoba)
+                {
+                    return deploying
+                        ? (zh ? $"已瞄准【{unitName}】：拖动调整站位，击鼓后立即开战" : $"Aiming [{unitName}]: drag to position, tap drum to start")
+                        : (zh ? $"已瞄准【{unitName}】：拖动划线行军，或拖向敌旗集火进攻" : $"Aiming [{unitName}]: drag to march or drop on enemy to attack");
+                }
                 string stZh = cmd.StanceShortZh(GroupName(hov.group));
                 return deploying
                     ? (zh ? $"已瞄准【{unitName}[{stZh}]】：拖动进军或抢占中立资源点 · [H]切姿态" : $"Aiming [{unitName}]: drag to deploy or target objectives · [H] Stance")

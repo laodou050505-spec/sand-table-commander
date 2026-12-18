@@ -291,8 +291,8 @@ namespace WarTable.Game
                 }
                 else
                 {
-                    // 桌面非 XR 预览、4m MR 巨台及 1:1 沉浸模式下默认不悬空摆“操作·兵法”小签（防止穿帮挡视线），按 [I] 可随时展开完整卷轴
-                    if (DesktopPreview || (tray && (tray.Immersive || tray.RoomTable)))
+                    // 桌面非 XR 预览、4m MR 巨台、1:1 沉浸模式，以及自动作战/已由顶栏承接提示时收起漂浮在顶栏背后的「操作·兵法」小签，避免与顶部 HUD 叠压
+                    if (DesktopPreview || (tray && (tray.Immersive || tray.RoomTable)) || (g && g.CampaignMode))
                     {
                         Show(legendTab, false);
                         Show(legend, false);
@@ -418,7 +418,7 @@ namespace WarTable.Game
             else legendPos = Vector3.Lerp(legendPos, target, 1f - Mathf.Exp(-Time.deltaTime * 4f));
             return legendPos;
         }
-        const float LegendYaw = 25f, LegendDist = 0.50f, LegendH = 0.266f;   // 12-07 实机收角：25° 与 0.50m 避免 80° FOV 左上角裁切
+        const float LegendYaw = 36f, LegendDist = 0.52f, LegendH = 0.266f;   // 偏左 36° 避开顶部战况栏，避免「操作·兵法」面板躲在顶栏背后叠压
 
         // ── 说明面板：收起 / 展开、手势页 / 兵法页（11-07 用户：让玩家可以收起这个面板）
         const string LegendKey = "wartable.legend.open";

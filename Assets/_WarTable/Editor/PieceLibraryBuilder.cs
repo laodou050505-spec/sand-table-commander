@@ -31,12 +31,16 @@ namespace WarTable.EditorTools
             EnsureSculpts(out string pfNote);   // 12-17：雕塑放 Resources、运行时按需加载，场景不再引用预制体
             lib.walnut = Walnut();
             lib.iron = AssetDatabase.LoadAssetAtPath<Material>("Assets/_WarTable/Art/Materials/M_GrimIron.mat");
+            lib.brass = AssetDatabase.LoadAssetAtPath<Material>("Assets/_WarTable/Art/Materials/M_Brass.mat");
+            lib.haloTex = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_WarTable/Art/Textures/Cover6/fx_halo@1600x1600.png");
+            lib.sunTex = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_WarTable/Art/Textures/Cover6/fx_sun@1104x1104.png");
+            lib.ruleTex = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_WarTable/Art/Textures/Cover6/fx_rule@700x60.png");
             lib.distance = 0.64f; lib.below = 0.37f;
             game.library = lib;
             lib.gameObject.SetActive(false);
             EditorUtility.SetDirty(lib); EditorUtility.SetDirty(game);
             UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(lib.gameObject.scene);
-            return $"棋子库已摆进场景（{pfNote}，纸片贴图 {tex} 张，木 {(lib.walnut ? "有" : "缺")} / 铁 {(lib.iron ? "有" : "缺")}，view {(lib.view ? "有" : "缺")}）";
+            return $"棋子库已摆进场景（{pfNote}，纸片贴图 {tex} 张，木 {(lib.walnut ? "有" : "缺")} / 铁 {(lib.iron ? "有" : "缺")} / 铜 {(lib.brass ? "有" : "缺")} / 日轮 {(lib.haloTex ? "有" : "缺")}，view {(lib.view ? "有" : "缺")}）";
         }
 
         /// <summary>
