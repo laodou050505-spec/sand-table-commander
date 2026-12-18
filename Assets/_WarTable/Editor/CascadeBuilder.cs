@@ -257,8 +257,6 @@ namespace WarTable.EditorTools
         public static void Bake()
         {
             Store(Stream(true)); Store(Stream(false));
-            var scatter=AssetDatabase.LoadAssetAtPath<Mesh>(Art+"Generated/Scatter_3.asset");
-            ScatterBuilder.TrimReeds(scatter);
             BakeBank();
             var material=BoardBuilder.Mat("M_Gorge","WarTable/Gorge");
             material.SetTexture("_Stone",AssetDatabase.LoadAssetAtPath<Texture2D>(Art+"Textures/rock_face.png"));

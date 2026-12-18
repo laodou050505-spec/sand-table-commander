@@ -43,16 +43,17 @@ namespace WarTable.Campaign
             Clear();
             int n = defs.Count;
             float readable = mr && mr.Active ? Mathf.Clamp(1f / transform.lossyScale.x, 1f, 1.44f) : 1f;
-            size = (n >= 4 ? 0.78f : 1f) * readable;
-            float gap = (CW + (n >= 4 ? 0.012f : 0.03f)) * size;
+            // 12-18：多卡放大至 0.90、2~3 张事件/奖励/终局卡进一步放大至 1.15 并微前移靠近玩家侧，让说明小字清晰好读好点
+            size = (n >= 4 ? 0.90f : 1.15f) * readable;
+            float gap = (CW + (n >= 4 ? 0.011f : 0.026f)) * size;
             for (int i = 0; i < n; i++)
             {
                 var c = new Card { d = defs[i], t = new GameObject("Card" + i).transform };
                 c.t.SetParent(transform, false);
                 float x = (i - (n - 1) / 2f) * gap;
-                // 卡片立在近边上方、往后仰一点；两侧的略微转向中间（像摊在面前的一手牌）
-                c.rest = new Vector3(x, 0.2f, -0.42f + Mathf.Abs(x) * 0.12f);
-                c.t.localPosition = c.rest; c.t.localRotation = Quaternion.Euler(-18f, x * 40f, 0f);
+                // 卡片立在近边上方、往后仰一点；两侧略微转向中间（像摊在面前的一手牌）
+                c.rest = new Vector3(x, n >= 4 ? 0.215f : 0.228f, (n >= 4 ? -0.32f : -0.35f) + Mathf.Abs(x) * 0.14f);
+                c.t.localPosition = c.rest; c.t.localRotation = Quaternion.Euler(-16f, x * 36f, 0f);
                 Compose(c);
                 c.hit = new Rect(-CW / 2, -CH / 2, CW, CH);
                 c.inT = -i * 0.08f;
@@ -95,14 +96,27 @@ namespace WarTable.Campaign
             label.material = Game.BattleHUD.CreateUIMaterial(true);
             label.text = value; label.color = color; label.alignment = TextAnchor.MiddleCenter;
             label.raycastTarget = false; label.horizontalOverflow = HorizontalWrapMode.Wrap;
-            label.resizeTextForBestFit = true; label.resizeTextMinSize = 19; label.resizeTextMaxSize = 48;
+            label.resizeTextForBestFit = true; label.resizeTextMinSize = 23; label.resizeTextMaxSize = 48;
+            label.fontStyle = FontStyle.Bold;
             label.fontSize = 48;
         }
 
         void Compose(Card c)
         {
             var d = c.d; var t = c.t;
-            CampaignArt.Quad(t, "card", CH, Color.white, CampaignArt.QCard);
+            string tagStr = d.tag as string ?? "";
+            // 将「原样离开（pass_by）」纳入返回/退回类卡片，箭头镜像向左（←）且不误套暖金主推进底色
+            bool isBackCard = tagStr == "back" || tagStr == "shopback" || tagStr == "map" || tagStr == "academy" || tagStr == "summary" || tagStr == "leave" || d.header == "pass_by";
+            bool isDepartCard = !isBackCard && (tagStr == "depart" || d.header == "depart");
+            // 主离开确认卡（「出发」）轻微暖金提亮底色，与消费功能卡形成层级区分
+            Color cardTint = isDepartCard ? new Color(1f, 0.96f, 0.84f, 1f) : Color.white;
+            CampaignArt.Quad(t, "card", CH, cardTint, CampaignArt.QCard);
+            if (isDepartCard)
+            {
+                // 给「出发」主确认卡加一圈醒目金边底框
+                var rim = CampaignArt.Quad(t, "card", CH * 1.045f, CampaignMap.Gold, CampaignArt.QCard - 1);
+                rim.transform.localPosition = new Vector3(0f, 0f, 0.0005f);
+            }
             if (!string.IsNullOrEmpty(d.header) && CampaignArt.Has(CampaignArt.L(d.header)))
             {
                 var hdr = CampaignArt.Quad(t, CampaignArt.L(d.header), 0.013f, CampaignMap.Gold, CampaignArt.QCard + 1);
@@ -119,6 +133,12 @@ namespace WarTable.Campaign
                 float h = hasName ? IconH : IconH * 1.25f, y = hasName ? IconY : (FrameTop + Perf) / 2f;
                 var ic = CampaignArt.Quad(t, d.icon, h, d.iconTint, CampaignArt.QCard + 1);
                 ic.transform.localPosition = new Vector3(0, y, -0.0004f);
+                // 12-18：「返回 / 取消 / 返回地图」卡的箭头水平镜像 180° 指向左侧（←），彻底告别与「翻页（→）」图标撞车
+                if (isBackCard && d.icon == "badge_depart")
+                {
+                    var s = ic.transform.localScale;
+                    ic.transform.localScale = new Vector3(-Mathf.Abs(s.x), s.y, s.z);
+                }
             }
             if (hasName && string.IsNullOrEmpty(d.caption))
             {
@@ -127,7 +147,8 @@ namespace WarTable.Campaign
             }
             if (!string.IsNullOrEmpty(d.desc) && CampaignArt.Has(d.desc))
             {
-                var ds = CampaignArt.Quad(t, d.desc, 0.0095f, new Color(0.31f, 0.2f, 0.13f), CampaignArt.QCard + 1);
+                // 加大并加深卡片说明小字，解决遗迹/纹章副标题发淡偏小问题
+                var ds = CampaignArt.Quad(t, d.desc, 0.0132f, new Color(0.16f, 0.10f, 0.06f), CampaignArt.QCard + 1);
                 Fit(ds.transform, TextW); ds.transform.localPosition = new Vector3(0, LineY + 0.002f, -0.0004f);
             }
             else if (!string.IsNullOrEmpty(d.number))

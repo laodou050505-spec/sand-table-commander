@@ -58,6 +58,22 @@ namespace WarTable.EditorTools
             Debug.Log("[CampaignSmoke] " + name);
         }
 
+        static void CheckFigureSizes(WarGame game, float troopScale, float bossScale)
+        {
+            var views = game.view.Views;
+            foreach (var v in views.Values)
+            {
+                var a = v.Agent;
+                bool boss = a == game.Battle.Boss;
+                float role = boss ? (game.Battle.ExpeditionChapter == 1 ? 1.65f : 2.35f) : a.SquadLeader ? 1.12f : 1f;
+                float expected = (float)a.Troop.ViewScale * role * (boss ? bossScale : troopScale);
+                if ((v.Root.transform.localScale - Vector3.one * expected).sqrMagnitude > 1e-8f)
+                    throw new Exception($"Unexpected scale for {v.Root.name}: {v.Root.transform.localScale}, expected {expected}");
+            }
+            Check(views.Count > 0 && (game.Battle.Boss == null || views.ContainsKey(game.Battle.Boss.Id)),
+                $"figure sizes for {views.Count} units at {troopScale:F2}x");
+        }
+
         static IEnumerator Exercise() => AutoCampaign(ExerciseBody());
 
         /// <summary>12-15 起第 1 章前 5 层是肉鸽教学（固定手动、不自动开战）。本测试验的是自动流程：
@@ -84,11 +100,31 @@ namespace WarTable.EditorTools
             while (game.Now == WarGame.Phase.Place) yield return null;
             Check(game.Now == WarGame.Phase.Camp && c.Map.Live && CampaignArt.Ready, "campaign map");
             yield return null;
+            var lensStudy = Environment.GetEnvironmentVariable("WT_LENS_STUDY");
+            if (!string.IsNullOrEmpty(lensStudy))
+            {
+                c.TestNode(9, NodeKind.Siege);
+                yield return null;
+                game.StartFight();
+                while (game.Now == WarGame.Phase.Fight && game.Battle.Time < 1.05) yield return null;
+                DesktopStudy.Capture(game, lensStudy);
+                yield break;
+            }
+            var grassStudy = Environment.GetEnvironmentVariable("WT_GRASS_STUDY");
+            if (!string.IsNullOrEmpty(grassStudy))
+            {
+                c.TestNode(9, NodeKind.Siege);
+                yield return null;
+                Check(game.Battle.Siege, "grass study in siege");
+                GrassMotionStudy.Capture(game, grassStudy);
+                yield break;
+            }
             WTCapture.Seat("Logs/ExpeditionMap.png", 55);
             c.Map.PickReachable(0);
             while (game.Now == WarGame.Phase.Camp) yield return null;
             Check(game.Now == WarGame.Phase.Deploy && game.Battle.Moba == null && !game.view.mobaView.gameObject.activeInHierarchy, "deploy without RTS");
             yield return null;
+            CheckFigureSizes(game, 1.90f, 2.45f);
             WTCapture.Seat("Logs/ExpeditionField.png", 55);
             float deadline = Time.realtimeSinceStartup + WarGame.AutoStartDelay + 5;
             while (game.Now == WarGame.Phase.Deploy && Time.realtimeSinceStartup < deadline) yield return null;
@@ -138,6 +174,20 @@ namespace WarTable.EditorTools
             while (EditorApplication.timeSinceStartup < until) yield return null;
             Check(c.Cards.Count == 6, "skins page");
             WTCapture.Seat("Logs/ExpeditionSkins.png", 55);
+            // 皮肤和定制页退回军需处，军需处再退回补给站，最后确认能出发。
+            c.Cards.PickIndex(c.Cards.Count - 1);
+            while (c.Cards.Count != 4) yield return null;
+            c.Cards.PickIndex(2);
+            while (c.Cards.Count != 6) yield return null;
+            c.Cards.PickIndex(c.Cards.Count - 1);
+            while (c.Cards.Count != 4) yield return null;
+            c.Cards.PickIndex(3);
+            until = EditorApplication.timeSinceStartup + 4;
+            while (c.Cards.Count != 6 && EditorApplication.timeSinceStartup < until) yield return null;
+            Check(c.Cards.Count == 6, "quartermaster back to supply");
+            c.Cards.PickIndex(5);
+            while (c.Now != CampaignDirector.State.Map) yield return null;
+            Check(c.Map.Live, "depart after shopping");
             game.ShowCover();
             yield return null;
             var stop = CampaignRules.NewRun(17, 40);
@@ -197,6 +247,7 @@ namespace WarTable.EditorTools
                 Shader.GetGlobalTexture("_WTBoardLight") == Resources.Load<Texture2D>("BoardLight_Siege"), "siege bake");
             WTCapture.Seat("Logs/ExpeditionSiege.png", 55);
             Check(game.Battle.Siege && game.view.gateView.gameObject.activeInHierarchy, "siege view");
+            CheckFigureSizes(game, 1.90f, 2.45f);
             game.ShowCover();
             yield return null;
             for (int chapter = 0; chapter < 3; chapter++)
@@ -212,6 +263,7 @@ namespace WarTable.EditorTools
                 yield return null;
                 var target = game.Battle.Boss;
                 Check(target != null && game.Battle.Siege == (chapter == 1), "boss " + (chapter + 1));
+                CheckFigureSizes(game, 1.90f, 2.45f);
                 game.Battle.BossPulse = game.Battle.Time + 2.6;
                 double windup = EditorApplication.timeSinceStartup + 1.25;
                 while (EditorApplication.timeSinceStartup < windup) yield return null;
@@ -224,6 +276,27 @@ namespace WarTable.EditorTools
             game.menu.FireAction(MenuCover.Action.Moba);
             while (game.Now == WarGame.Phase.Place) yield return null;
             Check(!game.CampaignMode && game.Battle.Moba != null && game.view.mobaView.gameObject.activeInHierarchy && !game.view.gateView.gameObject.activeInHierarchy, "demo isolation");
+            CheckFigureSizes(game, 2.45f, 2.45f);
+            if (Settings.Era == 0 && BoardLook.Grim)
+            {
+                var roads = game.board.Find("Arena roads");
+                Check(roads && roads.gameObject.activeInHierarchy && !roads.GetComponentInChildren<Collider>() &&
+                      roads.GetComponentsInChildren<MeshFilter>().Count(f => f.sharedMesh.vertexCount > 0) == 2,
+                      "arena grass and stones without collision");
+                var terrain = game.view.terrainCollider;
+                var display = terrain.GetComponent<MeshFilter>().sharedMesh;
+                Check(terrain.sharedMesh == game.view.GetComponent<CampaignScenery>().arena &&
+                      display != terrain.sharedMesh && display.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord0),
+                      "arena road UVs use render mesh only");
+                game.ShowCover();
+                yield return null;
+                Check(!roads.gameObject.activeInHierarchy, "arena details hidden on exit");
+                game.menu.FireAction(MenuCover.Action.Skirmish);
+                while (game.Now == WarGame.Phase.Place) yield return null;
+                Check(game.SkirmishMode && roads.gameObject.activeInHierarchy &&
+                      game.board.Find("Arena roads") == roads && game.Battle.Moba == null,
+                      "skirmish reuses arena roads without towers");
+            }
             CampaignStore.Clear();
         }
     }

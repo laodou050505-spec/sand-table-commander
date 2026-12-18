@@ -42,6 +42,41 @@ namespace WarTable.Game
         bool appliedGrim;
         MaterialPropertyBlock mpb;
 
+        // Loaded together on first use. Retain the original terrain for chapters
+        // with their own soil, and for scenes missing the scan set.
+        Texture2D meadow, meadowN, verge, vergeN, loam, loamN, track, trackSurface;
+
+        void ApplyFieldGround()
+        {
+            if (!meadow)
+            {
+                Texture2D Load(string name) => Resources.Load<Texture2D>("FieldGround/" + name);
+                meadow = Load("Meadow");
+                meadowN = Load("MeadowNormal");
+                verge = Load("Verge");
+                vergeN = Load("VergeNormal");
+                loam = Load("Loam");
+                loamN = Load("LoamNormal");
+                track = Load("Track");
+                trackSurface = Load("TrackSurface");
+            }
+            if (!meadow || !meadowN || !verge || !vergeN || !loam || !loamN ||
+                !track || !trackSurface) return;
+            mpb.SetFloat("_ScanGround", 1f);
+            mpb.SetTexture("_GrassTex", meadow);
+            mpb.SetTexture("_GrassNorm", meadowN);
+            mpb.SetTexture("_DryTex", verge);
+            mpb.SetTexture("_DryNorm", vergeN);
+            mpb.SetTexture("_DirtTex", loam);
+            mpb.SetTexture("_DirtNorm", loamN);
+            mpb.SetTexture("_TrackColor", track);
+            mpb.SetTexture("_TrackSurface", trackSurface);
+            mpb.SetColor("_GrassColor", new Color(.64f, .79f, .66f));
+            mpb.SetColor("_GrassColor2", new Color(.79f, .84f, .65f));
+            mpb.SetColor("_DryColor", new Color(.95f, 1.06f, 1.18f));
+            mpb.SetColor("_DirtColor", new Color(.93f, .87f, .79f));
+        }
+
         Vector4 expedition;
         public void SetExpedition(Vector4 stage)
         {
@@ -93,6 +128,7 @@ namespace WarTable.Game
                     mpb.SetColor("_DirtColor", new Color(0.55f, 0.49f, 0.45f));
                     mpb.SetColor("_RockColor", new Color(0.70f, 0.76f, 0.80f));
                     mpb.SetColor("_SandColor", new Color(0.60f, 0.58f, 0.56f));
+                    if (expedition.x <= 1f) ApplyFieldGround();
                 }
                 else if (era == 0)
                 {
@@ -128,27 +164,26 @@ namespace WarTable.Game
                     if (moonDry) mpb.SetTexture("_DryTex", moonDry);
                     if (moonRoad) mpb.SetTexture("_DirtTex", moonRoad);
                     if (moonSand) mpb.SetTexture("_SandTex", moonSand);
-                    // 白甲的光棱军团站在太亮的月壤上不显眼 → 地面压到中灰（实测座位视角地面平均亮度约 125 / 255），白和深靛紫都衬得出来
-                    mpb.SetColor("_GrassColor", new Color(0.76f, 0.77f, 0.8f));
-                    mpb.SetColor("_GrassColor2", new Color(0.62f, 0.63f, 0.68f));
-                    mpb.SetColor("_DryColor", new Color(1.15f, 1.15f, 1.2f));
-                    mpb.SetColor("_DirtColor", moonRoad ? new Color(0.9f, 0.91f, 0.94f) : new Color(0.3f, 0.31f, 0.36f));
-                    mpb.SetColor("_SandColor", new Color(1f, 1f, 1.02f));
-                    mpb.SetColor("_RockColor", new Color(0.5f, 0.5f, 0.56f));
+                    // 12-18：进一步压深冷蓝星尘月壤深度，让白甲光棱军团与地面拉开清晰明暗层次
+                    mpb.SetColor("_GrassColor", new Color(0.52f, 0.55f, 0.64f));
+                    mpb.SetColor("_GrassColor2", new Color(0.42f, 0.45f, 0.54f));
+                    mpb.SetColor("_DryColor", new Color(0.70f, 0.74f, 0.82f));
+                    mpb.SetColor("_DirtColor", moonRoad ? new Color(0.62f, 0.66f, 0.76f) : new Color(0.28f, 0.30f, 0.38f));
+                    mpb.SetColor("_SandColor", new Color(0.58f, 0.63f, 0.72f));
+                    mpb.SetColor("_RockColor", new Color(0.40f, 0.43f, 0.52f));
                 }
                 if (modern)
                 {
-                    // 现代（样图 A：夏末的干草原 + 碎石土路）。11-13 用户：“注意地面的样子”——第一版原封不动沿用中古的青草地，换了兵种却像没换时代。
-                    // 青草 → 橄榄绿夹枯黄、露沙土的干草原；干草 → 踩实的营地干土；土路 → 压实的碎石路（带车辙）；河床、岩石不变。
-                    // 贴图自己带颜色，倍率都在 1 上下；色块噪声混进去的第二种草色偏枯黄，草原不至于一片匀
+                    // 现代（样图 A：夏末干草原 + 碎石土路）
                     if (modTex) mpb.SetTexture("_GrassTex", modTex);
                     if (modDry) mpb.SetTexture("_DryTex", modDry);
                     if (modRoad) mpb.SetTexture("_DirtTex", modRoad);
-                    // 第一遍整体偏枯黄发亮，沙漠迷彩的赤砂兵站上去不显眼 → 草原往橄榄绿压暗一档，干土也收一点
-                    mpb.SetColor("_GrassColor", new Color(0.8f, 0.9f, 0.76f));
-                    mpb.SetColor("_GrassColor2", new Color(0.95f, 0.96f, 0.76f));
-                    mpb.SetColor("_DryColor", new Color(0.86f, 0.86f, 0.76f));
-                    mpb.SetColor("_DirtColor", new Color(0.82f, 0.79f, 0.73f));
+                    // 12-18：消除 Era 2 地面偏白发粉感，沉稳压暗 1.5 档注入野战橄榄草沙层次
+                    mpb.SetColor("_GrassColor", new Color(0.56f, 0.64f, 0.50f));
+                    mpb.SetColor("_GrassColor2", new Color(0.68f, 0.66f, 0.48f));
+                    mpb.SetColor("_DryColor", new Color(0.62f, 0.60f, 0.50f));
+                    mpb.SetColor("_DirtColor", new Color(0.58f, 0.55f, 0.50f));
+                    mpb.SetColor("_RockColor", new Color(0.66f, 0.66f, 0.64f));
                 }
                 if (space)
                 {
@@ -213,7 +248,14 @@ namespace WarTable.Game
                     mpb.SetColor("_DeepColor", gothic ? new Color(0.055f, 0.064f, 0.086f, 0.96f) : new Color(0.10f, 0.17f, 0.155f, 0.93f));
                     mpb.SetFloat("_RippleStrength", gothic ? 0.08f : 0.12f);
                 }
-                if (future) { mpb.SetColor("_ShallowColor", new Color(0.26f, 0.63f, 0.71f, 0.68f)); mpb.SetColor("_DeepColor", new Color(0.035f, 0.2f, 0.32f, 0.94f)); }
+                // 未来星尘：深邃星际冷蓝能量渠，去除高饱和亮青泳池水感
+                if (future)
+                {
+                    mpb.SetColor("_ShallowColor", new Color(0.14f, 0.34f, 0.52f, 0.78f));
+                    mpb.SetColor("_DeepColor", new Color(0.025f, 0.085f, 0.19f, 0.96f));
+                    mpb.SetColor("_SkyColor", new Color(0.32f, 0.46f, 0.66f, 1f));
+                    mpb.SetColor("_FoamColor", new Color(0.54f, 0.76f, 0.94f, 1f));
+                }
                 // 深空：河道 = 一道缓缓流动的熔渣（余烬矿帮的名字由来），暗橙红、不过曝
                 else if (space) { mpb.SetColor("_ShallowColor", new Color(1f, 0.4f, 0.04f, 0.85f)); mpb.SetColor("_DeepColor", new Color(0.42f, 0.07f, 0.01f, 0.97f)); }
                 else if (grim0)

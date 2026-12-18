@@ -14,10 +14,12 @@ namespace WarTable.Campaign
     /// </summary>
     public sealed class MapChoice : MonoBehaviour
     {
-        public const float Hover = 0.05f;   // 牌子中心离纸面的高度
-        const float Size = 1.25f;            // 整面军旗的放大倍数（下面的尺寸按 1 倍写）
-        /// <summary>点选用的包围盒（地图本地，相对节点）：只罩住旗和牌子，不往四周多占，免得挡住指向圈边的射线。</summary>
-        public static Bounds HitBox => new(new Vector3(0, Hover + 0.045f * Size, 0), new Vector3(0.078f, 0.13f, 0.03f) * Size);
+        public const float Hover = 0.050f;   // 牌子中心离纸面的基准高度
+        const float Size = 1.30f;            // 适度放大配合高对比底衬，兼顾清晰度与防误截后排视线
+        float extraLift;                     // 同列多面军旗的温和阶梯偏移，避免前排旗面挡住后排木牌
+        /// <summary>点选用的包围盒（地图本地，相对节点）：贴合旗与木牌本身，不外扩抢占后排地面节点射线。</summary>
+        public static Bounds HitBox => HitBoxAt(0f);
+        public static Bounds HitBoxAt(float lift) => new(new Vector3(0, Hover + lift + 0.045f * Size, 0), new Vector3(0.076f, 0.122f, 0.024f) * Size);
 
         enum State { Idle, Chosen, Faded }
         State state;
@@ -31,15 +33,17 @@ namespace WarTable.Campaign
         static Texture2D radial;
         const float FlagW = 0.05f, FlagH = 0.036f;
 
-        public static MapChoice Build(Transform node, RunState run, MapNode n, CampaignScenery scenery, System.Func<Transform> eye)
+        public static MapChoice Build(Transform node, RunState run, MapNode n, CampaignScenery scenery, System.Func<Transform> eye, float lift = 0f)
         {
             var go = new GameObject("Choice");
             go.transform.SetParent(node, false);
             var c = go.AddComponent<MapChoice>();
-            c.eye = eye; c.seed = n.id * 1.7f;
+            c.eye = eye; c.seed = n.id * 1.7f; c.extraLift = lift;
             c.Make(run, n, scenery);
             return c;
         }
+
+        public void SetLift(float lift) => extraLift = lift;
 
         static Material FindMat(GameObject prefab, string name)
         {
@@ -77,34 +81,34 @@ namespace WarTable.Campaign
             shadow.localScale = new Vector3(0.085f, 0.05f, 1f);
 
             body = new GameObject("Banner").transform; body.SetParent(transform, false);
-            body.localPosition = Vector3.up * Hover;
+            body.localPosition = Vector3.up * (Hover + extraLift);
 
             haloR = CampaignArt.Quad(body, "ring_0", 1f, Halo(0f), CampaignArt.QCard - 1, "Halo");
             haloR.GetComponent<MeshFilter>().sharedMesh = RadialQuad();
             haloR.sharedMaterial = CampaignArt.Mat(Radial(), CampaignArt.QCard - 1);
-            halo = haloR.transform; halo.localPosition = new Vector3(0, 0.045f, 0.012f); halo.localScale = new Vector3(0.095f, 0.11f, 1f);
+            halo = haloR.transform; halo.localPosition = new Vector3(0, 0.048f, 0.012f); halo.localScale = new Vector3(0.10f, 0.115f, 1f);
 
-            // 牌子：厚木板 + 黄铜包边，正面一张字
+            // 牌子：加宽加厚深木板 + 黄铜包边，提升头显中文字清晰度
             plaque = new GameObject("Plaque").transform; plaque.SetParent(body, false);
-            Part(plaque, PrimitiveType.Cube, Vector3.zero, new Vector3(0.074f, 0.025f, 0.007f), wood, "Board");
+            Part(plaque, PrimitiveType.Cube, Vector3.zero, new Vector3(0.084f, 0.029f, 0.007f), wood, "Board");
             foreach (int s in new[] { -1, 1 })
             {
-                Part(plaque, PrimitiveType.Cube, new Vector3(0, 0.0128f * s, 0), new Vector3(0.0765f, 0.0018f, 0.0085f), brass);
-                Part(plaque, PrimitiveType.Cube, new Vector3(0.0378f * s, 0, 0), new Vector3(0.0018f, 0.0272f, 0.0085f), brass);
-                Part(plaque, PrimitiveType.Sphere, new Vector3(0.033f * s, 0.0085f, -0.0038f), Vector3.one * 0.0026f, gold);
+                Part(plaque, PrimitiveType.Cube, new Vector3(0, 0.0148f * s, 0), new Vector3(0.0865f, 0.0018f, 0.0085f), brass);
+                Part(plaque, PrimitiveType.Cube, new Vector3(0.0428f * s, 0, 0), new Vector3(0.0018f, 0.0312f, 0.0085f), brass);
+                Part(plaque, PrimitiveType.Sphere, new Vector3(0.038f * s, 0.010f, -0.0038f), Vector3.one * 0.0026f, gold);
             }
             Caption(plaque, run, n);
 
             // 底座 + 旗杆 + 旗
-            Part(body, PrimitiveType.Cube, new Vector3(0, 0.0165f, 0), new Vector3(0.036f, 0.008f, 0.016f), wood, "Base");
-            Part(body, PrimitiveType.Cube, new Vector3(0, 0.0212f, 0), new Vector3(0.039f, 0.0016f, 0.019f), brass);
+            Part(body, PrimitiveType.Cube, new Vector3(0, 0.0185f, 0), new Vector3(0.036f, 0.008f, 0.016f), wood, "Base");
+            Part(body, PrimitiveType.Cube, new Vector3(0, 0.0232f, 0), new Vector3(0.039f, 0.0016f, 0.019f), brass);
             const float px = -0.015f;
-            Part(body, PrimitiveType.Cylinder, new Vector3(px, 0.0605f, 0), new Vector3(0.0032f, 0.0395f, 0.0032f), pole, "Pole");
-            Part(body, PrimitiveType.Sphere, new Vector3(px, 0.1015f, 0), Vector3.one * 0.0058f, gold);
-            Part(body, PrimitiveType.Cylinder, new Vector3(px, 0.0965f, 0), new Vector3(0.0046f, 0.0009f, 0.0046f), gold);
+            Part(body, PrimitiveType.Cylinder, new Vector3(px, 0.0625f, 0), new Vector3(0.0032f, 0.0395f, 0.0032f), pole, "Pole");
+            Part(body, PrimitiveType.Sphere, new Vector3(px, 0.1035f, 0), Vector3.one * 0.0058f, gold);
+            Part(body, PrimitiveType.Cylinder, new Vector3(px, 0.0985f, 0), new Vector3(0.0046f, 0.0009f, 0.0046f), gold);
             var flag = new GameObject("Flag");
             flag.transform.SetParent(body, false);
-            flag.transform.localPosition = new Vector3(px + 0.0016f, 0.095f, 0);
+            flag.transform.localPosition = new Vector3(px + 0.0016f, 0.097f, 0);
             flag.AddComponent<MeshFilter>().sharedMesh = FlagMesh();
             var fr = flag.AddComponent<MeshRenderer>();
             var cloth = Shader.Find("WarTable/FlagWave");
@@ -135,28 +139,34 @@ namespace WarTable.Campaign
             var go = new GameObject("Caption", typeof(RectTransform), typeof(Canvas));
             var rt = (RectTransform)go.transform;
             rt.SetParent(parent, false);
-            rt.localPosition = new Vector3(0, 0, -0.0039f);
+            rt.localPosition = new Vector3(0, 0, -0.0040f);
             rt.localScale = Vector3.one * 0.0001f;   // 1 像素 = 0.1 毫米
-            rt.sizeDelta = new Vector2(700, 230);
+            rt.sizeDelta = new Vector2(800, 270);
             go.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
             var mat = Game.BattleHUD.CreateUIMaterial();
+            // 深色木纹底衬提亮字体对比度，避免头显斜视糊成一团
+            var back = new GameObject("Back", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            back.rectTransform.SetParent(rt, false);
+            back.rectTransform.sizeDelta = new Vector2(784, 254);
+            back.material = mat; back.color = new Color(0.09f, 0.07f, 0.05f, 0.86f); back.raycastTarget = false;
             Text Line(string s, float y, float h, int size, Color col)
             {
                 var t = new GameObject("Line", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
                 t.rectTransform.SetParent(rt, false);
-                t.rectTransform.anchoredPosition = new Vector2(0, y); t.rectTransform.sizeDelta = new Vector2(680, h);
+                t.rectTransform.anchoredPosition = new Vector2(0, y); t.rectTransform.sizeDelta = new Vector2(760, h);
                 t.font = Game.BattleHUD.LoadUIFont(); t.material = mat; t.raycastTarget = false;
                 t.alignment = TextAnchor.MiddleCenter; t.fontSize = size; t.color = col; t.text = s;
-                t.resizeTextForBestFit = true; t.resizeTextMinSize = 20; t.resizeTextMaxSize = size;
+                t.fontStyle = FontStyle.Bold;
+                t.resizeTextForBestFit = true; t.resizeTextMinSize = 24; t.resizeTextMaxSize = size;
                 t.horizontalOverflow = HorizontalWrapMode.Wrap;
                 return t;
             }
             if (b.Length > 0)
             {
-                Line(a, 42, 120, 96, CampaignMap.Gold);
-                Line(b, -62, 80, 66, CampaignMap.Ivory);
+                Line(a, 48, 134, 112, new Color(1f, 0.86f, 0.50f, 1f));
+                Line(b, -68, 92, 82, new Color(0.98f, 0.96f, 0.90f, 1f));
             }
-            else Line(a, 0, 200, 96, CampaignMap.Gold);
+            else Line(a, 0, 220, 112, new Color(1f, 0.86f, 0.50f, 1f));
         }
 
         // ── 旗面：象牙色布 + 金边 + 节点纹章（图集里的那块），按节点类型缓存一张
@@ -274,7 +284,7 @@ namespace WarTable.Campaign
                 s *= 1f - k; rise = -0.03f * k; glow = 0f;
                 if (k >= 1f) { gameObject.SetActive(false); return; }
             }
-            body.localPosition = Vector3.up * (Hover + bob + rise);
+            body.localPosition = Vector3.up * (Hover + extraLift + bob + rise);
             body.localScale = Vector3.one * (s * Size);
             CampaignArt.Tint(haloR, Halo(glow) * new Color(1, 1, 1, state == State.Faded ? 1f - stateT / 0.35f : 1f));
             CampaignArt.Tint(shadowR, new Color(0.12f, 0.08f, 0.05f, 0.42f * s));

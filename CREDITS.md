@@ -26,3 +26,8 @@ Source Han Serif（思源宋体）· Cinzel · Marcellus · Pinyon Script · LXG
 ## Sky panoramas
 
 Poly Haven（CC0）· NASA Scientific Visualization Studio, Deep Star Maps 2020（public domain）
+
+## 中古战场地表 / Field ground
+
+- [Dirt Track | 8K PBR](https://www.fab.com/listings/44a2cfed-774c-4ff7-9148-390cdd393dab) by Dan Barnard, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Reprojected the scan onto a continuous strip, transformed normals, packed roughness, tinted and blended the result with the field. See also `Assets/StreamingAssets/GroundCredits.txt` in the player.
+- [Grass Ground](https://polyhaven.com/a/grass_ground) by Charlotte Baglioni, [Sparse Grass](https://polyhaven.com/a/sparse_grass) by Amal Kumar and [Brown Mud 02](https://polyhaven.com/a/brown_mud_02) by Rob Tuytel, [Poly Haven CC0](https://polyhaven.com/license). The meadow, verge and soil use repeating 8192 × 8192 textures with matching normals. Fine soil detail is blended over the reprojected road scan.

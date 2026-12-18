@@ -60,9 +60,9 @@ namespace WarTable.Net
         {
             Stop(false);
             disc = new LanDiscovery(MyName);
-            LastError = disc.Error;
+            LastError = "";
             Set(State.Searching);
-            Debug.Log($"[LAN] 开始找对手（本机 {disc.MyIp}）");
+            Debug.Log("[LAN] 开始找对手（后台搜索）");
         }
 
         /// <summary>调试 / 自测：不找了，直接当主机或连某个地址。</summary>
@@ -94,7 +94,14 @@ namespace WarTable.Net
             float now = Time.realtimeSinceStartup;
             if (Now == State.Searching && disc != null)
             {
-                disc.Tick(now);
+                if (disc.Error.Length != 0)
+                {
+                    LastError = disc.Error;
+                    Debug.LogWarning("[LAN] 搜索失败：" + LastError);
+                    disc.Dispose(); disc = null;
+                    Set(State.Lost);
+                    return;
+                }
                 if (disc.Found.HasValue)
                 {
                     var f = disc.Found.Value;
@@ -102,6 +109,7 @@ namespace WarTable.Net
                     // 主机先开门；客人晚 0.4 s 再敲门（对方也几乎同时听到我们，避免主机还没 Listen）
                     if (IsHost) { link = LanLink.Host(); Set(State.Connecting); disc.Dispose(); disc = null; }
                     else if (now - stateSince > 0.4f) { link = LanLink.Join(f.ip); Set(State.Connecting); disc.Dispose(); disc = null; }
+                    if (link != null) Debug.Log($"[LAN] 找到对手，开始连接（主机={IsHost}）");
                 }
             }
             if (link == null) return;
@@ -248,7 +256,7 @@ namespace WarTable.Net
         {
             switch (Now)
             {
-                case State.Searching: return zh ? "联机：正在局域网里找对手…（对方也要捏一下「联机」印）" : "LAN: searching… (the other player taps LINK too)";
+                case State.Searching: return zh ? "正在搜索对手，请另一台头显连接同一 Wi-Fi 并点「联机 1v1」" : "Searching… On the other headset, join the same Wi-Fi and select LAN 1v1.";
                 case State.Connecting: return zh ? $"联机：正在连接 {PeerName}…" : $"LAN: connecting to {PeerName}…";
                 case State.Lobby:
                     return zh ? $"联机 · 你是{(IsHost ? "蓝方" : "红方")} · 对手 {PeerName}{(PeerReady ? "（已就位）" : "")} · 摆好后击鼓就位{(LocalReady ? " · 等对手…" : "")}"

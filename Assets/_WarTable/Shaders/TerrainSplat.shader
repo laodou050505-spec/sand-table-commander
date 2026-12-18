@@ -12,6 +12,9 @@ Shader "WarTable/TerrainSplat"
         [HideInInspector] _SurfaceEra ("时代", Float) = 0
         [HideInInspector] _TableSurface ("Table", 2D) = "white" {}
         [HideInInspector] _SurfaceCull ("Cull", Float) = 2
+        [HideInInspector] _ScanGround ("Scanned field", Float) = 0
+        [HideInInspector] _TrackColor ("Continuous track", 2D) = "white" {}
+        [HideInInspector] _TrackSurface ("Track normal XY, roughness", 2D) = "gray" {}
         _GrassTex ("青草", 2D) = "white" {}
         _DryTex ("干草", 2D) = "white" {}
         _DirtTex ("土路", 2D) = "white" {}
@@ -48,6 +51,9 @@ Shader "WarTable/TerrainSplat"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
         #include "WarTableFogOfWar.hlsl"
         TEXTURE2D(_TableSurface); SAMPLER(sampler_TableSurface);
+        float4 _TableSurface_TexelSize;
+        TEXTURE2D(_TrackColor); SAMPLER(sampler_TrackColor);
+        TEXTURE2D(_TrackSurface);
         TEXTURE2D(_GrassTex); SAMPLER(sampler_GrassTex);
         TEXTURE2D(_DryTex); TEXTURE2D(_DirtTex); TEXTURE2D(_RockTex); TEXTURE2D(_SandTex);
         TEXTURE2D(_GrassNorm); SAMPLER(sampler_GrassNorm);
@@ -64,6 +70,7 @@ Shader "WarTable/TerrainSplat"
         #include "WarTableGrim.hlsl"
         CBUFFER_START(UnityPerMaterial)
             float _SurfaceEra;
+            float _ScanGround;
             float4 _Expedition;
             half4 _GrassColor, _GrassColor2, _DryColor, _DirtColor, _RockColor, _SandColor, _ShadowColor;
             float _Tile, _RockTile, _NoiseScale, _NoiseAmount, _ShadeSoft, _Ambient, _BlendSharp, _NormalStrength;
@@ -87,13 +94,15 @@ Shader "WarTable/TerrainSplat"
             #pragma fragment frag
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile_local _ WT_SURFACE_CAPTURE WT_SURFACE_TABLE
 
-            struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; float3 route : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct V
             {
                 float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; float3 normalWS : TEXCOORD1;
-                float3 positionOS : TEXCOORD2; float3 normalOS : TEXCOORD3; half4 w : TEXCOORD4; half fog : TEXCOORD5;
+                float3 positionOS : TEXCOORD2; float3 normalOS : TEXCOORD3; half4 w : TEXCOORD4; half fog : TEXCOORD5; float3 route : TEXCOORD6;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -112,6 +121,7 @@ Shader "WarTable/TerrainSplat"
                     #endif
                     o.positionCS = float4(clip, .5, 1);
                 #endif
+                o.route = v.route;
                 o.w = v.color;
                 o.fog = ComputeFogFactor(p.positionCS.z);
                 return o;
@@ -123,6 +133,29 @@ Shader "WarTable/TerrainSplat"
                 return SAMPLE_TEXTURE2D(t, s, p.zy * k).rgb * b.x + SAMPLE_TEXTURE2D(t, s, p.xz * k).rgb * b.y + SAMPLE_TEXTURE2D(t, s, p.xy * k).rgb * b.z;
             }
 
+            // Board-local coordinates in centimetres. Keep the scan continuous around
+            // bends and through the gate, including when the cached mesh is displayed.
+            float approachBend(float z, float offset)
+            {
+                float bend = offset + _Expedition.z * sin(z * .086) * 3.7;
+                return bend * lerp(1.0, smoothstep(3, 25, abs(z + 10.5)), _Expedition.y);
+            }
+
+            float trackHalfWidth() { return 5.3 + .65 * _Expedition.y + .5 * _Expedition.w; }
+            float dirtScale(half stylized) { return lerp(.9, 1.85, stylized); }
+
+            #if defined(WT_SURFACE_TABLE)
+            // Recover scan grain without applying the material blend and lighting
+            // again. The cached alpha carries the dirt weight through road bends.
+            half scanGrain(TEXTURE2D_PARAM(tex, samp), float2 uv, float2 dx, float2 dy)
+            {
+                const half3 luma = half3(.25h,.62h,.13h);
+                half fine = dot(SAMPLE_TEXTURE2D_GRAD(tex, samp, uv, dx, dy).rgb, luma);
+                half local = dot(SAMPLE_TEXTURE2D_GRAD(tex, samp, uv, dx*3, dy*3).rgb, luma);
+                return clamp((fine-local) / (.02h+local), -.38h, .55h);
+            }
+            #endif
+
             half4 frag(V i) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
@@ -131,20 +164,57 @@ Shader "WarTable/TerrainSplat"
                 half gm = saturate(_GrimMini);
                 float2 boardUV = (i.positionOS.xz - _WTBoardLightRect.xy) * _WTBoardLightRect.zw;
                 #if defined(WT_SURFACE_TABLE)
-                    half3 surface = SAMPLE_TEXTURE2D(_TableSurface, sampler_TableSurface, boardUV).rgb;
-                    // Restore small-scale grain where the projected footprint is smaller than
-                    // a cached texel. Keep the detail on the surface and filter it during motion.
-                    float footprint = max(length(ddx(uv)), length(ddy(uv)));
-                    half nearDetail = 1 - smoothstep(.002, .006, footprint);
+                    half4 cached = SAMPLE_TEXTURE2D_BIAS(_TableSurface, sampler_TableSurface, boardUV, _ScanGround * -.55);
+                    half3 surface = cached.rgb;
+                    float2 p = i.positionOS.xz;
+                    float2 dx = ddx(p), dy = ddy(p);
+                    float pitch = min(length(dx), length(dy)) * _WTBoardLightRect.z * _TableSurface_TexelSize.z;
+                    half close = 1 - smoothstep(.70, 1.75, pitch);
+                    if (_ScanGround > .5)
+                    {
+                        float2 yard = p * 100;
+                        float2 trackUV = .5 + float2((yard.x - approachBend(yard.y, 0)) / (2 * trackHalfWidth()), yard.y / 114);
+                        if (_Expedition.x < .5) trackUV = i.route.xy;
+                        float2 trackDx = ddx(trackUV), trackDy = ddy(trackUV);
+                        UNITY_BRANCH
+                        if (close > .001h)
+                        {
+                            const float grass = 100.0 / 12.6, dirt = 100.0 / 5.6;
+                            half textureGrain = scanGrain(TEXTURE2D_ARGS(_GrassTex, sampler_GrassTex), p*grass, dx*grass, dy*grass);
+                            half soilGrain = scanGrain(TEXTURE2D_ARGS(_DirtTex, sampler_GrassTex), p*dirt + float2(.67,.14), dx*dirt, dy*dirt);
+                            half grain = lerp(textureGrain, soilGrain, cached.a);
+                            half track = (1 - smoothstep(.27, .49, abs(trackUV.x-.5))) * (1 - smoothstep(.41, .49, abs(trackUV.y-.5)));
+                            if (_Expedition.x < .5) track *= saturate(i.route.z);
+                            UNITY_BRANCH
+                            if (track > .001h)
+                                grain += track * cached.a * scanGrain(TEXTURE2D_ARGS(_TrackColor, sampler_TrackColor), trackUV, trackDx, trackDy);
+                            surface *= 1 + close * clamp(grain * 1.35h, -.48h, .65h);
+                        }
+                        return half4(surface, 1);
+                    }
+                    // The later chapters use the regular dirt material. Recover
+                    // its grain only where the baked road is visible up close.
+                    float2 uvDx = dx * _Tile, uvDy = dy * _Tile;
+                    half road = _Expedition.x > 1.5 ? smoothstep(.04h, .62h, cached.a) : 0;
+                    UNITY_BRANCH
+                    if (road * close > .001h)
+                    {
+                        float scale = dirtScale(sc);
+                        half grain = scanGrain(TEXTURE2D_ARGS(_DirtTex, sampler_GrassTex),
+                            uv * scale, uvDx * scale, uvDy * scale);
+                        surface *= 1 + road * close * clamp(grain, -.34h, .46h);
+                    }
+                    float footprint = max(length(uvDx), length(uvDy));
+                    half nearDetail = (1 - road) * (1 - smoothstep(.002, .006, footprint));
                     UNITY_BRANCH
                     if (nearDetail > .001h)
                     {
-                        half3 detail = SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, uv * 1.75).rgb;
+                        half3 detail = SAMPLE_TEXTURE2D_GRAD(_GrassTex, sampler_GrassTex,
+                            uv * 1.75, uvDx * 1.75, uvDy * 1.75).rgb;
                         half grain = dot(detail, half3(.25h,.62h,.13h));
                         surface *= 1 + nearDetail * clamp((grain - .15h) * .77h, -.10h, .12h);
                     }
-                    surface = ApplyWarTableFogOfWar(surface, i.positionWS, 1);
-                    return half4(FieldGrade(GrimTonemapACES(MixFog(surface, i.fog)), _SurfaceEra > 2.5 ? .13h : .39h), 1);
+                    return half4(surface, 1);
                 #else
                 // R/G: 不平铺的植被分布与碎土，B: 树根遮蔽，A: 随距离自动过滤的碎石颗粒。
                 half4 soil;
@@ -170,13 +240,13 @@ Shader "WarTable/TerrainSplat"
                 half4 w = i.w;
                 // Expedition columns march from the near camp. Preserve river, cliffs and field margins.
                 half rut = 0, rutSlope = 0, apron = 0, field = 0;
+                float2 trackUV = 0;
+                half scan = 0;
                 if (_Expedition.x > 0.5)
                 {
                     float2 p = i.positionOS.xz * 100.0;
                     field = (1 - smoothstep(39, 46, abs(p.x))) * (1 - smoothstep(47, 56, abs(p.y)));
-                    float bend = (n1 - 0.5) * 2.8 + _Expedition.z * sin(p.y * 0.086) * 3.7;
-                    // The approach runs straight through the gate in a siege.
-                    bend *= lerp(1.0, smoothstep(3, 25, abs(p.y + 10.5)), _Expedition.y);
+                    float bend = approachBend(p.y, (n1 - .5) * 2.8 * (1 - _ScanGround));
                     float track = abs(p.x - bend);
                     float fray = (n2 - 0.5) * 2.3 + (n1 - 0.5) * 1.7;
                     float width = 2.6 + 1.5 * _Expedition.y + _Expedition.w;
@@ -192,14 +262,50 @@ Shader "WarTable/TerrainSplat"
                     apron = _Expedition.y * (1 - smoothstep(22, 28, abs(p.x))) * (1 - smoothstep(2, 7, abs(p.y + 10.5) + fray));
                     half churn = (1 - smoothstep(6, 22, length(float2(p.x * 0.75, p.y)) + fray * 2)) * saturate(n2 * 1.4);
                     half march = max(path * (0.48 + 0.34 * n2), max(apron * 0.83, max(crossing * 0.53, churn * 0.57)));
+                    if (_ScanGround > .5)
+                    {
+                        // One continuous strip between camps. Only the margins break up
+                        // with the field noise, so the photographed tracks stay coherent.
+                        float span = trackHalfWidth();
+                        trackUV = float2(.5 + (p.x - bend) / (2 * span), .5 + p.y / 114);
+                        scan = field * (1 - smoothstep(span * .55, span, track + .48 * fray));
+                        rut *= 1 - scan;
+                        rutSlope *= 1 - scan;
+                        march = max(march, max(scan * .88h, churn * .74h));
+                    }
                     w.g = lerp(w.g, saturate(march + 0.2 * rut), field * (1 - w.a));
                     w.r = lerp(w.r, saturate((n1 - 0.29) * 0.8 + churn * 0.25) * (1 - w.g), field * 0.7);
+                }
+                else if (_ScanGround > .5)
+                {
+                    // The arena follows the existing lanes. Keep the rain mask,
+                    // river banks, slopes and resource clearings in board space.
+                    trackUV = i.route.xy;
+                    float shoulder = abs(trackUV.x-.5) + .08*(n2-.5);
+                    scan = saturate(i.route.z) * (1-smoothstep(.24,.49,shoulder))
+                        * smoothstep(.08h,.55h,w.g) * saturate(1-w.b-w.a);
+                    w.g = max(w.g,scan*.88h);
                 }
                 // 松针和枯叶混入树下的裸土，保留河面及岩石。
                 w.rg = lerp(w.rg, half2(0.53h, 0.39h), undergrowth * saturate(1 - w.b - w.a));
                 half jit = (n2 - 0.5) * 0.42 * (1.0 - sc) + (n1 - 0.5) * 0.14 * sc;
                 w = saturate(w + w * jit * 1.35);
                 w = pow(w, 1.0 / max(1, _BlendSharp * 0.25));
+                float2 yard = i.positionOS.xz * 100;
+                float2 turfUV = yard / 12.6;
+                float2 strawUV = yard / 18.7 + float2(.32,.61);
+                half3 edge = 0;
+                half3 straw = 0;
+                if (_ScanGround > .5)
+                {
+                    // Break up the dirt edge with the actual grass under it. Preserve
+                    // pure materials and leave rock faces and the river untouched.
+                    edge = SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, turfUV).rgb;
+                    straw = SAMPLE_TEXTURE2D(_DryTex, sampler_GrassTex, strawUV).rgb;
+                    half cover = smoothstep(.035h, .25h, dot(edge, half3(.21h,.72h,.07h)));
+                    half mixZone = 4 * w.g * (1 - w.g) * saturate(1 - w.b - w.a);
+                    w.g = saturate(w.g + (.44h - cover) * .38h * mixZone);
+                }
                 half g = saturate(1 - (w.r + w.g + w.b + w.a));
                 half invSum = rcp(g + w.r + w.g + w.b + w.a + 1e-4);
 
@@ -223,16 +329,32 @@ Shader "WarTable/TerrainSplat"
                     half pocket = smoothstep(.80h, .95h, rain.b) * smoothstep(.35h, .78h, n2);
                     half collected = lerp(rain.g, max(pocket, rut * smoothstep(.29h, .65h, rain.b)), field);
                     pooled = collected * level * saturate(.42h + lane + wheel);
+                    // Break the continuous white sky reflection into damp pockets.
+                    if (_ScanGround > .5) pooled *= .32h * smoothstep(.32h, .76h, n2);
+                    else if (_Expedition.x > 1.5)
+                        pooled *= .085h * smoothstep(.42h, .78h, n2) * smoothstep(.24h, .68h, soil.a);
                     wet = saturate(.65h * rain.b + .28h * wheel + .23h * lane) * level;
                     weather = lerp(.84h, 1.57h, rain.a);
                     normOff *= 1 - pooled * .95h;
                 }
 
+                // Keep UVs continuous across mesh and tile borders. One board yard
+                // is .01 local units. The sampler repeats on both axes. Normal and
+                // colour always use the same coordinates, including on the verge.
                 if (g > 0.005h)
                 {
-                    float2 guv = uv * lerp(1.0, 0.88, sc);
+                    float2 guv = _ScanGround > .5 ? turfUV : uv * lerp(1.0, 0.88, sc);
                     half3 grass = lerp(_GrassColor.rgb, _GrassColor2.rgb, saturate((n1 - 0.35) * 2.2) * _NoiseAmount) * detailN;
-                    half3 gTex = SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, guv).rgb;
+                    half3 gTex = _ScanGround > .5 ? edge : SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, guv).rgb;
+                    if (_ScanGround > .5)
+                    {
+                        // Fallen straw, stems and exposed soil visible at soldier scale.
+                        // Subtract a coarser octave to avoid a second colour wash.
+                        half3 coarse = SAMPLE_TEXTURE2D_BIAS(_DryTex, sampler_GrassTex, strawUV, 2.4).rgb;
+                        half3 luma = half3(.25h,.62h,.13h);
+                        half contrast = dot(straw - coarse, luma) / (.024h + dot(coarse, luma));
+                        gTex *= 1 + clamp(contrast * 1.45h, -.52h, .95h);
+                    }
                     grass *= lerp(gTex, pow(max(0.01h, gTex), 0.88h), sc * 0.65h);
                     alb += grass * g;
                     rough += 0.92h * g;
@@ -244,8 +366,8 @@ Shader "WarTable/TerrainSplat"
                 }
                 if (w.r > 0.005h)
                 {
-                    float2 duv = uv * lerp(1.13, 0.94, sc);
-                    half3 dTex = SAMPLE_TEXTURE2D(_DryTex, sampler_GrassTex, duv).rgb;
+                    float2 duv = _ScanGround > .5 ? strawUV : uv * lerp(1.13, 0.94, sc);
+                    half3 dTex = _ScanGround > .5 ? straw : SAMPLE_TEXTURE2D(_DryTex, sampler_GrassTex, duv).rgb;
                     half3 dry = _DryColor.rgb * detailN * lerp(dTex, pow(max(0.01h, dTex), 0.88h), sc * 0.60h);
                     alb += dry * w.r;
                     rough += 0.92h * w.r;
@@ -257,20 +379,36 @@ Shader "WarTable/TerrainSplat"
                 }
                 if (w.g > 0.005h)
                 {
-                    float2 ruv = uv * lerp(0.9, 1.85, sc);
+                    float2 ruv = _ScanGround > .5 ? yard / 5.6 + float2(.67,.14) : uv * dirtScale(sc);
                     half3 roadTex = SAMPLE_TEXTURE2D(_DirtTex, sampler_GrassTex, ruv).rgb;
                     half3 dirt = _DirtColor.rgb * lerp(0.88 + 0.24 * n2, 0.97 + 0.06 * n1, sc) * roadTex;
                     // 干爽压实泥土（rough=0.88），仅极深车辙沟底有轻微暗沉与微弱粗糙变化，彻底消除塑料镜面反光
                     half rl = dot(roadTex, half3(0.3h, 0.59h, 0.11h));
                     half rut = (1.0h - smoothstep(0.02h, 0.06h, rl)) * gm;
                     dirt *= 1.0h - rut * 0.22h;
-                    alb += dirt * w.g;
                     half roadRough = plated ? lerp(0.65h, 0.39h, smoothstep(0.035h, 0.38h, rl)) : lerp(0.88h, 0.62h, rut);
+                    half2 trackNormal = 0;
+                    UNITY_BRANCH
+                    if (scan > .001h)
+                    {
+                        half3 pathColor = SAMPLE_TEXTURE2D(_TrackColor, sampler_TrackColor, trackUV).rgb;
+                        half3 data = SAMPLE_TEXTURE2D(_TrackSurface, sampler_TrackColor, trackUV).rgb;
+                        // The long road scan carries the ruts. Restore soil grain from
+                        // the repeating high-resolution layer without changing its hue.
+                        half3 localSoil = SAMPLE_TEXTURE2D_BIAS(_DirtTex, sampler_GrassTex, ruv, 2.5).rgb;
+                        half mean = dot(localSoil, half3(.3h,.59h,.11h));
+                        half grain = clamp((rl - mean) * 1.15h / (.025h + mean), -.40h, .55h);
+                        half3 trackAlbedo = pathColor * half3(.36h,.29h,.23h) * (1.0h + grain);
+                        dirt = lerp(dirt, trackAlbedo, scan * .86h);
+                        roadRough = lerp(roadRough, clamp(data.b, .68h, .96h), scan);
+                        trackNormal = (data.rg * 2 - 1) * nStr;
+                    }
+                    alb += dirt * w.g;
                     rough += roadRough * w.g;
                     if (!alternate && nStr > 0.01h && w.g > 0.04h)
                     {
                         float3 ns = UnpackNormalScale(SAMPLE_TEXTURE2D(_DirtNorm, sampler_GrassNorm, ruv), nStr);
-                        normOff += ns.xy * w.g;
+                        normOff += lerp(ns.xy, trackNormal, scan * .56h) * w.g;
                     }
                 }
                 if (w.b > 0.005h)
@@ -360,6 +498,11 @@ Shader "WarTable/TerrainSplat"
                 half3 baked = half3(1,1,0);
                 if (_WTBoardLightOn > 0.5h)
                     baked = SAMPLE_TEXTURE2D(_WTBoardLight, sampler_WTBoardLight, boardUV).rgb;
+                // Keep the baked terrain intact and receive moving miniature shadows
+                // when the review light is casting. Normal table play has no shadow map.
+                #if defined(MAIN_LIGHT_CALCULATE_SHADOWS) && !defined(WT_SURFACE_CAPTURE)
+                    baked.r = min(baked.r, MainLightRealtimeShadow(TransformWorldToShadowCoord(i.positionWS)));
+                #endif
                 // Canopy occlusion supplements the terrain bake under alpha-cutout foliage.
                 baked.g *= 1.0h - 0.51h * undergrowth;
                 baked.r = min(baked.r, 1.0h - 0.48h * undergrowth);
@@ -424,12 +567,14 @@ Shader "WarTable/TerrainSplat"
                 }
                 half3 col = lerp(cartoonCol, grimCol, gm);
                 #if defined(WT_SURFACE_CAPTURE)
-                    return half4(col, 1);
+                    // Table mode has neither distance fog nor a fog-of-war overlay.
+                    // Grade once, before mip generation, rather than once per eye.
+                    return half4(FieldGrade(GrimTonemapACES(col), plated ? .13h : .39h), saturate(w.g * invSum));
                 #endif
                 col = ApplyWarTableFogOfWar(col, i.positionWS, 1.0h);
                 col = MixFog(col, i.fog);
                 col = FieldGrade(GrimTonemapACES(col), plated ? 0.13h : 0.39h);
-                return half4(col, 1);
+                return half4(StudyAir(col,i.positionWS), 1);
                 #endif
             }
             ENDHLSL

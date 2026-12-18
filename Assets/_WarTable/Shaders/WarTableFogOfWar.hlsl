@@ -33,6 +33,10 @@ float wt_fog_vnoise(float2 p)
 /// </summary>
 half3 ApplyWarTableFogOfWar(half3 col, float3 posWS, half isTerrain)
 {
+    #if defined(SHADER_API_MOBILE)
+    // FogOfWarView keeps the visual mask disabled. Unit visibility is handled in C#.
+    return col;
+    #else
     if (_WTFogBounds.z < 0.5)
         return col;
 
@@ -80,6 +84,7 @@ half3 ApplyWarTableFogOfWar(half3 col, float3 posWS, half isTerrain)
     }
 
     return shaded;
+    #endif
 }
 
 #endif

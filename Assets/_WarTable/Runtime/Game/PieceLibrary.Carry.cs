@@ -41,7 +41,9 @@ namespace WarTable.Game
         {
             if (desk) return;
             desk = new GameObject("PieceDesk").AddComponent<PieceDesk>();
-            desk.lib = this; desk.walnut = walnut; desk.iron = iron;
+            desk.lib = this;
+            desk.walnut = cabinetWalnut ? cabinetWalnut : walnut;
+            desk.iron = cabinetBrass ? cabinetBrass : iron;
             desk.gameObject.SetActive(false);
             carryRoot = new GameObject("PieceCarry").transform;
         }

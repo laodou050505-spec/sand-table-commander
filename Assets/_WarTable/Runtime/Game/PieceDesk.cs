@@ -82,8 +82,9 @@ namespace WarTable.Game
             if (!Virtual) pos = bestP;
             else
             {
-                pos = head + Quaternion.Euler(0f, 58f, 0f) * fwd * 0.62f;
-                float top = floorY.HasValue ? Mathf.Clamp(floorY.Value + 0.74f, head.y - 0.85f, head.y - 0.38f) : head.y - 0.5f;
+                // 虚拟边桌放在右偏 60°、距 0.68 m、高 head.y-0.46 m：正视主展柜时画面纯净不压角，向右略转头即可完整操作展示台与备战托盘
+                pos = head + Quaternion.Euler(0f, 60f, 0f) * fwd * 0.68f;
+                float top = floorY.HasValue ? Mathf.Clamp(floorY.Value + 0.72f, head.y - 0.80f, head.y - 0.40f) : head.y - 0.46f;
                 pos.y = top;
                 tableDrop = floorY.HasValue ? Mathf.Max(0.3f, top - floorY.Value) : 0.72f;
             }
@@ -503,8 +504,11 @@ namespace WarTable.Game
             set = new GameObject("Set").transform; set.SetParent(root, false);
             felt = new Material(walnut) { name = "M_PieceFelt" };
             felt.SetTexture("_BaseMap", FeltTexture());
-            felt.SetTextureScale("_BaseMap", new Vector2(10f, 10f));   // 盒子 UV 是 2 / 米 → 绒毛约 0.4 mm 一个像素，近看是细密的绒，不是一团团云
-            felt.SetColor("_BaseColor", new Color(0.13f, 0.2f, 0.17f, 1f));   // 深墨绿台呢（太浅会被房间光照成发白的薄荷色）
+            felt.SetTextureScale("_BaseMap", new Vector2(12f, 12f));   // 细密皇家深靛蓝天鹅绒，与主展柜同宗同源
+            felt.SetColor("_BaseColor", new Color(0.085f, 0.135f, 0.255f, 1f));
+            if (felt.HasProperty("_Gloss")) felt.SetFloat("_Gloss", 0.06f);
+            if (felt.HasProperty("_Sheen")) felt.SetFloat("_Sheen", 0.42f);
+            if (felt.HasProperty("_SheenColor")) felt.SetColor("_SheenColor", new Color(0.42f, 0.60f, 0.94f, 1f));
             if (felt.HasProperty("_Smoothness")) felt.SetFloat("_Smoothness", 0.05f);
             if (felt.HasProperty("_Metallic")) felt.SetFloat("_Metallic", 0f);
 
@@ -528,11 +532,12 @@ namespace WarTable.Game
             deskRoot = new GameObject("DeskPieces").transform; deskRoot.SetParent(board, false);
             if (lib) lib.DeskChip(board, "desk_hdr", 0.02f, new Vector3(0f, BoardH * 0.5f, -BoardD * 0.5f - 0.0012f), 1f);
 
-            // —— 行军托盘：底板 + 四边围栏 + 8 个车削小座 + 两头铁提手，正面围栏贴纸签
+            // —— 行军托盘：底板 + 深蓝天鹅绒底衬 + 四边围栏 + 8 个车削小座 + 两头古铜提手，正面围栏贴纸签
             tray = new GameObject("Tray").transform; tray.SetParent(set, false);
             tray.localPosition = new Vector3(0f, 0f, TrayZ);
             Box(tray, walnut, new Vector3(0f, TrayFloor * 0.5f, 0f), new Vector3(TrayW, TrayFloor, TrayD), 0.003f, "Floor");
             const float RimH = 0.024f, RimT = 0.012f;
+            Box(tray, felt, new Vector3(0f, TrayFloor + 0.0005f, 0f), new Vector3(TrayW - 2f * RimT, 0.002f, TrayD - 2f * RimT), 0.0006f, "TrayFelt");
             for (int sz = -1; sz <= 1; sz += 2)
                 Box(tray, walnut, new Vector3(0f, RimH * 0.5f, sz * (TrayD * 0.5f - RimT * 0.5f)), new Vector3(TrayW, RimH, RimT), 0.0025f, "RimFB");
             for (int sx = -1; sx <= 1; sx += 2)
@@ -545,12 +550,14 @@ namespace WarTable.Game
             }
             var plinth = PieceLibrary.Lathe(new[] { new Vector2(0f, 0f), new Vector2(0.034f, 0f), new Vector2(0.035f, 0.0015f), new Vector2(0.0335f, 0.0045f), new Vector2(0.032f, PlinthTop), new Vector2(0f, PlinthTop) }, 32);
             var plinthRim = PieceLibrary.Lathe(new[] { new Vector2(0.0348f, 0.0008f), new Vector2(0.0358f, 0.0015f), new Vector2(0.0358f, 0.0026f), new Vector2(0.0348f, 0.0033f) }, 32);
+            var seatFelt = PieceLibrary.Lathe(new[] { new Vector2(0f, PlinthTop - 0.0002f), new Vector2(0.0305f, PlinthTop - 0.0002f), new Vector2(0.030f, PlinthTop + 0.0006f), new Vector2(0f, PlinthTop + 0.0006f) }, 32);
             trayRoot = new GameObject("TrayPieces").transform; trayRoot.SetParent(tray, false);
             for (int i = 0; i < TraySlots; i++)
             {
                 var at = SlotLocal(i) - Vector3.up * PlinthTop;
                 MeshObj(tray, plinth, walnut, "Seat").localPosition = at;
                 MeshObj(tray, plinthRim, iron, "SeatRim").localPosition = at;
+                MeshObj(tray, seatFelt, felt, "SeatFelt").localPosition = at;
             }
             if (lib) lib.DeskChip(tray, "tray_hdr", 0.02f, new Vector3(0f, RimH * 0.5f, -TrayD * 0.5f - 0.0012f), -1f);
 
@@ -625,6 +632,7 @@ namespace WarTable.Game
             var r = go.AddComponent<MeshRenderer>();
             r.sharedMaterial = mat;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.renderingLayerMask |= PieceView.DeskLayer;
             return go.transform;
         }
 

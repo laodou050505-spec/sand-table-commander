@@ -133,10 +133,11 @@ namespace WarTable.Game
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.sortingOrder = 65;
             var rt = go.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(860f, 114f);
-            rt.localPosition = new Vector3(0f, -0.222f, 0.012f);
+            // 12-18：放大 MOBA 战后 3 行复盘卡并提大字号与行距，头显下清晰易读
+            rt.sizeDelta = new Vector2(960f, 158f);
+            rt.localPosition = new Vector3(0f, -0.244f, 0.012f);
             rt.localRotation = Quaternion.Euler(0f, 180f, 0f);
-            rt.localScale = Vector3.one * 0.00043f;
+            rt.localScale = Vector3.one * 0.00054f;
 
             var uiMat = BattleHUD.CreateUIMaterial(false);
             var uiFont = BattleHUD.LoadUIFont();
@@ -144,7 +145,7 @@ namespace WarTable.Game
             var borderGo = new GameObject("Border");
             var brt = borderGo.AddComponent<RectTransform>();
             brt.SetParent(rt, false);
-            brt.sizeDelta = new Vector2(860f, 114f);
+            brt.sizeDelta = new Vector2(960f, 158f);
             var bImg = borderGo.AddComponent<Image>();
             bImg.color = new Color(0.89f, 0.74f, 0.44f, 0.96f);
             bImg.material = uiMat;
@@ -153,28 +154,28 @@ namespace WarTable.Game
             var bgGo = new GameObject("Bg");
             var bgrt = bgGo.AddComponent<RectTransform>();
             bgrt.SetParent(rt, false);
-            bgrt.sizeDelta = new Vector2(852f, 106f);
+            bgrt.sizeDelta = new Vector2(950f, 148f);
             var bgImg = bgGo.AddComponent<Image>();
-            bgImg.color = new Color(0.06f, 0.088f, 0.155f, 0.95f);
+            bgImg.color = new Color(0.06f, 0.088f, 0.155f, 0.96f);
             bgImg.material = uiMat;
             bgImg.raycastTarget = false;
 
             var txtGo = new GameObject("Text");
             var trt = txtGo.AddComponent<RectTransform>();
             trt.SetParent(rt, false);
-            trt.sizeDelta = new Vector2(824f, 96f);
+            trt.sizeDelta = new Vector2(916f, 134f);
             var txt = txtGo.AddComponent<Text>();
             txt.font = uiFont;
-            txt.fontSize = 21;
-            txt.lineSpacing = 1.15f;
+            txt.fontSize = 27;
+            txt.lineSpacing = 1.24f;
             txt.supportRichText = true;
             txt.color = new Color(0.97f, 0.94f, 0.86f, 1f);
             txt.alignment = TextAnchor.MiddleCenter;
             txt.material = uiMat;
             txt.raycastTarget = false;
             txt.resizeTextForBestFit = true;
-            txt.resizeTextMinSize = 14;
-            txt.resizeTextMaxSize = 22;
+            txt.resizeTextMinSize = 20;
+            txt.resizeTextMaxSize = 28;
 
             mobaSummaryGo = go.transform;
             mobaSummaryText = txt;

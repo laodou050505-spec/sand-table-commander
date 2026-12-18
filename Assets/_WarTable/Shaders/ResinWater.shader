@@ -62,8 +62,11 @@ Shader "WarTable/ResinWater"
             float height(float2 p)
             {
                 float2 flow = _Flow.xy * _Flow.z * _Time.y;
-                return vnoise((p - flow) * _RippleScale * float2(.92,1.32)) * 0.63
-                     + vnoise((p - flow * .74) * _RippleScale * float2(2.39,3.12) + 5) * 0.37;
+                // Break up the square highlights from two aligned noise grids.
+                float2 slow = mul(float2x2(.96, -.28, .28, .96), (p - flow) * _RippleScale);
+                float2 fast = mul(float2x2(.8, .6, -.6, .8), (p - flow * .74) * _RippleScale);
+                return vnoise(slow * float2(.78, 1.56)) * .68
+                     + vnoise(fast * float2(1.65, 3.12) + 5) * .32;
             }
 
             half4 frag(V i) : SV_Target
@@ -117,7 +120,7 @@ Shader "WarTable/ResinWater"
                 float3 hv = normalize(main.direction + v);
                 half glint = pow(saturate(dot(n, hv)), _Gloss);
                 half toonGlint = lerp(glint, smoothstep(0.18, 0.34, glint) * 0.85 + glint * 0.45, sc * (1.0 - gm));
-                col += main.color * half3(1.0, 0.96, 0.84) * lerp(toonGlint * 0.65h, glint * 0.42h, gm) * main.shadowAttenuation;
+                col += main.color * half3(1.0, 0.96, 0.84) * lerp(toonGlint * 0.65h, glint * .11h * resolved, gm) * main.shadowAttenuation;
 
                 half noiseRipple = vnoise(p * _RippleScale * 0.7 - _Time.y * _Flow.xy * 1.4);
                 half foamBase = smoothstep(0.18, 0.02, depth) * (0.45 + 0.55 * noiseRipple);

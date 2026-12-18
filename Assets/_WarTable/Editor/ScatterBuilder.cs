@@ -28,6 +28,27 @@ namespace WarTable.EditorTools
                 m.SetFloat("_UseVertexColor", 1); m.SetFloat("_Cull", 0); m.SetFloat("_Gloss", 0.05f);
                 m.SetFloat("_Ambient", 0.5f); m.SetFloat("_RimStrength", 0f); m.SetFloat("_Gloss", 0f); m.SetFloat("_ShadeSoft", 0.8f);
             });
+            Scatter(parent, grassMat);
+        }
+
+        // Refresh only the existing mesh assets without replacing scene references,
+        // changing shared materials or re-running the board lighting bake.
+        [MenuItem("WarTable/美术/刷新草地网格")]
+        public static void RefreshGrass() => RefreshTiles(null);
+
+        internal static void RefreshTiles(Transform headsetTiles)
+        {
+            var previous = BoardMap.Pads;
+            try
+            {
+                BoardMap.Pads = PropBuilder.ComputePads();
+                Scatter(null, null, headsetTiles);
+            }
+            finally { BoardMap.Pads = previous; }
+        }
+
+        static void Scatter(Transform parent, Material grassMat, Transform headsetTiles = null)
+        {
             var rnd = new System.Random(20261030);
             var chunks = new Dictionary<int, MeshData>();
             MeshData Chunk(float x, float z)
@@ -71,7 +92,7 @@ namespace WarTable.EditorTools
                 float h = Mathf.Lerp(0.0058f, 0.0112f, R()) * scale;
                 // 写实自然地台极少花朵，仅 2% 概率点缀极淡野花/枯麦穗色
                 Color? flower = R() < 0.02f ? FlowerColors[rnd.Next(FlowerColors.Length)] : null;
-                Tuft(Chunk(x, z), Pos(x, z), h, 6 + rnd.Next(3), baseCol, tipCol, flower, rnd);
+                Tuft(Chunk(x, z), Pos(x, z), h, 6 + rnd.Next(3), baseCol, tipCol, flower, rnd, headsetTiles != null);
                 if (R() < 0.08f)
                 {
                     var lc = LeafColors[rnd.Next(LeafColors.Length)];
@@ -150,17 +171,32 @@ namespace WarTable.EditorTools
                     TryTuft(x + (cIdx == 0 ? 0f : (R() - 0.5f) * 1.4f), z + (cIdx == 0 ? 0f : (R() - 0.5f) * 1.4f), inField ? 0.82f : 1.12f);
             }
 
-            // 河边芦苇：沿峡谷河岸生长，加宽叶片呈自然水草绿与枯黄苇梢
+            // Follow the actual waterline. Patches occupy shallow shelves with gaps along each bank.
             int reeds = 0;
-            for (float z = -BoardMap.HalfZ + 1f; z < BoardMap.HalfZ - 1f; z += 0.55f)
+            for (float z = -BoardMap.HalfZ + 1f; z < BoardMap.HalfZ - 1f; z += .55f)
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    if (R() < 0.20f || Mathf.Abs(z - BoardMap.BridgeZ) < 4.2f) continue;   // 桥两头留空
-                    float x = BoardMap.RiverX(z) + side * (BoardMap.RiverHalfWidth * (0.98f + R() * 0.44f));
-                    var col0 = new Color(0.24f, 0.32f, 0.16f); var col1 = new Color(0.58f, 0.58f, 0.34f);
-                    if (z < BoardMap.Pool.z + 0.8f) continue; // 泉眼上方为干燥岩坡
-                    Reed(Chunk(x, z), Pos(x, z), 0.014f + R() * 0.010f, 7 + rnd.Next(5), col0, col1, rnd);
-                    reeds++;
+                    if (R() < .20f || Mathf.Abs(z - BoardMap.BridgeZ) < 4.2f) continue;
+                    float offset = R();
+                    if (z < BoardMap.Pool.z + .8f) continue;
+                    float along = z + .34f * Mathf.Sin(z * 3.7f + side * 2f);
+                    float mid = BoardMap.RiverX(along);
+                    float wet = BoardMap.RiverHalfWidth * .58f, dry = BoardMap.RiverHalfWidth * 1.85f;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        float d = (wet + dry) * .5f;
+                        if (BoardMap.Height(mid + side * d, along) < BoardMap.WaterLevel) wet = d;
+                        else dry = d;
+                    }
+                    float x = mid + side * (dry + (offset - .54f) * .72f);
+                    float patch = .68f * Mathf.PerlinNoise(43f + side * 7.3f, 16f + along * .195f)
+                        + .32f * Mathf.PerlinNoise(12f + side, 7f + along * .47f);
+                    float density = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.29f, .64f, patch));
+                    var root = Pos(x, along);
+                    if (Mathf.Abs(root.y / BoardMap.Yard - BoardMap.WaterLevel) > .57f) density = 0;
+                    float height = (.010f + .007f * R()) * (.68f + .38f * density);
+                    if (along < -31f) height *= .68f;
+                    if (Reed(Chunk(x, along), root, height, 7 + rnd.Next(5), density, rnd)) reeds++;
                 }
 
             int stones = 0;   // 路边小石子：近看成了黑色小方块，先去掉（路面贴图里已经有石子）
@@ -201,18 +237,30 @@ namespace WarTable.EditorTools
                 Fence(md, f, rnd);
             }
 
+            long triangles = 0;
             foreach (var kv in chunks)
             {
                 var mesh = kv.Value.ToMesh($"Scatter_{kv.Key}");
-                if(kv.Key==3) TrimReeds(mesh);
+                triangles += mesh.GetIndexCount(0) / 3;
+                if (headsetTiles)
+                {
+                    // Only the player's scene copy changes. Keep the tile name and
+                    // readable geometry so RoadGrass can still cut the campaign path.
+                    var tile = headsetTiles.Find(mesh.name);
+                    if (tile && tile.TryGetComponent<MeshFilter>(out var filter)) filter.sharedMesh = mesh;
+                    else Object.DestroyImmediate(mesh);
+                    continue;
+                }
+                var saved = SaveMesh(mesh);
+                if (!parent) continue;
                 var go = new GameObject($"Scatter_{kv.Key}");
                 go.transform.SetParent(parent, false);
-                go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh);
+                go.AddComponent<MeshFilter>().sharedMesh = saved;
                 var r = go.AddComponent<MeshRenderer>();
                 r.sharedMaterial = grassMat;
                 r.shadowCastingMode = ShadowCastingMode.Off;
             }
-            Debug.Log($"[Scatter] tufts={tufts} reeds={reeds} stones={stones} chunks={chunks.Count}");
+            Debug.Log($"[Scatter] tufts={tufts} reeds={reeds} stones={stones} chunks={chunks.Count} triangles={triangles}");
         }
 
         /// <summary>
@@ -531,96 +579,157 @@ namespace WarTable.EditorTools
         static Mesh SaveMesh(Mesh m)
         {
             string path = $"Assets/_WarTable/Art/Generated/{m.name}.asset";
-            if (UnityEditor.AssetDatabase.LoadAssetAtPath<Mesh>(path)) UnityEditor.AssetDatabase.DeleteAsset(path);
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (existing)
+            {
+                EditorUtility.CopySerialized(m, existing);
+                Object.DestroyImmediate(m);
+                AssetDatabase.SaveAssetIfDirty(existing);
+                return existing;
+            }
             UnityEditor.AssetDatabase.CreateAsset(m, path);
             return m;
         }
 
-        /// <summary>一簇写实立体草丛：底宽 1.7~2.7 mm、两段轻弧微弯舒展宽叶，俯视/斜俯/1:1贴地视角均有自然体块。</summary>
-        static void Tuft(MeshData md, Vector3 p, float h, int blades, Color cb, Color ct, Color? flower, System.Random rnd)
+        // A shared lean per patch, with short bent outer leaves and taller inner
+        // shoots. Keep the dark root below the terrain even when viewed broadside.
+        static void Tuft(MeshData md, Vector3 p, float h, int blades, Color cb, Color ct, Color? flower, System.Random rnd, bool headset)
         {
-            for (int i = 0; i < blades; i++)
+            float R() => (float)rnd.NextDouble();
+            float heading = Mathf.PerlinNoise(p.x * 14 + 5, p.z * 14 + 9) * 9;
+            var wind = new Vector3(Mathf.Cos(heading), 0, Mathf.Sin(heading));
+            float spread = .0014f + .0026f * R();
+            float height = h * (.45f + R() * .45f);
+            float phase = R() * Mathf.PI * 2f;
+            bool broad = R() < .14f;
+            int count = broad ? blades + 1 : blades * 2 + rnd.Next(5);
+            var baseTint = Color.Lerp(cb, new Color(.16f,.135f,.085f), .58f);
+            var tipTint = Color.Lerp(ct, new Color(.46f,.424f,.26f), .48f);
+            for (int i = 0; i < count; ++i)
             {
-                float a = (float)rnd.NextDouble() * Mathf.PI * 2f, rr = (float)rnd.NextDouble();
-                var dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                float lean = 0.32f + rr * 0.58f;
-                float halfW = Mathf.Lerp(0.00055f, 0.00092f, (float)rnd.NextDouble());
-                var side = new Vector3(-dir.z, 0f, dir.x) * halfW;
-                var root = p + dir * (0.0022f + 0.0035f * rr) - Vector3.up * 0.0008f;
-                float hh = h * (0.68f + 0.42f * (1f - rr * 0.45f) * (float)rnd.NextDouble());
-                // 下段微微抬升，上段随重力自然外弧垂落，形成 3 面轻弧叶片
-                var mid = root + (Vector3.up * 0.86f + dir * (lean * 0.48f)).normalized * (hh * 0.56f);
-                var tip = mid + (Vector3.up * 0.52f + dir * (lean * 1.15f)).normalized * (hh * 0.52f);
-                float j = 0.86f + 0.28f * (float)rnd.NextDouble();
-                var tc = flower.HasValue && rnd.NextDouble() < 0.25 ? flower.Value : ct * j;
-                var bc = cb * j;
-                var mc = Color.Lerp(bc, tc, 0.55f);
-                var nrm = (Vector3.up * 2.4f + dir * 0.55f).normalized;
-                var p0 = root - side; var p1 = root + side;
-                var m0 = mid - side * 0.55f; var m1 = mid + side * 0.55f;
-                int vIdx = md.v.Count;
-                md.v.Add(p0); md.v.Add(p1); md.v.Add(m1); md.v.Add(m0); md.v.Add(tip);
-                md.c.Add(bc); md.c.Add(bc); md.c.Add(mc); md.c.Add(mc); md.c.Add(tc);
-                for (int nK = 0; nK < 5; nK++) md.n.Add(nrm);
-                md.t.Add(vIdx); md.t.Add(vIdx + 1); md.t.Add(vIdx + 2);
-                md.t.Add(vIdx); md.t.Add(vIdx + 2); md.t.Add(vIdx + 3);
-                md.t.Add(vIdx + 3); md.t.Add(vIdx + 2); md.t.Add(vIdx + 4);
+                float a = phase + i * 2.39996f + (R() - .5f) * .84f;
+                var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                var tangent = new Vector3(-dir.z, 0, dir.x);
+                float r = Mathf.Sqrt(R());
+                var root = p + dir * (spread * r) - Vector3.up * .00058f;
+                float len = height * (.54f + .62f * R()) * (1.15f - .36f * r);
+                float bow = .22f + r * r * .83f;
+                float twist = R() - .5f;
+                float width = (.00010f + .00019f * R()) * (broad ? 1.62f : 1f);
+                var bend = dir * bow + wind * (.12f + .26f * R());
+                float value = .69f + .36f * R();
+                var tint = Color.Lerp(tipTint, new Color(.62f,.494f,.296f), R() < .16f ? .73f : .02f);
+                var tip = flower.HasValue && i == 0 ? flower.Value : tint;
+                // Consume identical random samples on both platforms. Keep the
+                // curved outer leaves, simplify short shoots and preserve coverage.
+                if (headset && !broad && i % 3 == 2) continue;
+                int steps = !headset ? 3 : (broad || (r > .78f && len > .004f) ? 2 : 1);
+                if (headset) width *= steps == 1 ? 2.3f : broad ? 1.12f : 1.55f;
+                int v = md.v.Count;
+                for (int j = 0; j <= steps; j++)
+                {
+                    float t = (float)j / steps;
+                    var center = root + len * (Vector3.up * t * (1.32f - t * bow * .66f)
+                        + bend * t * t + tangent * (twist * .46f * t));
+                    var normal = (Vector3.up * (.45f + .85f * t) - dir * (.65f - .48f * t)).normalized;
+                    var col = Color.Lerp(baseTint, tip, Mathf.SmoothStep(0, 1, t)) * value;
+                    col.a = 1;
+                    if (j == steps)
+                    {
+                        md.v.Add(center); md.n.Add(normal); md.c.Add(col);
+                        int end = v + 2 * steps;
+                        md.t.Add(end-2); md.t.Add(end-1); md.t.Add(end);
+                        break;
+                    }
+                    float taper = j == 0 ? .78f : (j == 1 ? 1f : .54f);
+                    var side = (tangent + dir * (twist * 1.6f * t)).normalized * (width * taper);
+                    md.v.Add(center-side); md.v.Add(center+side);
+                    md.n.Add(normal); md.n.Add(normal); md.c.Add(col); md.c.Add(col);
+                    if (j > 0)
+                    {
+                        int k = v + 2 * (j - 1);
+                        md.t.Add(k); md.t.Add(k+1); md.t.Add(k+3);
+                        md.t.Add(k); md.t.Add(k+3); md.t.Add(k+2);
+                    }
+                }
             }
         }
 
-        /// <summary>一丛河岸芦苇：加宽舒展芦苇叶，部分顶端有蒲棒。</summary>
-        internal static void TrimReeds(Mesh mesh)
+        // A rosette of curved, twisting leaves. Draw the same four random values per
+        // blade even in bare patches so the subsequent fields and fences stay put.
+        static bool Reed(MeshData md, Vector3 p, float h, int count, float density, System.Random rnd)
         {
-            // Narrow the paddle-shaped heads and taper the blades beside the plunge pool.
-            var v=mesh.vertices;
-            var c=mesh.colors;
-            for(int k=0;k<v.Length;k++)
+            float R() => (float)rnd.NextDouble();
+            var lean = new Vector3(.11f, 0f, .07f + .16f * Mathf.Sin(55 * p.z));
+            var baseColor = new Color(.115f, .137f, .078f);
+            bool hasLeaves = false;
+            for (int i = 0; i < count; i++)
             {
-                if (v[k].z>-.31f || v[k].x<.52f) continue;
-                bool Match(int i,float r,float g) => Mathf.Abs(c[i].r-r)<.002f && Mathf.Abs(c[i].g-g)<.002f;
-                if(k+10<v.Length && Match(k,.24f,.32f) && Match(k+1,.24f,.32f) && Match(k+2,.58f,.58f))
+                float a = i * 2.39996f + R() * 1.3f;
+                float age = R(), size = R(), tint = R();
+                if (density < .1f || size > .58f + .42f * density) continue;
+                hasLeaves = true;
+                var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                var tangent = new Vector3(-dir.z, 0, dir.x);
+                var root = p + dir * (.00035f + .0023f * age) - Vector3.up * .0012f;
+                float len = h * (.73f + .38f * size);
+                var end = Color.Lerp(new Color(.29f, .38f, .19f), new Color(.48f, .464f, .27f), tint * tint);
+                int first = md.v.Count;
+                for (int j = 0; j <= 4; j++)
                 {
-                    var root=(v[k]+v[k+1])*.5f;
-                    int end=Match(k+3,.32f,.2f)?10:2;
-                    float height=.41f+.31f*Mathf.PerlinNoise(root.x*151f,root.z*137f);
-                    for(int i=k;i<=k+end;i++)
-                    {
-                        var a=v[i]-root;
-                        a.x*=.54f; a.z*=.54f; a.y*=height;
-                        a.x+=.22f*a.y;
-                        v[i]=root+a;
-                        c[i]=Color.Lerp(c[i],new Color(.21f,.23f,.15f),.44f);
-                    }
-                    k+=end;
+                    float t = j * .25f;
+                    var center = root + len * (Vector3.up * t * (1.16f - (.12f + .72f * age) * t)
+                        + (lean + dir * (.14f + .57f * age)) * t * t);
+                    float width = (.00034f + .00020f * size) * (1f - t * t);
+                    var side = (tangent + dir * ((tint - .5f) * t)).normalized * width;
+                    var n = (Vector3.up * (.56f + t) - dir * (.65f - .44f * t)).normalized;
+                    var color = Color.Lerp(baseColor, end, Mathf.Sqrt(t));
+                    md.v.Add(center - side); md.n.Add(n); md.c.Add(color);
+                    if (j < 4) { md.v.Add(center + side); md.n.Add(n); md.c.Add(color); }
+                    if (j == 0) continue;
+                    int k = first + 2 * (j - 1);
+                    md.t.Add(k); md.t.Add(k+1); md.t.Add(k+2);
+                    if (j < 4) { md.t.Add(k+1); md.t.Add(k+3); md.t.Add(k+2); }
                 }
             }
-            mesh.vertices=v;
-            mesh.colors=c;
-            mesh.RecalculateBounds();
-            EditorUtility.SetDirty(mesh);
+            if (hasLeaves && density > .55f && Mathf.Sin(p.z * 431f + p.x * 317f) > .12f)
+                SeedHead(md, p - Vector3.up * .001f, (Vector3.up + lean).normalized, h * 1.16f);
+            return hasLeaves;
         }
 
-        static void Reed(MeshData md, Vector3 p, float h, int blades, Color cb, Color ct, System.Random rnd)
+        // Closed, tapered spikes instead of crossed rectangular cards.
+        static void SeedHead(MeshData md, Vector3 root, Vector3 axis, float length)
         {
-            for (int i = 0; i < blades; i++)
+            var u = Vector3.Cross(axis, Vector3.forward).normalized;
+            var v = Vector3.Cross(axis, u);
+            var stalk = new Color(.28f, .29f, .15f);
+            var husk = new Color(.25f, .155f, .08f);
+            const int sides = 6;
+            void Ring(float t, float radius, Color tint)
             {
-                float a = (float)rnd.NextDouble() * Mathf.PI * 2f;
-                var dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                var side = new Vector3(-dir.z, 0f, dir.x) * 0.00075f;
-                var root = p + dir * (0.0012f + 0.0025f * (float)rnd.NextDouble()) - Vector3.up * 0.0008f;
-                float hh = h * (0.65f + 0.35f * (float)rnd.NextDouble());
-                var tip = root + (Vector3.up + dir * 0.24f).normalized * hh;
-                md.Tri(root - side, root + side, tip, cb, ct, (Vector3.up * 2.2f + dir * 0.4f).normalized);
-                if (rnd.NextDouble() < 0.20)
+                int k = md.v.Count;
+                for (int i = 0; i < sides; ++i)
                 {
-                    var c = new Color(0.32f, 0.20f, 0.12f);
-                    for (int k = 0; k < 2; k++)
-                    {
-                        var s = Quaternion.Euler(0, k * 90, 0) * side * 1.15f;
-                        var t0 = tip - (tip - root).normalized * 0.0030f;
-                        md.Quad(t0 - s, t0 + s, tip + s, tip - s, c, Vector3.up);
-                    }
+                    float a = i * (Mathf.PI * 2f / sides);
+                    var n = u * Mathf.Cos(a) + v * Mathf.Sin(a);
+                    md.v.Add(root + axis * (length * t) + n * radius);
+                    md.n.Add((n + Vector3.up * .57f).normalized);
+                    md.c.Add(tint);
+                    if (t == 0) continue;
+                    int j = k + i, next = k + (i + 1) % sides;
+                    md.t.Add(j-sides); md.t.Add(next-sides); md.t.Add(j);
+                    md.t.Add(j); md.t.Add(next-sides); md.t.Add(next);
                 }
+            }
+            Ring(0, .00021f, stalk);
+            Ring(.82f, .00015f, stalk);
+            Ring(.85f, .00041f, husk);
+            Ring(.97f, .00037f, husk);
+            Ring(1, .00008f, new Color(.35f,.26f,.155f));
+            int cap = md.v.Count - sides;
+            for (int i = 1; i < sides - 1; i++)
+            {
+                md.t.Add(cap); md.t.Add(cap + i); md.t.Add(cap + i + 1);
             }
         }
 
@@ -714,6 +823,23 @@ namespace WarTable.EditorTools
             {
                 var n = (o[k] + o[(k + 1) % 4]).normalized;
                 md.Quad(a + o[k], a + o[(k + 1) % 4], b + o[(k + 1) % 4], b + o[k], col * (0.85f + 0.15f * n.y), n);
+            }
+        }
+    }
+
+    // Unity passes a temporary scene here. Never overwrite the desktop scatter assets.
+    internal sealed class HeadsetScatter : UnityEditor.Build.IProcessSceneWithReport
+    {
+        public int callbackOrder => 0;
+
+        public void OnProcessScene(UnityEngine.SceneManagement.Scene scene, UnityEditor.Build.Reporting.BuildReport report)
+        {
+            if (report == null || report.summary.platform != BuildTarget.Android) return;
+            foreach (var root in scene.GetRootGameObjects())
+            {
+                if (root.name != BoardBuilder.Root) continue;
+                var tiles = root.transform.Find("Scatter");
+                if (tiles) ScatterBuilder.RefreshTiles(tiles);
             }
         }
     }

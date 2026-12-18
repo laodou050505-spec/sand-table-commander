@@ -19,8 +19,36 @@ namespace WarTable.Game
         bool haveView;
         int movingFrames, closeFrames;
         float movingTime, closeTime;
+        Vector3 tablePosition;
+        Quaternion tableRotation;
+        bool samplingTable;
+        float maxShiftMm, maxTurn;
+        int heldFrames, idleFrames;
 
-        void OnApplicationPause(bool paused) => haveView = false;
+        bool drewEyes;
+        void OnEnable() => UnityEngine.Rendering.RenderPipelineManager.endCameraRendering += OnCamera;
+        void OnDisable() => UnityEngine.Rendering.RenderPipelineManager.endCameraRendering -= OnCamera;
+
+        void OnCamera(UnityEngine.Rendering.ScriptableRenderContext context, Camera camera)
+        {
+            if (camera.cameraType == CameraType.Game && camera.stereoEnabled) drewEyes = true;
+        }
+
+        void ResetWindow()
+        {
+            movingFrames = closeFrames = frames = timed = 0;
+            movingTime = closeTime = t = worst = 0;
+            cpuSum = gpuSum = 0;
+            maxShiftMm = maxTurn = 0f;
+            heldFrames = idleFrames = 0;
+            samplingTable = false;
+        }
+
+        void OnApplicationPause(bool paused)
+        {
+            haveView = drewEyes = false;
+            ResetWindow();
+        }
 
         // Record aggregate costs only. On this headset the platform compositor supplies
         // GPU timings, while Unity reports the application rate including frame waits.
@@ -29,9 +57,26 @@ namespace WarTable.Game
             if (!game || !game.mr || !game.mr.Active || !game.board || dt <= 0 ||
                 game.Now != WarGame.Phase.Fight && game.Now != WarGame.Phase.Deploy)
             {
-                haveView = false;
+                samplingTable = haveView = false;
                 return;
             }
+            // Measure the board in world space, independently of head motion.
+            // A stable transform cannot rule out compositor lag or tracking drift.
+            bool tabletop = game.tray && game.tray.Placed && game.tray.Mode == TrayRig.ScaleMode.Table;
+            if (tabletop && game.tray.Grabbing) heldFrames++;
+            if (tabletop && !game.tray.Grabbing)
+            {
+                if (!samplingTable)
+                {
+                    tablePosition = game.board.position;
+                    tableRotation = game.board.rotation;
+                    samplingTable = true;
+                }
+                idleFrames++;
+                maxShiftMm = Mathf.Max(maxShiftMm, 1000f * Vector3.Distance(tablePosition, game.board.position));
+                maxTurn = Mathf.Max(maxTurn, Quaternion.Angle(tableRotation, game.board.rotation));
+            }
+            else samplingTable = false;
             var eye = game.mr.cam.transform;
             if (haveView && Quaternion.Angle(lastView, eye.rotation) > 25f * dt)
             {
@@ -62,6 +107,15 @@ namespace WarTable.Game
 
         void Update()
         {
+            // A headset in standby can keep executing Update without submitting
+            // stereo frames. Discard those samples rather than reporting hundreds of fps.
+            if (Application.platform == RuntimePlatform.Android && !drewEyes)
+            {
+                if (frames > 0) ResetWindow();
+                haveView = false;
+                return;
+            }
+            drewEyes = false;
             float dt = Time.unscaledDeltaTime;
             SampleView(dt);
             t += dt; frames++;
@@ -79,9 +133,8 @@ namespace WarTable.Game
             if (b != null) foreach (var a in b.Agents) if (a.Alive) units++;
             var mode = game && game.tray ? game.tray.Mode.ToString() : "-";
             string cpu = timed > 0 ? (cpuSum / timed).ToString("0.0") : "-", gpu = timed > 0 && gpuSum > 0 ? (gpuSum / timed).ToString("0.0") : "-";
-            Debug.Log($"[WT-PERF] fps={frames / t:0.0} min={(worst > 0 ? 1f / worst : 0):0} cpu={cpu}ms gpu={gpu}ms units={units} phase={(game ? game.Now.ToString() : "-")} mode={mode} turning={Rate(movingFrames, movingTime)} close={Rate(closeFrames, closeTime)}");
-            movingFrames = closeFrames = 0; movingTime = closeTime = 0;
-            t = 0; worst = 0; frames = 0; timed = 0; cpuSum = gpuSum = 0;
+            Debug.Log($"[WT-PERF] fps={frames / t:0.0} min={(worst > 0 ? 1f / worst : 0):0} cpu={cpu}ms gpu={gpu}ms units={units} phase={(game ? game.Now.ToString() : "-")} mode={mode} turning={Rate(movingFrames, movingTime)} close={Rate(closeFrames, closeTime)} heldFrames={heldFrames} idleFrames={idleFrames} shiftMm={maxShiftMm:0.00} turnDeg={maxTurn:0.00}");
+            ResetWindow();
         }
     }
 }

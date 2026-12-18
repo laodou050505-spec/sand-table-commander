@@ -901,14 +901,17 @@ namespace WarTable.Sim
                         // 直接调用 Formation.Arrange，绕过 Deploy.BlockSlots（后者的 kind 参数与 Arrangement 不兼容）
                         bool isCav = g == Groups.Cav || (_battle.Moba == null && g == Groups.Ha);
                         Fill(list, Formation.Arrange(bk, list.Count, bxp, bzp, byawp,
-                            (isCav ? 3.6 : 1.7) * SpacingMap[team][g], isCav, b.Files));
+                            (isCav ? 3.6 : 1.7) * SpacingMap[team][g], isCav, b.Files, b.MinWidth));
                     }
                 }
 
                 if (rest.Count == 0) continue;
                 bool cav = g == Groups.Cav;
                 double spacing = (cav ? 3.6 : 1.7) * SpacingMap[team][g];
-                Fill(rest, Formation.Arrange(kind, rest.Count, ax, az, eff.Yaw, spacing, cav));
+                double minWidth = 0;
+                if (_battle.IsExpedition && !cav)
+                    foreach (var m in rest) minWidth = Math.Max(minWidth, Formation.ExpeditionWidth(m.Troop));
+                Fill(rest, Formation.Arrange(kind, rest.Count, ax, az, eff.Yaw, spacing, cav, minWidth: minWidth));
             }
         }
 

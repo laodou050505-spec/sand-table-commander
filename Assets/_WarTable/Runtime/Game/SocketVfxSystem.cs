@@ -326,7 +326,8 @@ namespace WarTable.Game
                 return;
             }
             if (!rig) return;
-            var col = overrideColor ?? (team == 0 ? BlueSlash : RedSlash);
+            var col = overrideColor ?? (team == 0 ? new Color(.68f, .79f, .88f, .36f)
+                                                  : new Color(1f, .78f, .52f, .38f));
             BeginMeleeTrail(ownerKey, rig, col);
         }
 
@@ -353,9 +354,16 @@ namespace WarTable.Game
             if (!rig) return;
             EnsureInit();
             var m = rig.GetSocket(SocketId.WeaponMuzzle);
-            var col = team == 0 ? BlueEdge : RedEdge;
-            SpawnOrb(m, col, 0.16f, 0.006f * scale, 0.018f * scale);
-            SpawnRing(m.position, m.rotation, team == 0 ? BlueSlash : RedSlash, 0.22f, 0.004f * scale, 0.026f * scale);
+            // An arrow leaving the bow has no luminous muzzle disc.
+            if (Settings.Era == 0) return;
+            var col = Settings.Era switch
+            {
+                2 => new Color(1f,.73f,.41f,.9f),
+                3 => team == 0 ? new Color(.43f,.87f,1f,.82f) : new Color(1f,.52f,.29f,.82f),
+                4 => new Color(.81f,.69f,1f,.82f),
+                _ => team == 0 ? BlueEdge : RedEdge
+            };
+            SpawnOrb(m, col, .075f, .004f * scale, .010f * scale);
         }
 
         /// <summary>在目标胸口（Socket_Chest）触发风格化受击爆发（面向相机展开十字星芒冲击环）。</summary>
@@ -441,17 +449,22 @@ namespace WarTable.Game
         void UpdateTrails(float dt)
         {
             deadTrailKeys.Clear();
-            const float sampleLife = 0.16f;
+            const float sampleLife = .085f;
             foreach (var kv in activeTrails)
             {
                 var tr = kv.Value;
-                if (tr.emitting && tr.baseSocket && tr.tipSocket && tr.baseSocket.gameObject.activeInHierarchy)
+                if (!tr.baseSocket || !tr.tipSocket || !tr.baseSocket.gameObject.activeInHierarchy)
+                    tr.emitting = false;
+                if (tr.emitting)
                 {
                     var b = tr.baseSocket.position;
                     var t = tr.tipSocket.position;
                     // 若兵器端点过近，略微沿前向撑开避免零面积退化
                     if ((t - b).sqrMagnitude < 1e-6f) t = b + tr.tipSocket.forward * 0.025f;
-                    tr.samples.Add((b, t, 0f));
+                    // Avoid streaks connecting separate swings or a repositioned board.
+                    if (tr.samples.Count > 0 && (Vector3.Lerp(b, t, .5f) - tr.samples[^1].b).sqrMagnitude > (t - b).sqrMagnitude * 4f)
+                        tr.samples.Clear();
+                    tr.samples.Add((Vector3.Lerp(b, t, .5f), t, 0f));
                     if (tr.samples.Count > 16) tr.samples.RemoveAt(0);
                 }
                 for (int i = tr.samples.Count - 1; i >= 0; i--)
@@ -461,7 +474,7 @@ namespace WarTable.Game
                     if (s.age >= sampleLife) tr.samples.RemoveAt(i);
                     else tr.samples[i] = s;
                 }
-                if (!tr.emitting) tr.fade -= dt * 5f;
+                if (!tr.emitting) tr.fade -= dt / sampleLife;
                 if (tr.samples.Count < 2)
                 {
                     tr.mesh.Clear();
@@ -501,13 +514,8 @@ namespace WarTable.Game
                 tr.mesh.SetUVs(0, tUvs);
                 tr.mesh.SetColors(tCols);
                 tr.mesh.SetTriangles(tTris, 0);
-                tr.mesh.RecalculateBounds();
-
-                var col = baseCol;
-                col.a = fadeMul;
-                tr.r.GetPropertyBlock(mpb);
-                mpb.SetColor(BaseColorId, col);
-                tr.r.SetPropertyBlock(mpb);
+                // SetTriangles already updates bounds. Fade and colour are in the
+                // vertices, so a second per-renderer material override is redundant.
             }
             foreach (var k in deadTrailKeys)
             {

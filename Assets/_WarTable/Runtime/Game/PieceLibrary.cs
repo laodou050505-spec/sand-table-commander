@@ -26,7 +26,8 @@ namespace WarTable.Game
         public GameAudio sound;
         public BattleView view;
         public MenuCover menu;
-        public Material walnut, iron;
+        public Material walnut, iron, brass;
+        public Texture2D haloTex, sunTex, ruleTex;
         [Tooltip("离头的水平距离 / 架子底面低于眼睛多少（米）")] public float distance = 0.74f, below = 0.38f;
 
         public bool IsOpen { get; private set; }
@@ -37,18 +38,20 @@ namespace WarTable.Game
         // 12-15：每列一个职业、棋子 9 cm、底座按 40K 圆底座比例放大。
         // 12-17：以后几千个棋子 → 架子固定 6 列 × 3 级 = 一页 18 格，多了翻页；格子是固定的 18 个“格位”，翻页只换格位里的模型
         const int Rows = 3;
-        const float ColW = 0.118f, StepD = 0.1f, StepH = 0.06f, BaseH = 0.044f;
-        static readonly float Depth = Rows * StepD + 0.05f, BoardH = BaseH + (Rows - 1) * StepH + 0.15f;
+        // 适当加大台阶层高差（0.095m）与纵深（0.115m），并抬高背板顶缘（+0.194m）确保满架 18 尊时第 3 排雕塑武器/旗帜不戳顶部制作单与计数
+        const float ColW = 0.118f, StepD = 0.115f, StepH = 0.095f, BaseH = 0.044f;
+        static readonly float Depth = Rows * StepD + 0.05f, BoardH = BaseH + (Rows - 1) * StepH + 0.194f;
         const float PlinthH = 0.007f, PlinthK = 1.25f, InspectMul = 1.7f;
         const float SculptH = 0.12f;   // 12-16 展示雕塑整尊（含岩座）的高
-        const float TTy = 0.09f, TTz = -0.15f;
-        static readonly Vector3 PlaquePos = new Vector3(0f, TTy - 0.034f, TTz - 0.068f), NamePos = new Vector3(-0.03f, 0.004f, -0.003f), SlipPos = new Vector3(0.095f, -0.014f, -0.003f);
+        const float TTy = 0.135f, TTz = -0.15f;
+        static readonly Vector3 PlaquePos = new Vector3(0f, TTy - 0.042f, TTz - 0.068f), NamePos = new Vector3(-0.03f, 0.004f, -0.003f), SlipPos = new Vector3(0.095f, -0.014f, -0.003f);
         static readonly Color Ink = new Color(0.13f, 0.14f, 0.22f, 1f);
         static readonly Color Gold = new Color(0.93f, 0.74f, 0.38f, 1f);
         static readonly Color Ivory = new Color(0.93f, 0.88f, 0.78f, 1f);
 
         enum Mode { Shelf, Inspect, Forge, Import }
         Mode mode = Mode.Shelf;
+        float shelfShow = 1f;   // 货架背景雕塑显隐系数（细看/上传/兑换时平滑退隐防背后穿帮）
 
         sealed class Chip
         {
@@ -88,7 +91,7 @@ namespace WarTable.Game
         bool paging;
         Transform pageNum;
         string pageShown;
-        Chip hdr, forgeTip, scanTip, srcStamp, orderStamp, orderSlip, inspectName, madeStamp, uploadStamp, jobHdr, jobPaper, jobStamp, jobTag;
+        Chip hdr, forgeTip, scanTip, srcStamp, srcStampTag, orderStamp, orderSlip, inspectName, madeStamp, uploadStamp, jobHdr, jobPaper, jobStamp, jobTag;
         Transform countNum, orderNum, jobNum;
         string countShown, orderShown, jobShown, card;
         int jobStage = -1;
@@ -120,6 +123,9 @@ namespace WarTable.Game
         IEnumerator OpenSeq()
         {
             if (!built) Build();
+            shelfShow = 1f;
+            stageFocus = 0f; forgeStageK = 0f; importStageK = 0f;
+            if (shelfRoot) { shelfRoot.localPosition = Vector3.zero; shelfRoot.localScale = Vector3.one; }
             Collect(); Layout();   // 按当前存档排这一页（入手了新棋子 / 存档重置后都要重排）；封面隐去这 0.75 秒正好用来加载模型
             jobStage = -1; jobCheck = 0f;
             face.gameObject.SetActive(false);
@@ -158,6 +164,7 @@ namespace WarTable.Game
                 foreach (var p in pieces) p.holder.localScale = Vector3.one * Mathf.Clamp01(1f - u * 1.6f + (p.col * 0.03f));
                 foreach (var b in buttons) b.show = 1f - u;
                 TickButtons(0f);
+                TickCabinet(Time.deltaTime, 1f - u);
                 yield return null;
             }
             face.localScale = Vector3.one; face.localPosition = Vector3.zero;
@@ -218,66 +225,14 @@ namespace WarTable.Game
             SculptLight("SculptRim", new Vector3(0.46f, 0.36f, 0.30f), new Color(0.55f, 0.82f, 1f), 1.0f, 90f);
 
             float W = ColW * 6f + 0.02f;
-            // 台阶：最底一层是整块底座，往上每级退后 StepD、加高 StepH；一级一块板，叠在一起（拼缝看得见，像真的层板）
-            Box(shelfRoot, walnut, new Vector3(0f, BaseH * 0.5f, Depth * 0.5f), new Vector3(W, BaseH, Depth), 0.004f, "Step0");
-            for (int i = 1; i < Rows; i++)
-            {
-                float z0 = i * StepD, y0 = BaseH + (i - 1) * StepH;
-                Box(shelfRoot, walnut, new Vector3(0f, y0 + StepH * 0.5f, (z0 + Depth) * 0.5f), new Vector3(W, StepH, Depth - z0), 0.004f, "Step" + i);
-            }
-            // 每级前沿一条铁包边，底座下沿一条
-            for (int i = 0; i < Rows; i++)
-            {
-                float top = BaseH + i * StepH;
-                Box(shelfRoot, iron, new Vector3(0f, top - 0.0035f, i * StepD - 0.0012f), new Vector3(W + 0.003f, 0.007f, 0.006f), 0.0018f, "Trim" + i);
-            }
-            Box(shelfRoot, iron, new Vector3(0f, 0.0035f, -0.0012f), new Vector3(W + 0.003f, 0.007f, 0.006f), 0.0018f, "TrimBase");
-            // 两侧阶梯状侧板（每级一块，比台阶略高一点，形成护栏）
-            for (int s = -1; s <= 1; s += 2)
-                for (int i = 0; i < Rows; i++)
-                {
-                    float z0 = i * StepD, y0 = i == 0 ? 0f : BaseH + (i - 1) * StepH, y1 = BaseH + i * StepH + 0.012f;
-                    Box(shelfRoot, walnut, new Vector3(s * (W * 0.5f + 0.008f), (y0 + y1) * 0.5f, (z0 + Depth) * 0.5f), new Vector3(0.016f, y1 - y0, Depth - z0), 0.003f, "Cheek" + i);
-                }
-            // 背板 + 顶上铁条
-            Box(shelfRoot, walnut, new Vector3(0f, BoardH * 0.5f, Depth + 0.008f), new Vector3(W + 0.032f, BoardH, 0.016f), 0.004f, "Back");
-            Box(shelfRoot, iron, new Vector3(0f, BoardH + 0.003f, Depth + 0.006f), new Vector3(W + 0.044f, 0.008f, 0.024f), 0.0025f, "BackRail");
-            for (int s = -1; s <= 1; s += 2)
-                Box(shelfRoot, iron, new Vector3(s * (W * 0.5f + 0.02f), BoardH * 0.5f, Depth - 0.002f), new Vector3(0.008f, BoardH - 0.01f, 0.006f), 0.002f, "BackPost");
+            // 12-18：升级为皇家战棋博物馆典藏展柜（深焙胡桃木 + 皇家深靛蓝天鹅绒 + 古铜鎏金立柱/冠檐/展座 + 星象日轮氛围 + 专属子流程舞台）
+            BuildCabinet(W);
+            BuildStages();
 
-            // 底座（车削件）：胡桃木圆座 + 铁箍
-            plinthMesh = Lathe(new[] { new Vector2(0f, 0f), new Vector2(0.027f, 0f), new Vector2(0.028f, 0.0015f), new Vector2(0.0265f, 0.0045f), new Vector2(0.025f, PlinthH), new Vector2(0f, PlinthH) }, 32);
-            rimMesh = Lathe(new[] { new Vector2(0.0278f, 0.0008f), new Vector2(0.0288f, 0.0015f), new Vector2(0.0288f, 0.0026f), new Vector2(0.0278f, 0.0033f) }, 32);
-            for (int c = 0; c < 6; c++)
-                for (int s = 0; s < Rows; s++)
-                {
-                    var at = SlotPos(c, s);
-                    var pl = MeshObj(shelfRoot, plinthMesh, walnut, "Plinth"); pl.localPosition = at - Vector3.up * PlinthH; pl.localScale = new Vector3(PlinthK, 1f, PlinthK);
-                    var rim = MeshObj(shelfRoot, rimMesh, iron, "PlinthRim"); rim.localPosition = at - Vector3.up * PlinthH; rim.localScale = new Vector3(PlinthK, 1f, PlinthK);
-                }
-
-            // 转台（细看 / 生成 / 导入时从下面升起）
-            ttMesh = Lathe(new[] { new Vector2(0f, -0.03f), new Vector2(0.012f, -0.03f), new Vector2(0.016f, -0.026f), new Vector2(0.011f, -0.02f), new Vector2(0.009f, -0.008f), new Vector2(0.03f, -0.006f), new Vector2(0.056f, -0.004f), new Vector2(0.058f, -0.001f), new Vector2(0.055f, 0f), new Vector2(0f, 0f) }, 40);
-            ttRimMesh = Lathe(new[] { new Vector2(0.0565f, -0.0042f), new Vector2(0.0595f, -0.0032f), new Vector2(0.0595f, -0.0012f), new Vector2(0.0565f, -0.0004f) }, 40);
-            turntable = new GameObject("Turntable").transform; turntable.SetParent(face, false);
-            turntable.localPosition = new Vector3(0f, TTy, TTz);
-            MeshObj(turntable, ttMesh, walnut, "Disc");
-            MeshObj(turntable, ttRimMesh, iron, "Rim");
-            turntable.localScale = Vector3.zero;
-
-            // 展牌：转台正前方一块往后仰的胡桃木小牌（顶上铁条，背后铁托架连到转台底座），名签 / 来源章 / 下单都贴在上面
-            plaque = new GameObject("Plaque").transform; plaque.SetParent(face, false);
-            plaque.localPosition = PlaquePos; plaque.localRotation = Quaternion.Euler(18f, 0f, 0f);
-            Box(plaque, walnut, new Vector3(0f, 0f, 0.004f), new Vector3(0.3f, 0.055f, 0.008f), 0.0022f, "Board");
-            Box(plaque, iron, new Vector3(0f, 0.0285f, 0.004f), new Vector3(0.304f, 0.0045f, 0.011f), 0.0014f, "Rail");
-            Box(plaque, iron, new Vector3(0f, -0.0285f, 0.004f), new Vector3(0.304f, 0.0035f, 0.01f), 0.0011f, "RailLow");
-            Box(plaque, iron, new Vector3(0f, -0.008f, 0.038f), new Vector3(0.01f, 0.005f, 0.062f), 0.0014f, "Bracket");
-            plaque.localScale = Vector3.zero;
-
-            // 扫码框：四个铁角 + 一道扫描线
+            // 扫码框：四个金角 + 二维码卡 + 扫描线，精确嵌在圆形星象全息扫描仪窗心（不超圆窗内径）
             scanFrame = new GameObject("ScanFrame").transform; scanFrame.SetParent(face, false);
-            scanFrame.localPosition = FloatPos;   // 抬到中间两列空着的上层台阶前，不挡第一排
-            float fs = 0.042f, arm = 0.026f, th = 0.004f;
+            scanFrame.localPosition = ScanCenterPos;
+            float fs = 0.038f, arm = 0.022f, th = 0.0034f;
             var goldMat = CampaignArt.Mat(Texture2D.whiteTexture, CampaignArt.QTop);
             for (int sx = -1; sx <= 1; sx += 2)
                 for (int sy = -1; sy <= 1; sy += 2)
@@ -286,80 +241,92 @@ namespace WarTable.Game
                     FlatQuad(scanFrame, goldMat, Gold, new Vector3(sx * fs, sy * (fs - arm * 0.5f), -0.002f), new Vector2(th, arm));
                 }
             // 框里是一张礼盒上的二维码卡（演示用的假码：三个定位角 + 随机码点）
-            FlatQuad(scanFrame, CampaignArt.Mat(QrTexture(), CampaignArt.QInk), Color.white, new Vector3(0f, 0f, 0.001f), new Vector2(fs * 1.6f, fs * 1.6f));
+            FlatQuad(scanFrame, CampaignArt.Mat(QrTexture(), CampaignArt.QInk), Color.white, new Vector3(0f, 0f, 0.001f), new Vector2(fs * 1.54f, fs * 1.54f));
             scanLine = new GameObject("ScanLine").transform; scanLine.SetParent(scanFrame, false);
             scanLine.gameObject.AddComponent<MeshFilter>().sharedMesh = unitQuad;
             var slr = scanLine.gameObject.AddComponent<MeshRenderer>();
             slr.sharedMaterial = CampaignArt.Mat(Texture2D.whiteTexture, CampaignArt.QTop);
             slr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            CampaignArt.Tint(slr, new Color(Gold.r, Gold.g, Gold.b, 0.85f));
-            scanLine.localScale = new Vector3(fs * 1.8f, 0.0025f, 1f);
+            CampaignArt.Tint(slr, new Color(Gold.r, Gold.g, Gold.b, 0.90f));
+            scanLine.localScale = new Vector3(fs * 1.78f, 0.0026f, 1f);
             scanFrame.gameObject.SetActive(false);
 
-            // 职业签：贴在底座正面，每列一张
+            // 职业签：工整镶嵌在底座前沿 6 块古铜斜边铭牌托框内
             for (int c = 0; c < 6; c++)
-                MakeChip(shelfRoot, "role_" + PieceCatalog.RoleKey(PieceCatalog.Roles[c]), 0.026f, new Vector3(ColX(c), BaseH * 0.5f, -0.0045f), Random.Range(-2.5f, 2.5f));
+                MakeChip(shelfRoot, "role_" + PieceCatalog.RoleKey(PieceCatalog.Roles[c]), 0.023f, new Vector3(ColX(c), BaseH * 0.5f, -0.0056f), 0f);
 
-            // 背板顶上一排：返回 · 生成新棋子 · 棋子库（标题）· 导入订单 · 已收集数
-            float topY = BoardH + 0.022f, zb = Depth - 0.02f;
-            bBack = MakeBtn(face, "act_back", 0.032f, new Vector3(-0.33f, topY, zb), -2f, OnBack);
-            bForge = MakeBtn(face, "act_forge", 0.034f, new Vector3(-0.19f, topY + 0.004f, zb), 1.5f, OnForge);
-            hdr = MakeChip(face, "hdr", 0.064f, new Vector3(0.01f, topY + 0.014f, zb - 0.002f), -1f);
-            bImport = MakeBtn(face, "act_import", 0.034f, new Vector3(0.2f, topY + 0.002f, zb), -1.5f, BeginImport);
+            // 冠冕顶檐一排：左侧「返回」、正中门楣「棋子库」、右侧对称「上传图片」「兑换手办卡」，全部配贴身古铜暗木小托框
+            float topY = BoardH + 0.042f, zb = Depth - 0.017f;
+            bBack = MakeBtn(face, "act_back", 0.032f, new Vector3(-0.286f, topY - 0.002f, zb), 0f, OnBack);
+            hdr = MakeChip(face, "hdr", 0.060f, new Vector3(0f, topY + 0.002f, zb - 0.002f), 0f);
+            bForge = MakeBtn(face, "act_forge", 0.031f, new Vector3(0.184f, topY - 0.002f, zb), 0f, OnForge);
+            bImport = MakeBtn(face, "act_import", 0.031f, new Vector3(0.298f, topY - 0.002f, zb), 0f, BeginImport);
 
             // 细看时转台两侧：放回 / 下单实体手办；下单后换成订单章 + 单号
-            bPut = MakeBtn(plaque, "act_putback", 0.022f, new Vector3(0.033f, 0.004f, -0.003f), 2f, PutBack);   // 12-15：放在展牌上（名字和下单之间），别压在台阶 / 分类标签上
-            bOrder = MakeBtn(plaque, "act_order", 0.024f, new Vector3(0.095f, 0.004f, -0.003f), -2f, PlaceOrder);
-            bScan = MakeBtn(face, "act_scan", 0.032f, FloatPos + new Vector3(0.09f, 0f, 0f), -2f, () => StartCoroutine(ScanSeq()));
-            inspectName = MakeChip(plaque, "name_kd_footman", 0.02f, NamePos, 1f);
-            srcStamp = MakeChip(plaque, "st_starter", 0.022f, NamePos, -7f);
-            orderStamp = MakeChip(plaque, "st_ordered", 0.024f, new Vector3(0.095f, 0.01f, -0.004f), 6f);
-            orderSlip = MakeChip(plaque, "slip", 0.02f, SlipPos, -1.5f);
-            forgeTip = MakeChip(plaque, "forge_tip", 0.02f, new Vector3(0f, 0f, -0.003f), 0.8f);
-            scanTip = MakeChip(plaque, "scan_tip", 0.021f, new Vector3(0f, 0f, -0.003f), -0.8f);
-            madeStamp = MakeChip(face, "st_made", 0.022f, new Vector3(-0.19f, topY - 0.028f, zb - 0.004f), -6f);   // 上传图片：演示结果已经入库时盖在按钮下面
+            bPut = MakeBtn(plaque, "act_putback", 0.022f, new Vector3(0.033f, 0.004f, -0.003f), 0.8f, PutBack);
+            bOrder = MakeBtn(plaque, "act_order", 0.024f, new Vector3(0.095f, 0.004f, -0.003f), -0.8f, PlaceOrder);
+            bScan = MakeBtn(face, "act_scan", 0.034f, ScanCenterPos + new Vector3(0.128f, 0f, -0.002f), 0f, () => StartCoroutine(ScanSeq()));
+            inspectName = MakeChip(plaque, "name_kd_footman", 0.02f, NamePos, 0.5f);
+            srcStampTag = MakeChip(plaque, "slip", 0.024f, NamePos, -2f);   // 来源红章淡羊皮底衬：避免红印泥压在深焙胡桃木上发暗难认
+            srcStamp = MakeChip(plaque, "st_starter", 0.022f, NamePos, -6f);
+            orderStamp = MakeChip(plaque, "st_ordered", 0.024f, new Vector3(0.095f, 0.01f, -0.004f), 5f);
+            orderSlip = MakeChip(plaque, "slip", 0.02f, SlipPos, -1f);
+            // 上传图片 / 扫卡操作提示精确落于前景专属古铜铭牌托台之上
+            forgeTip = MakeChip(face, "forge_tip", 0.024f, ForgeTipPos, 0f);
+            scanTip = MakeChip(face, "scan_tip", 0.024f, ScanTipPos, 0f);
+            madeStamp = MakeChip(face, "st_made", 0.022f, new Vector3(0.195f, topY - 0.034f, zb - 0.004f), -6f);
 
-            // 上传图片：转台上方浮着一张照片（玩家的草图），捏它 = 上传；照片上盖“已上传”章后飞进制作单
-            bPhoto = MakeBtn(face, "photo_sketch", 0.082f, FloatPos + new Vector3(0f, 0.02f, -0.012f), -4f, () => StartCoroutine(SendPhotoSeq()));
-            uploadStamp = MakeChip(bPhoto.chip.root, "st_uploaded", 0.026f, new Vector3(0.012f, -0.022f, -0.003f), -9f);
-            // 制作单：挂在“上传图片”下面一行：抬头纸条 + 单号纸条（盖工序章）+ 做好后出现的“收货”
-            // 制作单一行排开：表头 | 单号纸条 | 工序章（不压单号）| 收货。字高按 0.6 m 外 ≥ 1.1° 放大
-            jobPaper = MakeChip(face, "slip", 0.027f, JobPos, -1.5f);
-            jobHdr = MakeChip(face, "job_hdr", 0.024f, JobPos, 2f);
-            jobTag = MakeChip(face, "slip", 0.032f, JobPos, 1f);   // 工序章垫的纸签：红印泥直接盖在深色胡桃木上看不清
-            jobStamp = MakeChip(face, "st_queued", 0.028f, JobPos, 6f);
-            bReceive = MakeBtn(face, "act_receive", 0.03f, JobPos, -2f, () => StartCoroutine(ReceiveSeq()));
+            // 上传图片：精装镶嵌于前景鎏金大师画架中央，捏它 = 上传
+            bPhoto = MakeBtn(face, "photo_sketch", 0.118f, ForgePhotoPos, 0f, () => StartCoroutine(SendPhotoSeq()));
+            uploadStamp = MakeChip(bPhoto.chip.root, "st_uploaded", 0.028f, new Vector3(0.018f, -0.028f, -0.003f), -8f);
+            // 制作单：挂在顶檐下方天鹅绒背板前
+            jobPaper = MakeChip(face, "slip", 0.027f, JobPos, -1.2f);
+            jobHdr = MakeChip(face, "job_hdr", 0.024f, JobPos, 1.5f);
+            jobTag = MakeChip(face, "slip", 0.032f, JobPos, 0.8f);
+            jobStamp = MakeChip(face, "st_queued", 0.028f, JobPos, 5f);
+            bReceive = MakeBtn(face, "act_receive", 0.03f, JobPos, -1.5f, () => StartCoroutine(ReceiveSeq()));
             LayoutJob();
             LayoutPlaque();
-            foreach (var c in new[] { inspectName, srcStamp, orderStamp, orderSlip, forgeTip, scanTip, madeStamp, uploadStamp, jobHdr, jobPaper, jobStamp, jobTag }) SetChip(c, 0f);
+            foreach (var c in new[] { inspectName, srcStamp, srcStampTag, orderStamp, orderSlip, forgeTip, scanTip, madeStamp, uploadStamp, jobHdr, jobPaper, jobStamp, jobTag }) SetChip(c, 0f);
 
-            // 12-17 翻页：两侧侧板外各伸出一块胡桃木小牌（铁包边），纸签贴在牌上（左 = 上一页，右 = 下一页），右牌下半写页码；
-            // 一页放得下时木牌收进侧板里（缩成 0）
+            // 翻页翼牌（外移并后错至 z=0.026f，与侧板榫接，彻底避开 z=-0.004f 的前角古铜栏杆柱头零穿模）
             for (int side = -1; side <= 1; side += 2)
             {
                 var wing = new GameObject(side < 0 ? "PageWingL" : "PageWingR").transform; wing.SetParent(shelfRoot, false);
-                wing.localPosition = new Vector3(side * (W * 0.5f + 0.016f), 0f, 0f);
-                Box(wing, walnut, new Vector3(side * WingW * 0.5f, WingH * 0.5f, 0.008f), new Vector3(WingW, WingH, 0.012f), 0.003f, "Board");
-                Box(wing, iron, new Vector3(side * WingW * 0.5f, WingH + 0.003f, 0.008f), new Vector3(WingW + 0.004f, 0.006f, 0.016f), 0.0018f, "Rail");
-                Box(wing, iron, new Vector3(side * 0.004f, WingH * 0.5f, 0.012f), new Vector3(0.008f, WingH - 0.012f, 0.02f), 0.002f, "Hinge");
+                wing.localPosition = new Vector3(side * (W * 0.5f + 0.024f), 0f, 0.026f);
+                Box(wing, cabinetWalnut, new Vector3(side * WingW * 0.5f, WingH * 0.5f, 0.008f), new Vector3(WingW, WingH, 0.012f), 0.003f, "Board");
+                Box(wing, cabinetBrass, new Vector3(side * WingW * 0.5f, WingH + 0.003f, 0.008f), new Vector3(WingW + 0.004f, 0.006f, 0.016f), 0.0018f, "Rail");
+                Box(wing, cabinetBrass, new Vector3(side * 0.004f, WingH * 0.5f, 0.012f), new Vector3(0.008f, WingH - 0.012f, 0.02f), 0.002f, "Hinge");
                 wing.localScale = Vector3.zero;
                 if (side < 0) wingL = wing; else wingR = wing;
             }
-            bPrev = MakeBtn(face, "pg_prev", 0.028f, PagePos(-1), 2f, () => Flip(-1));
-            bNext = MakeBtn(face, "pg_next", 0.028f, PagePos(1), -2f, () => Flip(1));
+            bPrev = MakeBtn(face, "pg_prev", 0.028f, PagePos(-1), 1.5f, () => Flip(-1));
+            bNext = MakeBtn(face, "pg_next", 0.028f, PagePos(1), -1.5f, () => Flip(1));
 
+            BuildButtonBrackets();
             BuildSlots();
             BuildDrawer();   // 第 3 步：卡片抽屉（筛选 / 排序）+ 展牌左边的收藏小木台
+            // 让展柜、转台、展牌、抽屉与前景专属舞台全部共享 SculptLayer 影棚主光层
+            ApplySculptLayer(shelfRoot);
+            ApplySculptLayer(turntable);
+            ApplySculptLayer(plaque);
+            ApplySculptLayer(drawer);
+            ApplySculptLayer(forgeStage);
+            ApplySculptLayer(importStage);
         }
 
         const float WingW = 0.088f, WingH = 0.1f;
         Transform wingL, wingR;
-        /// <summary>翻页纸签贴在侧板外小木牌的上半（牌面在 z = 0.002）。</summary>
-        static Vector3 PagePos(int side) => new Vector3(side * (ColW * 3f + 0.01f + 0.016f + WingW * 0.5f), WingH - 0.03f, -0.003f);
+        /// <summary>翻页纸签贴在侧板外小木牌的上半（与翼牌 z=0.026f 同步，避开前角古铜柱头）。</summary>
+        static Vector3 PagePos(int side) => new Vector3(side * (ColW * 3f + 0.01f + 0.024f + WingW * 0.5f), WingH - 0.03f, 0.023f);
 
-        /// <summary>制作单挂的位置（“上传图片”纸签下面，背板前）。</summary>
-        static readonly Vector3 FloatPos = new Vector3(0f, TTy + 0.17f, TTz - 0.03f);   // 照片 / 手办卡悬浮的位置
-        static Vector3 JobPos => new Vector3(-0.08f, BoardH - 0.022f, Depth - 0.03f);
+        /// <summary>子流程前景专属舞台（锻造画架 / 星象扫描仪）中心基准坐标（精确位于顶匾正下方，零遮挡「棋子库」）。</summary>
+        static readonly Vector3 FloatPos = new Vector3(0f, TTy + 0.102f, TTz - 0.015f);
+        static readonly Vector3 ForgePhotoPos = FloatPos + new Vector3(0f, 0.010f, -0.020f);
+        static readonly Vector3 ForgeTipPos = FloatPos + new Vector3(0f, -0.088f, -0.022f);
+        static readonly Vector3 ScanCenterPos = FloatPos + new Vector3(0f, 0.010f, -0.020f);
+        static readonly Vector3 ScanTipPos = FloatPos + new Vector3(0f, -0.088f, -0.022f);
+        static Vector3 JobPos => new Vector3(-0.08f, BoardH - 0.026f, Depth - 0.03f);
 
         /// <summary>工序章左边缘贴着单号纸条右边（章宽随文字变，每次换章重排）。</summary>
         void LayoutJob()
@@ -422,12 +389,22 @@ namespace WarTable.Game
             if (orderSlip.alpha > 0.01f) orderSlip.root.localPosition = slipPos;
             if (orderStamp.alpha > 0.01f && orderStamp.key != "st_redeemed" && orderStamp.key != "st_dup") orderStamp.root.localPosition = OrderStampPos();
             if (orderNum) orderNum.localPosition = slipPos + new Vector3(0f, 0f, -0.002f);
-            // 牌子：顶边不动，往下长
+            if (srcStampTag != null)
+            {
+                srcStampTag.root.localPosition = srcStamp.root.localPosition + new Vector3(0f, 0f, 0.0016f);
+                float tw = Mathf.Max(srcStamp.w + 0.008f, 0.044f);
+                srcStampTag.quad.localScale = new Vector3(tw, srcStamp.h + 0.004f, 1f);
+            }
+            // 牌子：顶边不动，往下长（同时拉伸与下移左右古铜侧边条 SideBar-1 / SideBar1，杜绝英文两行展牌侧边悬空）
             float drop = (h - PlaqueH) * 0.5f;
+            float sy = h / PlaqueH;
             var board = plaque.Find("Board"); var rail = plaque.Find("Rail"); var low = plaque.Find("RailLow");
-            if (board) { board.localScale = new Vector3(1f, h / PlaqueH, 1f); board.localPosition = new Vector3(0f, -drop, 0.004f); }   // Build 里的中心是 (0, 0, 0.004)
+            var sideL = plaque.Find("SideBar-1"); var sideR = plaque.Find("SideBar1");
+            if (board) { board.localScale = new Vector3(1f, sy, 1f); board.localPosition = new Vector3(0f, -drop, 0.004f); }
             if (rail) rail.localPosition = new Vector3(0f, PlaqueH * 0.5f + 0.001f, 0.004f);
             if (low) low.localPosition = new Vector3(0f, -PlaqueH * 0.5f - 0.001f - 2f * drop, 0.004f);
+            if (sideL) { sideL.localScale = new Vector3(1f, sy, 1f); sideL.localPosition = new Vector3(-0.148f, -drop, 0.004f); }
+            if (sideR) { sideR.localScale = new Vector3(1f, sy, 1f); sideR.localPosition = new Vector3(0.148f, -drop, 0.004f); }
         }
 
         Vector3 TagPos => JobPos + new Vector3(jobPaper.w * 0.5f + 0.008f + jobTag.w * 0.5f, 0.001f, 0f);
@@ -700,13 +677,17 @@ namespace WarTable.Game
             float intro = openT >= 0f ? Time.time - openT : 0f;
             if (!closing)
             {
+                // 转台细看 / 上传 / 兑换模式下平滑收起背景货架上的其余雕塑，彻底避免后排棋子从主角背后探头穿帮
+                shelfShow = Mathf.MoveTowards(shelfShow, mode == Mode.Shelf ? 1f : 0f, dt * 4.5f);
+                float dim = Smooth(shelfShow);
                 // 每个格位各自计时冒出来（打开时一列一列、翻页时按翻的方向、模型晚到的到了再冒）
                 if (!paging)
                     foreach (var p in pieces)
                     {
                         if (p == inspected || p.flying || !p.go) continue;
                         p.pop = Mathf.Clamp01((Time.time - p.popAt) / 0.35f);
-                        p.holder.localScale = Vector3.one * (p.pop < 1f ? Back(p.pop) : 1f);
+                        float popK = p.pop < 1f ? Back(p.pop) : 1f;
+                        p.holder.localScale = Vector3.one * (popK * dim);
                     }
                 face.localPosition = new Vector3(0f, -0.06f * (1f - Smooth(Mathf.Clamp01(intro / 0.5f))), 0f);
             }
@@ -715,6 +696,7 @@ namespace WarTable.Game
             if (!closing) HandleInput(dt, intro > 1.1f);
             TickButtons(dt);
             TickTurntable(dt);
+            TickCabinet(dt);
             TickCount();
             TickPage();
             TickFilter(dt);
@@ -737,7 +719,9 @@ namespace WarTable.Game
 
         void TickTurntable(float dt)
         {
-            float want = mode == Mode.Shelf ? 0f : 1f;
+            // 仅在真正细看棋子、新棋子降临或扫码回执需要展牌时升起转台与展牌；等待上传画架/扫描二维码期间由专属前景舞台独立呈现
+            bool needStage = mode == Mode.Inspect || inspected != null || (mode == Mode.Import && (orderSlip.alpha > 0.01f || orderStamp.alpha > 0.01f));
+            float want = needStage ? 1f : 0f;
             ttShow = Mathf.MoveTowards(ttShow, want, dt * 3.2f);
             float s = Smooth(ttShow);
             turntable.localScale = Vector3.one * s;
@@ -752,14 +736,20 @@ namespace WarTable.Game
 
         void TickCount()
         {
-            string s = PieceStore.OwnedCount + "/" + PieceCatalog.Count;   // 已拥有 / 目录里的全部（不再按场景里摆了几个算）
-            if (PieceStore.FilterActive) s = matched + "/" + PieceStore.OwnedCount;   // 筛选时：筛出几个 / 已拥有
+            // 子流程（细看 / 上传 / 扫卡）隐藏右上角无关的货架总数，保持专注
+            bool showCount = mode == Mode.Shelf && !closing;
+            if (countNum && countNum.gameObject.activeSelf != showCount) countNum.gameObject.SetActive(showCount);
+            if (!showCount) return;
+            // 若开启筛选或已有部分雕塑移出到展示台/备战托盘，清晰显示「在架数 / 已拥有总数」，避免架上 9 尊却标 13/13 的困惑
+            string s = (PieceStore.FilterActive || matched != PieceStore.OwnedCount)
+                ? (matched + "/" + PieceStore.OwnedCount)
+                : (PieceStore.OwnedCount + "/" + PieceCatalog.Count);
             if (s == countShown && countNum) return;
             countShown = s;
             if (countNum) Destroy(countNum.gameObject);
-            // 12-17：几千个棋子时是“1013/1013”这么长 → 右对齐贴着背板右边（不越过铁立柱），长了缩字
-            countNum = CampaignArt.Number(face, s, s.Length > 5 ? 0.02f : 0.026f, Ivory, false, 1f, CampaignArt.QTop, "count");
-            countNum.localPosition = new Vector3(ColW * 3f - 0.012f, BoardH - 0.03f, Depth - 0.004f);
+            // 贴合天鹅绒内框右上角（鎏金内框之内），柔和暖金色数字与展柜浑然一体
+            countNum = CampaignArt.Number(face, s, s.Length > 5 ? 0.019f : 0.024f, Gold, false, 1f, CampaignArt.QTop, "count");
+            countNum.localPosition = new Vector3(ColW * 3f - 0.022f, BoardH - 0.026f, Depth - 0.006f);
         }
 
         /// <summary>页码（“2/5”）钉在“下一页”纸签下面，跟着纸签一起出现 / 收起。</summary>
@@ -775,7 +765,7 @@ namespace WarTable.Game
             float k = Smooth(Mathf.Clamp01(Mathf.Max(bNext.show, bPrev.show) * 1.3f));   // 木牌比纸签先伸出来、后收回去
             if (wingL) { wingL.localScale = new Vector3(k, 1f, 1f) * (k > 0.001f ? 1f : 0f); wingR.localScale = wingL.localScale; }
             if (!pageNum) return;
-            pageNum.localPosition = new Vector3(bNext.rest.x, 0.026f, -0.003f);
+            pageNum.localPosition = new Vector3(bNext.rest.x, 0.026f, 0.023f);
             pageNum.localScale = Vector3.one * Mathf.Clamp01(bNext.show);
         }
 
@@ -964,7 +954,7 @@ namespace WarTable.Game
         {
             busy = true;
             var p = inspected;
-            SetChip(inspectName, 0f); SetChip(srcStamp, 0f); SetChip(orderStamp, 0f); SetChip(orderSlip, 0f);
+            SetChip(inspectName, 0f); SetChip(srcStamp, 0f); SetChip(srcStampTag, 0f); SetChip(orderStamp, 0f); SetChip(orderSlip, 0f);
             ClearOrderNum();
             ShowButtons(Mode.Shelf);
             yield return Fly(p, false, 0.45f);
@@ -1011,6 +1001,7 @@ namespace WarTable.Game
             LayoutPlaque();   // 名字宽窄每尊不一样：先排好再盖
             SetChip(inspectName, 1f); Slam(inspectName, 1.15f);
             yield return new WaitForSeconds(0.15f);
+            SetChip(srcStampTag, 1f);
             SetChip(srcStamp, 1f); Slam(srcStamp);
             if (sound) sound.Cue("stamp");
         }
@@ -1098,10 +1089,11 @@ namespace WarTable.Game
         void TickJob()
         {
             var job = PieceStore.OpenJob;
-            bool show = job != null && !closing;
+            // 仅在陈列架浏览模式（Mode.Shelf）展示顶檐下方制作单；细看 / 上传 / 扫卡子流程一律隐藏避免悬空压在主角头顶
+            bool show = job != null && !closing && mode == Mode.Shelf;
             if (!show)
             {
-                if (jobStage != -1 || jobPaper.alpha > 0f) { SetChip(jobHdr, 0f); SetChip(jobPaper, 0f); SetChip(jobTag, 0f); SetChip(jobStamp, 0f); ClearJobNum(); jobStage = -1; }
+                if (jobStage != -1 || jobPaper.alpha > 0f) { SetChip(jobHdr, 0f); SetChip(jobPaper, 0f); SetChip(jobTag, 0f); SetChip(jobStamp, 0f); ClearJobNum(); jobStage = -1; jobCheck = 0f; }
                 bReceive.visible = false;
                 return;
             }
@@ -1179,7 +1171,7 @@ namespace WarTable.Game
             yield return PopTo(p.holder, InspectMul, 0.45f);
             yield return ShowLabel(p, stampKey);
             yield return new WaitForSeconds(1.8f);
-            SetChip(srcStamp, 0f); SetChip(inspectName, 0f); SetChip(orderSlip, 0f); ClearOrderNum();
+            SetChip(srcStamp, 0f); SetChip(srcStampTag, 0f); SetChip(inspectName, 0f); SetChip(orderSlip, 0f); ClearOrderNum();
             yield return Fly(p, false, 0.55f);
             DropHero(p);
             p.pop = 1f; p.popAt = Time.time - 1f; inspected = null;
@@ -1279,8 +1271,9 @@ namespace WarTable.Game
         void ShowButtons(Mode m, bool instant = false)
         {
             bBack.visible = true; bBack.on = true;
-            bForge.visible = true; bForge.on = m == Mode.Shelf;
-            bImport.visible = true; bImport.on = m == Mode.Shelf;
+            // 细看 / 上传 / 兑换模式下直接收起顶栏失效按钮，不再半透明灰掉滞留在木框上沿
+            bForge.visible = m == Mode.Shelf; bForge.on = m == Mode.Shelf;
+            bImport.visible = m == Mode.Shelf; bImport.on = m == Mode.Shelf;
             bPut.visible = m == Mode.Inspect;
             bOrder.visible = m == Mode.Inspect;
             bScan.visible = m == Mode.Import;
@@ -1356,7 +1349,7 @@ namespace WarTable.Game
             CampaignArt.Tint(c.r, new Color(1f, 1f, 1f, a));
         }
 
-        void ApplyLang() { ResetIniOnLang(); foreach (var c in chips) ApplyChip(c); LayoutJob(); LayoutPlaque(); LayoutFavBlock(); LayoutDrawer(); countShown = null; }
+        void ApplyLang() { ResetIniOnLang(); foreach (var c in chips) ApplyChip(c); LayoutJob(); LayoutPlaque(); LayoutFavBlock(); LayoutDrawer(); SyncTopBrackets(); countShown = null; }
 
         Texture2D Tex(string key)
         {

@@ -2,91 +2,122 @@ using System;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using UnityEngine;
+using System.Threading;
+using System.Diagnostics;
 
 namespace WarTable.Net
 {
     /// <summary>
     /// 局域网里找对手（不用输 IP）：两台都按了“联机”的设备互相喊话，听到对方就配对，IP 小的一方当主机。
-    /// 喊话 = UDP 广播 + 对本网段 1–254 逐个单播（有些头显的 Wi-Fi 收不到广播，单播一定能收到）。
+    /// UDP 广播优先。部分头显收不到广播，延迟开启限速的同网段单播兜底。
     /// </summary>
     public sealed class LanDiscovery : IDisposable
     {
         public const int Port = 47777;
         const string Tag = "WTLAN";
-        UdpClient udp;
-        public readonly string MyIp;
-        public readonly uint Nonce;
+        const int PollMs = 25;
+        const int MaxReceives = 8;
         readonly string name;
-        float nextPing, nextSweep;
-        public string Error { get; private set; } = "";
+        public readonly uint Nonce;
+        volatile bool stopped;
+        volatile string myIp, error;
 
-        /// <summary>听到的对手（ip、随机号、名字）。</summary>
-        public (string ip, uint nonce, string name)? Found { get; private set; }
+        // 唯一发布点。主线程只读已完成的结果，不等网络、锁或后台线程退出。
+        sealed class Peer
+        {
+            public readonly string Ip, Name;
+            public readonly uint Nonce;
+            public Peer(string ip, uint nonce, string name) { Ip = ip; Nonce = nonce; Name = name; }
+        }
+        volatile Peer peer;
+        public string MyIp => myIp;
+        public string Error => error ?? "";
+        public (string ip, uint nonce, string name)? Found
+        {
+            get
+            {
+                var result = peer;
+                if (result == null) return null;
+                return (result.Ip, result.Nonce, result.Name);
+            }
+        }
 
         public LanDiscovery(string name)
         {
             this.name = (name ?? "Player").Replace("|", "/");
-            MyIp = LocalIp();
             Nonce = (uint)UnityEngine.Random.Range(1, int.MaxValue);
-            try
-            {
-                udp = new UdpClient { ExclusiveAddressUse = false };
-                udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-                udp.Client.Bind(new IPEndPoint(IPAddress.Any, Port));
-                udp.EnableBroadcast = true;
-            }
-            catch (Exception e) { Error = "找对手端口打不开：" + e.Message; Debug.LogWarning("[LAN] " + Error); udp?.Close(); udp = null; }
+            try { new Thread(Search) { IsBackground = true, Name = "WT LAN discovery" }.Start(); }
+            catch (Exception e) { error = e.Message; }
         }
 
-        byte[] Packet() => Encoding.UTF8.GetBytes($"{Tag}|{LanMsg.Version}|{Nonce}|{MyIp}|{name}");
-
-        public void Tick(float now)
+        // Socket 只归搜索线程。每次搜索独立，取消后旧线程不能写入下一次搜索。
+        void Search()
         {
-            if (udp == null) return;
             try
             {
-                if (now >= nextPing)
+                if (stopped) return;
+                myIp = LocalIp();
+                if (stopped) return;
+                using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+                socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                socket.EnableBroadcast = true;
+                socket.Blocking = false;
+                socket.Bind(new IPEndPoint(IPAddress.Any, Port));
+
+                var version = LanMsg.Version.ToString();
+                var packet = Encoding.UTF8.GetBytes($"{Tag}|{version}|{Nonce}|{myIp}|{name}");
+                var buffer = new byte[512];
+                var broadcast = new IPEndPoint(IPAddress.Broadcast, Port);
+                var addr = IPAddress.Parse(myIp).GetAddressBytes();
+                byte self = addr[3];
+                addr[3] = 255;
+                var subnet = new IPEndPoint(new IPAddress(addr), Port);
+                var clock = Stopwatch.StartNew();
+                long nextPing = 0;
+                int target = 1;
+                EndPoint from = new IPEndPoint(IPAddress.Any, 0);
+                void Send(EndPoint endpoint)
                 {
-                    nextPing = now + 0.5f;
-                    var p = Packet();
-                    udp.Send(p, p.Length, new IPEndPoint(IPAddress.Broadcast, Port));
-                    var dot = MyIp.LastIndexOf('.');
-                    if (dot > 0) udp.Send(p, p.Length, new IPEndPoint(IPAddress.Parse(MyIp.Substring(0, dot) + ".255"), Port));
+                    if (stopped) return;
+                    try { socket.SendTo(packet, endpoint); }
+                    catch (SocketException) { } // Wi-Fi 切换、广播受限或发送缓冲区满，等下次定时发送。
                 }
-                if (now >= nextSweep)
+
+                while (!stopped)
                 {
-                    nextSweep = now + 2f;
-                    var dot = MyIp.LastIndexOf('.');
-                    if (dot > 0 && MyIp != "127.0.0.1")
+                    long now = clock.ElapsedMilliseconds;
+                    if (now >= nextPing)
                     {
-                        var p = Packet(); string pre = MyIp.Substring(0, dot + 1);
-                        for (int i = 1; i < 255; i++)
+                        nextPing = now + 500;
+                        Send(broadcast);
+                        Send(subnet);
+                    }
+                    // 一次最多补发一个地址。网络变慢时不追赶、不积压。
+                    if (now >= 750 && myIp != "127.0.0.1")
+                    {
+                        if (target != self)
                         {
-                            string ip = pre + i;
-                            if (ip == MyIp) continue;
-                            try { udp.Send(p, p.Length, new IPEndPoint(IPAddress.Parse(ip), Port)); } catch { }
+                            addr[3] = (byte)target;
+                            Send(new IPEndPoint(new IPAddress(addr), Port));
                         }
+                        target = target == 254 ? 1 : target + 1;
                     }
-                }
-                while (udp.Available > 0)
-                {
-                    var from = new IPEndPoint(IPAddress.Any, 0);
-                    var data = udp.Receive(ref from);
-                    var parts = Encoding.UTF8.GetString(data).Split('|');
-                    if (parts.Length < 5 || parts[0] != Tag || parts[1] != LanMsg.Version.ToString()) continue;
-                    if (!uint.TryParse(parts[2], out var n) || n == Nonce) continue;
-                    string ip = from.Address.ToString();
-                    bool fresh = !Found.HasValue || Found.Value.nonce != n;
-                    Found = (ip, n, parts[4]);
-                    if (fresh)
+                    for (int i = 0; i < MaxReceives && !stopped && socket.Available > 0; i++)
                     {
-                        Debug.Log($"[LAN] 找到对手 {parts[4]} @ {ip}");
-                        var p = Packet(); udp.Send(p, p.Length, from);   // 回一声，让对方也立刻知道我
+                        int count;
+                        try { count = socket.ReceiveFrom(buffer, ref from); }
+                        catch (SocketException) { break; }
+                        var parts = Encoding.UTF8.GetString(buffer, 0, count).Split('|');
+                        if (parts.Length < 5 || parts[0] != Tag || parts[1] != version ||
+                            !uint.TryParse(parts[2], out uint n) || n == Nonce) continue;
+                        Send(from);
+                        peer = new Peer(((IPEndPoint)from).Address.ToString(), n, parts[4]);
+                        return;
                     }
+                    Thread.Sleep(PollMs);
                 }
             }
-            catch (Exception e) { Error = e.Message; }
+            catch (Exception e) { if (!stopped) error = e.Message; }
         }
 
         /// <summary>和找到的对手比：我当主机吗（IP 小的当主机；同 IP 比随机号）。</summary>
@@ -111,7 +142,7 @@ namespace WarTable.Net
             try
             {
                 using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-                s.Connect("10.255.255.255", 1);
+                s.Connect(IPAddress.Parse("10.255.255.255"), 1);
                 return ((IPEndPoint)s.LocalEndPoint).Address.ToString();
             }
             catch { }
@@ -124,6 +155,6 @@ namespace WarTable.Net
             return "127.0.0.1";
         }
 
-        public void Dispose() { udp?.Close(); udp = null; }
+        public void Dispose() => stopped = true;
     }
 }

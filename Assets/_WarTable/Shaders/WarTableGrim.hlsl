@@ -117,4 +117,16 @@ half3 FieldGrade(half3 c, half amount)
     return lerp(c,grade,_GrimMini);
 }
 
+// Optional air perspective for the desktop lens study. The preview camera sets
+// the clear plane; keep the player's headset and the board light bake untouched.
+float4 _WTStudyAir;
+half3 StudyAir(half3 color, float3 ws)
+{
+    // xyz is the preview direction divided by table scale. A zero vector
+    // disables the effect in normal play, including stereo rendering.
+    float depth = dot(float4(ws, 1.0), _WTStudyAir);
+    half amount = .19h * smoothstep(.095, .46, depth);
+    return lerp(color, half3(.32h,.367h,.389h), amount);
+}
+
 #endif

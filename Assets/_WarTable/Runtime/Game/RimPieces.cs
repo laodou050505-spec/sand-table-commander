@@ -153,10 +153,15 @@ namespace WarTable.Game
 
         // ================================================================ 什么时候出来
 
+        bool debugForceShow;
+
         bool Wanted()
         {
             if (!game || !game.board || !game.board.gameObject.activeInHierarchy) return false;
             if (game.tray && game.tray.Immersive) return false;   // 真人比例站在战场里时收起
+            // 战役模式已有 DeployGrid、沙盘对战已有 SkirmishKit、MOBA 推塔为自动/轻RTS推塔；
+            // 为避免两侧弹出比防御塔大两倍的 40K 纯摆件导致概念撞车与比例割裂，正常玩法局内不展开纯陈列搁板（专项测试通过 DebugReload 显式开启）。
+            if (!debugForceShow && (game.CampaignMode || game.SkirmishMode || game.Battle?.Moba != null)) return false;
             var n = game.Now;
             return n == WarGame.Phase.Deploy || n == WarGame.Phase.Fight || n == WarGame.Phase.Over;
         }
@@ -599,7 +604,7 @@ namespace WarTable.Game
         }
 
         /// <summary>走查用：托盘里的棋子改过了，马上收起、重新按存档摆（正常游戏里不会在沙盘上改托盘）。</summary>
-        public void DebugReload() { Unload(); shelfK = 0f; }
+        public void DebugReload() { debugForceShow = true; Unload(); shelfK = 0f; }
 
         public static float DebugShelfX(int side) => ShelfX(side);
         public static float DebugShelfTop => ShelfTop;

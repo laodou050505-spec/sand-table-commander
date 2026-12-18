@@ -15,6 +15,46 @@ namespace WarTable.Game
     public partial class WarGame
     {
         public LanSession Lan { get; private set; }
+        public bool LookingForPeer => SkirmishMode && Lan && Lan.Now is LanSession.State.Searching or LanSession.State.Connecting;
+        float lanConfirmUntil;
+        public bool ConfirmingLan => Now == Phase.Fight && Time.unscaledTime < lanConfirmUntil;
+
+        // 桌边印章和战况栏共用入口。单机交战中必须再次确认才能重开布阵。
+        public void ToggleLan()
+        {
+            if (!SkirmishMode || !Lan || Paused || switching || (armory && armory.IsOpen) || Now is not (Phase.Deploy or Phase.Fight)) return;
+            if (Now == Phase.Fight)
+            {
+                if (LanSession.Linked) return;
+                if (!ConfirmingLan)
+                {
+                    lanConfirmUntil = Time.unscaledTime + 5f;
+                    if (sound) sound.Cue("select");
+                    return;
+                }
+                LeaveBattle();
+                SetLocalSide(0);
+                Begin();
+            }
+            Lan.Toggle();
+            DeployRemaining = AutoStartDelay;
+            if (sound) sound.Cue("select");
+        }
+
+        public string LanLabel(bool zh)
+        {
+            if (ConfirmingLan) return zh ? "确认结束本局" : "End match?";
+            return Lan.Now switch
+            {
+                LanSession.State.Searching => zh ? "取消搜索" : "Cancel search",
+                LanSession.State.Connecting => zh ? "取消连接" : "Cancel link",
+                LanSession.State.Lobby => zh ? "退出联机" : "Leave LAN",
+                LanSession.State.Fight => zh ? "联机对战中" : "LAN match",
+                LanSession.State.Lost => zh ? "重新联机" : "Reconnect",
+                _ => zh ? "联机 1v1" : "LAN 1v1",
+            };
+        }
+
         /// <summary>联机交战固定战速（两台各自的“战速”设置不参与，避免一快一慢互相等）。</summary>
         public const float LanSpeed = 0.6f;
         int? lanSeed;
@@ -27,6 +67,7 @@ namespace WarTable.Game
         {
             if (Lan) return;
             Lan = new GameObject("LanSession").AddComponent<LanSession>();
+            if (pause) pause.OnLanTap += ToggleLan;
             Lan.transform.SetParent(transform, false);
             Lan.AllBlocks = () => skirmishBlocks;
             Lan.Linked_ += OnLanLinked;

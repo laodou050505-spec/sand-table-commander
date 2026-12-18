@@ -144,6 +144,8 @@ namespace WarTable.Campaign
 
         void HideMap()
         {
+            // 12-18：离图/进入战斗时无条件清掉一切悬浮卡片，杜绝结算卡或事件卡残留穿插战场
+            if (Cards) { Cards.StopAllCoroutines(); Cards.Clear(); }
             foreach (var (g, was) in hidden) if (g) g.SetActive(was);
             hidden.Clear();
             if (mapRoot) mapRoot.gameObject.SetActive(false);
@@ -384,7 +386,7 @@ namespace WarTable.Campaign
                         cost = Price(Wallet.ReplenishPrice), costIcon = null, enabled = miss > 0, tag = "replenish" },
                 new() { header = "skins", icon = "badge_skin", caption = Zh ? "写实涂装" : "Grim liveries", detail = Zh ? "每个兵种一套" : "One per troop", tag = "skins0" },
                 new() { header = "custom_skin", icon = "badge_custom", caption = Zh ? "上传图片" : "Upload a picture", detail = Zh ? "按你的图做专属皮肤" : "A skin made from it", tag = "custom0" },
-                ShopBack(),
+                Back(),
             };
             Cards.Show(defs);
         }
