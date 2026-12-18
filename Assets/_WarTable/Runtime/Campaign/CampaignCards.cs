@@ -31,34 +31,73 @@ namespace WarTable.Campaign
         /// <summary>当前指向射线命中的卡片世界位置（供 FingerCue 画指向激光点）。</summary>
         public Vector3? PointerHitWorld { get; private set; }
 
-        float size = 1f;
+        float size = 1f, cardGap = 0.14f;
+        Vector3 fanCenter;
+        Quaternion fanRot = Quaternion.Euler(20f, 0f, 0f);
+        bool hiddenByPause;
+        static Material cardTextMat;
         class Card { public Def d; public Transform t; public MeshRenderer ring; public Rect hit; public float hover, inT, pickT = -1f, outT = -1f; public Vector3 rest; }
         readonly List<Card> cards = new();
         readonly List<Ray> rays = new();
         int lastHover = -1, touchWas = -1; float t0;
         const float CH = 0.17f, CW = CH * 520f / 720f;
 
+        Transform Eye => mr && mr.Active && mr.cam ? mr.cam.transform
+            : (Game.FlyCam.On && Game.FlyCam.Cam ? Game.FlyCam.Cam.transform : (editorCam ? editorCam.transform : null));
+
+        /// <summary>计算整排卡片中心面向玩家双眼的局部朝向（正面法线为 -Z：正 Yaw/Pitch 精确对正眼睛，Roll 恒为 0 保持顶底边水平）。</summary>
+        Quaternion ComputeFacing(Vector3 center)
+        {
+            var eye = Eye;
+            if (!eye) return Quaternion.Euler(20f, 0f, 0f);
+            Vector3 toEye = transform.InverseTransformPoint(eye.position) - center;
+            float horiz = Mathf.Sqrt(toEye.x * toEye.x + toEye.z * toEye.z);
+            if (horiz < 0.05f) return Quaternion.Euler(20f, 0f, 0f);
+            // 卡片面片正面法线是 Vector3.back (-Z)：Euler(0, yaw, 0) * Euler(+pitch, 0, 0) * (0, 0, -1)
+            // = (-sin(yaw)*cos(pitch), +sin(pitch), -cos(yaw)*cos(pitch))，精确指向 toEye
+            float yaw = Mathf.Atan2(-toEye.x, -toEye.z) * Mathf.Rad2Deg;
+            float pitch = Mathf.Clamp(Mathf.Atan2(toEye.y, horiz) * Mathf.Rad2Deg, 8f, 34f);
+            return Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(pitch, 0f, 0f);
+        }
+
+        /// <summary>按以玩家为圆心的平缓内凹弧排布全部卡片，保持左右与中间底边齐平且正面汇聚朝向玩家眼睛。</summary>
+        void LayoutFan(Quaternion rot)
+        {
+            int n = cards.Count;
+            if (n == 0) return;
+            float radius = Mathf.Max(1.45f, n * cardGap * 0.95f);
+            for (int i = 0; i < n; i++)
+            {
+                float theta = (i - (n - 1) / 2f) * (cardGap / radius);
+                Vector3 offset = new Vector3(radius * Mathf.Sin(theta), 0f, -radius * (1f - Mathf.Cos(theta)));
+                var c = cards[i];
+                c.rest = fanCenter + rot * offset;
+                if (c.t) c.t.localRotation = rot * Quaternion.Euler(0f, theta * Mathf.Rad2Deg, 0f);
+            }
+        }
+
         public void Show(IList<Def> defs)
         {
             Clear();
             int n = defs.Count;
             float readable = mr && mr.Active ? Mathf.Clamp(1f / transform.lossyScale.x, 1f, 1.44f) : 1f;
-            // 12-18：多卡放大至 0.90、2~3 张事件/奖励/终局卡进一步放大至 1.15 并微前移靠近玩家侧，让说明小字清晰好读好点
+            // 12-18：多卡放大至 0.90、2~3 张事件/奖励/终局卡放大至 1.15，面向玩家双眼平缓内凹排布
             size = (n >= 4 ? 0.90f : 1.15f) * readable;
-            float gap = (CW + (n >= 4 ? 0.011f : 0.026f)) * size;
+            cardGap = (CW + (n >= 4 ? 0.011f : 0.024f)) * size;
+            fanCenter = new Vector3(0f, n >= 4 ? 0.215f : 0.235f, n >= 4 ? -0.27f : -0.29f);
+            fanRot = ComputeFacing(fanCenter);
             for (int i = 0; i < n; i++)
             {
                 var c = new Card { d = defs[i], t = new GameObject("Card" + i).transform };
                 c.t.SetParent(transform, false);
-                float x = (i - (n - 1) / 2f) * gap;
-                // 卡片立在近边上方、往后仰一点；两侧略微转向中间（像摊在面前的一手牌）
-                c.rest = new Vector3(x, n >= 4 ? 0.215f : 0.228f, (n >= 4 ? -0.32f : -0.35f) + Mathf.Abs(x) * 0.14f);
-                c.t.localPosition = c.rest; c.t.localRotation = Quaternion.Euler(-16f, x * 36f, 0f);
                 Compose(c);
                 c.hit = new Rect(-CW / 2, -CH / 2, CW, CH);
                 c.inT = -i * 0.08f;
                 cards.Add(c);
             }
+            LayoutFan(fanRot);
+            for (int i = 0; i < cards.Count; i++) cards[i].t.localPosition = cards[i].rest;
+            hiddenByPause = false;
             t0 = Time.time; lastHover = -1;
             if (sound) sound.Cue("page");
         }
@@ -67,6 +106,7 @@ namespace WarTable.Campaign
         {
             foreach (var c in cards) if (c.t) Destroy(c.t.gameObject);
             cards.Clear();
+            hiddenByPause = false;
             PointerHitWorld = null;
         }
 
@@ -93,7 +133,15 @@ namespace WarTable.Campaign
             canvas.sortingOrder = 42;
             var label = go.GetComponent<UnityEngine.UI.Text>();
             label.font = Game.BattleHUD.LoadUIFont();
-            label.material = Game.BattleHUD.CreateUIMaterial(true);
+            // 卡片文字挂在 QCard 之后一层并遵守深度测试，绝不穿透到暂停菜单等模态浮窗前方
+            if (!cardTextMat)
+            {
+                var sh = Shader.Find("WarTable/HudUI") ?? Shader.Find("UI/Default");
+                cardTextMat = new Material(sh) { name = "M_CampaignCard_Text", renderQueue = CampaignArt.QCard + 3 };
+                if (cardTextMat.HasProperty("_ZTest"))
+                    cardTextMat.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.LessEqual);
+            }
+            label.material = cardTextMat;
             label.text = value; label.color = color; label.alignment = TextAnchor.MiddleCenter;
             label.raycastTarget = false; label.horizontalOverflow = HorizontalWrapMode.Wrap;
             label.resizeTextForBestFit = true; label.resizeTextMinSize = 23; label.resizeTextMaxSize = 48;
@@ -199,10 +247,26 @@ namespace WarTable.Campaign
         void Update()
         {
             PointerHitWorld = null;
-            if (cards.Count == 0 || owner && (owner.Paused || owner.pause && owner.pause.Captures || owner.tray && owner.tray.Grabbing)) return;
+            if (cards.Count == 0) return;
+            bool paused = owner && owner.Paused;
+            if (paused != hiddenByPause)
+            {
+                hiddenByPause = paused;
+                // 暂停菜单打开时暂时隐藏背后的战役卡片，彻底杜绝穿插与视觉干扰，关闭暂停后无损恢复
+                for (int i = 0; i < cards.Count; i++)
+                    if (cards[i].t) cards[i].t.gameObject.SetActive(!paused);
+            }
+            if (paused || (owner && (owner.pause && owner.pause.Captures || owner.tray && owner.tray.Grabbing))) return;
             float dt = Time.deltaTime;
             bool busy = false;
             foreach (var c in cards) if (c.pickT >= 0f && !c.d.repeat) busy = true;
+            // 实时轻柔对齐玩家双眼位置，无论用户坐偏或换视角，卡片始终稳稳正对玩家
+            if (!busy)
+            {
+                var targetRot = ComputeFacing(fanCenter);
+                fanRot = Quaternion.Slerp(fanRot, targetRot, 1f - Mathf.Exp(-6f * dt));
+                LayoutFan(fanRot);
+            }
             int hover = -1; bool tap = false;
             if (!busy && Time.time - t0 > 0.45f)
             {
