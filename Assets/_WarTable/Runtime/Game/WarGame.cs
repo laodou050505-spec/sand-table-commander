@@ -335,6 +335,14 @@ namespace WarTable.Game
                     if (open) { CancelSkybladeAiming(true); view?.mobaView?.ClearLandmarks(); }
                 };
                 pause.UseAlt = a => a == PauseMenu.Action.Mode && (Command != null ? !Command.Automatic : Settings.ManualCombat);   // 手动时「指挥方式」票根写「自动作战」
+                // 按当前阶段与联机状态动态隔离暂停菜单选项：战役地图/摆沙盘/联机1v1 隐藏无效的指挥方式与战速，摆沙盘期隐藏重复定位
+                pause.ShowItem = a => a switch
+                {
+                    PauseMenu.Action.Mode => (Now == Phase.Deploy || Now == Phase.Fight) && !LanSession.Linked,
+                    PauseMenu.Action.Speed => (Now == Phase.Deploy || Now == Phase.Fight) && !LanSession.Linked,
+                    PauseMenu.Action.Replace => Now != Phase.Place,
+                    _ => true
+                };
                 pause.OnEscapeOverride = () => { if (!SkybladeAiming) return false; CancelSkybladeAiming(); return true; };
                 pause.OnPick += a =>
                 {
@@ -491,6 +499,9 @@ namespace WarTable.Game
             if (!tray) return;
             if (Now != Phase.Place) repositionReturnPhase = Now;
             SetScaleMode(TrayRig.ScaleMode.Table, true);
+            if (skirmish) skirmish.Show(false);
+            if (deployGrid) deployGrid.Show(false);
+            if (campaign && campaign.Map) campaign.Map.Live = false;
             tray.Unplace();
             setupDone = false;
             placedCue = false;
@@ -710,7 +721,14 @@ namespace WarTable.Game
                             {
                                 repositionReturnPhase = null;
                                 Now = retPhase;
-                                if (retPhase == Phase.Camp && campaign && campaign.Map) campaign.Map.Live = true;
+                                // 仅当战役地图未处于战利品/补给/遗迹发卡态时恢复 Map.Live，防止军旗与远端编成表叠穿卡片
+                                if (retPhase == Phase.Camp && campaign && campaign.Map)
+                                    campaign.Map.Live = !(campaign.Cards && campaign.Cards.Showing);
+                                if (retPhase == Phase.Deploy)
+                                {
+                                    if (skirmish) skirmish.Show(SkirmishMode);
+                                    if (deployGrid) deployGrid.Show(CampaignMode && !LanSession.Linked);
+                                }
                             }
                             else if (CampaignMode && campaign) { Now = Phase.Camp; if (tutorial) tutorial.Stop(); campaign.Enter(this); if (cover) cover.SetActive(false); }
                             else Begin();
@@ -740,7 +758,8 @@ namespace WarTable.Game
                 deck.mobaMode = isMoba && (Now == Phase.Deploy || (Now == Phase.Fight && manualCmd));
                 // 联机 1v1 搜索对手期间隐藏「击鼓开战」大鼓，避免误导玩家拍鼓后被弹窗拒绝
                 deck.main = SetupPending ? ConsoleDeck.Main.Ready : Now == Phase.Deploy && !switching && !LookingForPeer && (CampaignMode || !tutorial || tutorial.AllowFight) ? ConsoleDeck.Main.Fight : ConsoleDeck.Main.None;
-                deck.eraLive = !switching && !CampaignMode && (SetupPending || Now == Phase.Deploy || Now == Phase.Over);   // 战役固定中古；保留 5 时代风格切换
+                // 联机搜索对手及联机大厅期间锁定时代切换，防止握手期间场景重建导致双端不同步
+                deck.eraLive = !switching && !CampaignMode && !LookingForPeer && !LanSession.Linked && (SetupPending || Now == Phase.Deploy || Now == Phase.Over);   // 战役固定中古；保留 5 时代风格切换
                 deck.hideEras = CampaignMode || Now == Phase.Fight;
                 deck.modeLive = inGame && !(stage && stage.Switching);
                 deck.orderLive = Now == Phase.Fight && manualCmd;   // 12-15：手动指挥时右台全军令可用

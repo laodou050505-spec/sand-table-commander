@@ -1084,9 +1084,12 @@ namespace WarTable.Game
                         : (zh ? $"已瞄准【{unitName}】：拖动划线行军，或拖向敌旗集火进攻" : $"Aiming [{unitName}]: drag to march or drop on enemy to attack");
                 }
                 string stZh = cmd.StanceShortZh(GroupName(hov.group));
+                bool isDesk = !(game.mr && game.mr.Active);
                 return deploying
-                    ? (zh ? $"已瞄准【{unitName}[{stZh}]】：拖动进军或抢占中立资源点 · [H]切姿态" : $"Aiming [{unitName}]: drag to deploy or target objectives · [H] Stance")
-                    : (zh ? $"已瞄准【{unitName}[{stZh}]】：拖至【资源点/箭楼/草丛】 · [H]切 守/潜/攻" : $"Aiming [{unitName}]: drag to objective/tower/brush · [H] Stance");
+                    ? (zh ? (isDesk ? $"已瞄准【{unitName}[{stZh}]】：拖动进军或抢占中立资源点 · [H]切姿态" : $"已瞄准【{unitName}[{stZh}]】：捏拖进军或抢占资源点 · 中台左翼切姿态")
+                          : (isDesk ? $"Aiming [{unitName}]: drag to deploy or target objectives · [H] Stance" : $"Aiming [{unitName}]: drag to deploy or capture · Center-left = Stance"))
+                    : (zh ? (isDesk ? $"已瞄准【{unitName}[{stZh}]】：拖至【资源点/箭楼/草丛】 · [H]切 守/潜/攻" : $"已瞄准【{unitName}[{stZh}]】：捏拖至【资源点/箭楼/草丛】 · 中台左翼切姿态")
+                          : (isDesk ? $"Aiming [{unitName}]: drag to objective/tower/brush · [H] Stance" : $"Aiming [{unitName}]: drag to point/tower/brush · Center-left = Stance"));
             }
 
             bool desktop = !(game.mr && game.mr.Active);
@@ -1128,8 +1131,10 @@ namespace WarTable.Game
                 {
                     urgent = true;
                     return zh
-                        ? "部分主力待命中！派兵抢占圣泉/矿脉/伐木场，攒金升本[E]与造兵[Z/X/B/M]！"
-                        : "Squads holding! Capture resource points, upgrade Tech [E] & train troops!";
+                        ? (desktop ? "部分主力待命中！派兵抢占圣泉/矿脉/伐木场，攒金升本[E]与造兵[Z/X/B/M]！"
+                                   : "部分主力待命中！捏拖蓝旗抢占圣泉/矿脉，拍中台右翼升本与右台造兵！")
+                        : (desktop ? "Squads holding! Capture resource points, upgrade Tech [E] & train troops!"
+                                   : "Squads holding! Drag blue flags to resource points, train troops on right pod!");
                 }
                 var ecoNow = battle.Moba.Economy[0];
                 if (ecoNow.TechTier < 3 && !ecoNow.UpgradingTech && ecoNow.Gold >= ecoNow.NextTechCost())

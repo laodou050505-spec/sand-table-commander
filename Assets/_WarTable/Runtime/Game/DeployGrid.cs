@@ -20,9 +20,12 @@ namespace WarTable.Game
         public WarGame game;
 
         const float Cell = 12f;   // 一格 12 码，正好放下一个 6–8 人的小队
-        // 近边两角往中间微收（0.36m），保证初期 2~4 支小队完整落在头显平视主视野内，且与中心击鼓大按钮保持安全间距
+        // 近边两角往中间微收（0.36m），并按当前沙盘缩放动态保底与中央大鼓/左侧亲临钮的安全间隙
         const float TrayZ = 0.775f, TrayX0 = 0.36f, Slot = 0.06f, PieceY = 0.012f, PickR = 0.035f;
         const int PerRow = 5;
+        float builtScale = 1f;
+        float BoardScale => game && game.board ? Mathf.Max(0.45f, game.board.lossyScale.x) : 1f;
+        float EffectiveTrayX0 => Mathf.Max(TrayX0, 0.21f / BoardScale + 0.03f);
 
         class Piece { public BlockPlan b; public Transform root; public Vector3 rest; public FigureRig rig; public MeshRenderer ring; public bool placed; }
         readonly List<Piece> pieces = new();
@@ -63,6 +66,8 @@ namespace WarTable.Game
             var cmd = game.Command;
             if (cmd == null || !game.board) return;
             var board = game.board;
+            builtScale = BoardScale;
+            float tx0 = EffectiveTrayX0;
             kit = new GameObject("CampaignPrepTray").transform; kit.SetParent(board, false);
             var stone = DeckMat("M_DeckStone"); var gilt = DeckMat("M_DeckGilt");
             var blocks = cmd.MyBlocks.ToList();
@@ -73,7 +78,7 @@ namespace WarTable.Game
             {
                 if (n <= 0) continue;
                 int r = (n + PerRow - 1) / PerRow, w = Mathf.Min(n, PerRow);
-                float len = (w - 1) * Slot + 0.06f, cx = side * (TrayX0 + (w - 1) * Slot * 0.5f), depth = 0.062f + (r - 1) * 0.06f;
+                float len = (w - 1) * Slot + 0.06f, cx = side * (tx0 + (w - 1) * Slot * 0.5f), depth = 0.062f + (r - 1) * 0.06f;
                 Prim(PrimitiveType.Cube, kit, new Vector3(cx, 0.004f, TrayZ + (r - 1) * 0.03f), new Vector3(len, 0.012f, depth), stone, "Tray");
                 Prim(PrimitiveType.Cube, kit, new Vector3(cx, 0.0105f, TrayZ + (r - 1) * 0.03f + depth * 0.5f - 0.002f), new Vector3(len, 0.0025f, 0.004f), gilt, "Trim");
             }
@@ -82,7 +87,7 @@ namespace WarTable.Game
                 var b = blocks[i];
                 int side = i < right ? -1 : 1, slot = i < right ? i : i - right;
                 var holder = new GameObject("Squad_" + b.Id + "_" + b.Troop).transform; holder.SetParent(kit, false);
-                holder.localPosition = new Vector3(side * (TrayX0 + (slot % PerRow) * Slot), PieceY, TrayZ + (slot / PerRow) * 0.06f);
+                holder.localPosition = new Vector3(side * (tx0 + (slot % PerRow) * Slot), PieceY, TrayZ + (slot / PerRow) * 0.06f);
                 Prim(PrimitiveType.Cylinder, holder, new Vector3(0, 0.0005f, 0), new Vector3(0.036f, 0.0015f, 0.036f), gilt, "Base");
                 var ring = CampaignArt.Flat(holder, "ring_1", 0.05f, new Color(1, 1, 1, 0), new Vector3(0, 0.0016f, 0), 0, CampaignArt.QTop);
                 var pf = PrefabOf(b.Troop);
@@ -184,8 +189,8 @@ namespace WarTable.Game
             return m;
         }
 
-        /// <summary>格子贴图：细金边 + 很淡的底色（运行时着色）。</summary>
-        static Texture2D Frame()
+        /// <summary>格子贴图：细金边 + 很淡的底色（运行时着色），供战役布阵与自由沙盘共用。</summary>
+        internal static Texture2D Frame()
         {
             if (frameTex) return frameTex;
             const int S = 64;
@@ -219,6 +224,7 @@ namespace WarTable.Game
         void Update()
         {
             if (!Showing) return;
+            if (held < 0 && Mathf.Abs(BoardScale - builtScale) > 0.03f) Build();
             float dt = Time.deltaTime;
             foreach (var p in pieces) SkirmishKit.Tick(p.rig, dt);
             if (game.Now != WarGame.Phase.Deploy || game.Command == null || !game.Command.Deploying) { Drop(false); return; }
@@ -233,12 +239,24 @@ namespace WarTable.Game
             UpdateAim();
         }
 
-        // 拿着棋子时：网格显示、手下那一格高亮、吸附预览圈
+        // 布阵期常亮柔和淡金战棋方格，拿起棋子时提亮并显示手下高亮格与旋转吸附圈
         void UpdateAim()
         {
-            bool show = held >= 0;
-            if (gridRoot.gameObject.activeSelf != show) gridRoot.gameObject.SetActive(show);
-            if (!show) { aim = new Vector2Int(-1, -1); aimValid = aimOnBoard = false; return; }
+            bool holding = held >= 0;
+            bool showGrid = Showing && game.Now == WarGame.Phase.Deploy;
+            if (gridRoot.gameObject.activeSelf != showGrid) gridRoot.gameObject.SetActive(showGrid);
+            if (!showGrid) { aim = new Vector2Int(-1, -1); aimValid = aimOnBoard = false; return; }
+            if (!holding)
+            {
+                aim = new Vector2Int(-1, -1); aimValid = aimOnBoard = false;
+                var idleFree = new Color(Free.r, Free.g, Free.b, 0.24f);
+                var idleBusy = new Color(Busy.r, Busy.g, Busy.b, 0.30f);
+                for (int j = 0; j < rows; j++)
+                    for (int i = 0; i < cols; i++)
+                        CampaignArt.Tint(cells[j * cols + i], Occupied(i, j, null) ? idleBusy : idleFree);
+                if (markerR) markerR.gameObject.SetActive(false);
+                return;
+            }
             var p = pieces[held];
             var blp = game.board.InverseTransformPoint(kit.TransformPoint(p.root.localPosition));
             double sx = -blp.x / BoardMap.Yard, sz = blp.z / BoardMap.Yard;
@@ -374,7 +392,7 @@ namespace WarTable.Game
             var p = pieces[held];
             p.root.localPosition = p.rest; p.root.localScale = Vector3.one;
             held = heldHand = -1;
-            if (gridRoot) gridRoot.gameObject.SetActive(false);
+            if (markerR) markerR.gameObject.SetActive(false);
             if (sound && game.sound) game.sound.Cue("stamp");
         }
 

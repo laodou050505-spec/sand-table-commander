@@ -113,6 +113,7 @@ namespace WarTable.Game
             if (!IsMobaTutorialActive) return "";
             int meritInt = moba != null ? Mathf.FloorToInt((float)moba.Merit[0]) : 0;
             int goldInt = moba != null ? Mathf.FloorToInt((float)moba.Economy[0].Gold) : 0;
+            bool xr = headset || KeyHint.Hidden;
             switch (CurrentMobaStep)
             {
                 case MobaStep.OrderSquad:
@@ -120,36 +121,52 @@ namespace WarTable.Game
                     {
                         string selName = cmd.GroupLabel(cmd.Selected[0]);
                         return zh
-                            ? $"新手教学 1/5：已选中【{selName}】！拖/右键至【西矿脉 / 中央圣泉】抢占资源点 · [K]跳过"
-                            : $"Tutorial 1/5: [{selName}] selected! Direct to [Mine / Spring] to capture · [K] Skip";
+                            ? (xr ? $"新手教学 1/5：已选中【{selName}】！指向【西矿脉 / 中央圣泉】捏合派兵抢点"
+                                  : $"新手教学 1/5：已选中【{selName}】！拖/右键至【西矿脉 / 中央圣泉】抢占资源点 · [K]跳过")
+                            : (xr ? $"Tutorial 1/5: [{selName}] selected! Point & pinch [Mine / Spring] to capture"
+                                  : $"Tutorial 1/5: [{selName}] selected! Direct to [Mine / Spring] to capture · [K] Skip");
                     }
                     return zh
-                        ? "新手教学 1/5：先点/拖左台【奇兵】或沙盘【蓝旗】抢占资源点 · [K]跳过"
-                        : "Tutorial 1/5: Tap/drag [Raider] or [Blue] flag to capture points · [K] Skip";
+                        ? (xr ? "新手教学 1/5：先拍/捏拖左台【奇兵】或沙盘【蓝旗】抢占资源点"
+                              : "新手教学 1/5：先点/拖左台【奇兵】或沙盘【蓝旗】抢占资源点 · [K]跳过")
+                        : (xr ? "Tutorial 1/5: Tap/drag [Raider] or [Blue] flag to capture points"
+                              : "Tutorial 1/5: Tap/drag [Raider] or [Blue] flag to capture points · [K] Skip");
                 case MobaStep.StartBattle:
                     return zh
-                        ? "新手教学 2/5：派兵指令已设定！拍中台红色【击鼓开战】（或按[空格]） · [K]跳过"
-                        : "Tutorial 2/5: Orders set! Press center [FIGHT] (or [Space]) to engage · [K] Skip";
+                        ? (xr ? "新手教学 2/5：派兵指令已设定！拍下中台红色【击鼓开战】"
+                              : "新手教学 2/5：派兵指令已设定！拍中台红色【击鼓开战】（或按[空格]） · [K]跳过")
+                        : (xr ? "Tutorial 2/5: Orders set! Tap center [FIGHT] drum to engage"
+                              : "Tutorial 2/5: Orders set! Press center [FIGHT] (or [Space]) to engage · [K] Skip");
                 case MobaStep.SeizeBannerOrAmbush:
                     return zh
-                        ? "新手教学 3/5：占领【圣泉/矿脉/伐木】增加军费，或进草按[H]切换[潜]静默伏击 · [K]跳过"
-                        : "Tutorial 3/5: Capture resource point for Gold, or [H] StealthHold in brush · [K] Skip";
+                        ? (xr ? "新手教学 3/5：占领【圣泉/矿脉/伐木】增加军费，或拍中台左翼切【潜】进草伏击"
+                              : "新手教学 3/5：占领【圣泉/矿脉/伐木】增加军费，或进草按[H]切换[潜]静默伏击 · [K]跳过")
+                        : (xr ? "Tutorial 3/5: Capture resource points for Gold, or tap center-left Stance for stealth ambush"
+                              : "Tutorial 3/5: Capture resource point for Gold, or [H] StealthHold in brush · [K] Skip");
                 case MobaStep.SummonReinforce:
                     return goldInt < 45
                         ? (zh
-                            ? $"新手教学 4/5：控点攒军费（{goldInt}/45金），满额拍/拖右台自主造兵或[E]升本 · [K]跳过"
-                            : $"Tutorial 4/5: Earn Gold ({goldInt}/45G) to train troops or upgrade Tech [E] · [K] Skip")
+                            ? (xr ? $"新手教学 4/5：控点攒军费（{goldInt}/45金），满额拍/拖右台造兵或拍中台右翼升本"
+                                  : $"新手教学 4/5：控点攒军费（{goldInt}/45金），满额拍/拖右台自主造兵或[E]升本 · [K]跳过")
+                            : (xr ? $"Tutorial 4/5: Earn Gold ({goldInt}/45G) to train troops on right pod or upgrade Tech"
+                                  : $"Tutorial 4/5: Earn Gold ({goldInt}/45G) to train troops or upgrade Tech [E] · [K] Skip"))
                         : (zh
-                            ? "新手教学 4/5：军费充裕！点/拖右台【步兵/枪阵/奇兵/长弓】造兵，或[E]升本 · [K]跳过"
-                            : "Tutorial 4/5: Gold ready! Train units on right pod [Z/X/B/M] or Tech [E] · [K] Skip");
+                            ? (xr ? "新手教学 4/5：军费充裕！拍/拖右台【步兵/枪阵/奇兵/长弓】造兵，或拍中台右翼升本"
+                                  : "新手教学 4/5：军费充裕！点/拖右台【步兵/枪阵/奇兵/长弓】造兵，或[E]升本 · [K]跳过")
+                            : (xr ? "Tutorial 4/5: Gold ready! Train units on right pod or tap center-right to upgrade Tech"
+                                  : "Tutorial 4/5: Gold ready! Train units on right pod [Z/X/B/M] or Tech [E] · [K] Skip"));
                 case MobaStep.CastSkyblade:
                     return moba != null && meritInt < (int)MobaState.UltimateCost
                         ? (zh
-                            ? $"新手教学 5/5：继续作战攒天剑（{meritInt}/100），满100拍/拖中台【天剑】斩巨神 · [K]跳过"
-                            : $"Tutorial 5/5: Charge Skyblade ({meritInt}/100) to stun Boss red circle · [K] Skip")
+                            ? (xr ? $"新手教学 5/5：继续作战攒天剑（{meritInt}/100），满100拍/拖中台【天剑】斩巨神"
+                                  : $"新手教学 5/5：继续作战攒天剑（{meritInt}/100），满100拍/拖中台【天剑】斩巨神 · [K]跳过")
+                            : (xr ? $"Tutorial 5/5: Charge Skyblade ({meritInt}/100) to stun Boss red circle"
+                                  : $"Tutorial 5/5: Charge Skyblade ({meritInt}/100) to stun Boss red circle · [K] Skip"))
                         : (zh
-                            ? "新手教学 5/5：天剑就绪！拍/拖【天剑圣晶】劈巨神核心/红圈打断(+40功+80金) · [K]跳过"
-                            : "Tutorial 5/5: Skyblade ready! Strike Boss core/red ring to stun (+40 Merit +80G) · [K] Skip");
+                            ? (xr ? "新手教学 5/5：天剑就绪！拍/拖【天剑圣晶】劈巨神核心/红圈打断(+40功+80金)"
+                                  : "新手教学 5/5：天剑就绪！拍/拖【天剑圣晶】劈巨神核心/红圈打断(+40功+80金) · [K]跳过")
+                            : (xr ? "Tutorial 5/5: Skyblade ready! Strike Boss core/red ring to stun (+40 Merit +80G)"
+                                  : "Tutorial 5/5: Skyblade ready! Strike Boss core/red ring to stun (+40 Merit +80G) · [K] Skip"));
                 default:
                     return "";
             }
