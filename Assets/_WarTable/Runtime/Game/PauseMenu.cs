@@ -81,6 +81,48 @@ namespace WarTable.Game
 
         GameObject stripOrig, zhTitlePlate;
         Text zhTitleText;
+        Material pauseUiMat;
+        readonly System.Collections.Generic.List<Material> ownedMats = new();
+
+        void OnDestroy()
+        {
+            foreach (var m in ownedMats) if (m) Destroy(m);
+            ownedMats.Clear();
+            if (pauseUiMat) { Destroy(pauseUiMat); pauseUiMat = null; }
+        }
+
+        /// <summary>获取暂停菜单专属最顶层 UI 材质（Queue=3260 + ZTest Always），确保暂停文字永远覆盖全场景所有 3D 物件与卡片。</summary>
+        Material PauseUiMat()
+        {
+            if (pauseUiMat) return pauseUiMat;
+            pauseUiMat = new Material(BattleHUD.CreateUIMaterial(true)) { name = "M_PauseUI_Top", renderQueue = 3260 };
+            if (pauseUiMat.HasProperty("_ZTest"))
+                pauseUiMat.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.Always);
+            return pauseUiMat;
+        }
+
+        /// <summary>将暂停面板全部纸张、月轮与票根渲染队列整体抬升至 3200+ 并开启 ZTest Always，彻底杜绝背后战役卡片或半透明特效穿透到暂停菜单前方。</summary>
+        void ElevatePanelRenderOrder()
+        {
+            if (!panel) return;
+            var map = new System.Collections.Generic.Dictionary<Material, Material>();
+            foreach (var r in panel.GetComponentsInChildren<Renderer>(true))
+            {
+                if (!r || !r.sharedMaterial) continue;
+                var src = r.sharedMaterial;
+                if (!map.TryGetValue(src, out var dst))
+                {
+                    dst = new Material(src) { name = src.name + "_PauseTop" };
+                    int q = src.renderQueue;
+                    dst.renderQueue = q < 3200 ? (q >= 3000 ? 3200 + (q - 3000) : 3200) : q;
+                    if (dst.HasProperty("_ZTest"))
+                        dst.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.Always);
+                    map[src] = dst;
+                    ownedMats.Add(dst);
+                }
+                r.sharedMaterial = dst;
+            }
+        }
 
         // 复用场景生成器的票根，已有场景和打包时重建的场景均生效。
         void BuildExitOptions()
@@ -153,9 +195,9 @@ namespace WarTable.Game
                     rt.sizeDelta = new Vector2(420f, 118f);
                     var cv = go.GetComponent<Canvas>();
                     cv.renderMode = RenderMode.WorldSpace;
-                    cv.sortingOrder = 72;
+                    cv.sortingOrder = 122;
 
-                    var uiMat = BattleHUD.CreateUIMaterial(true);
+                    var uiMat = PauseUiMat();
                     var uiFont = BattleHUD.LoadUIFont();
 
                     var bd = new GameObject("Border");
@@ -189,10 +231,10 @@ namespace WarTable.Game
                 rect.sizeDelta = new Vector2(360, 78);
                 var canvas = go.GetComponent<Canvas>();
                 canvas.renderMode = RenderMode.WorldSpace;
-                canvas.sortingOrder = 70;
+                canvas.sortingOrder = 120;
                 var text = it.label = go.GetComponent<Text>();
                 text.font = BattleHUD.LoadUIFont();
-                text.material = BattleHUD.CreateUIMaterial(true);
+                text.material = PauseUiMat();
                 text.alignment = TextAnchor.MiddleCenter;
                 text.resizeTextForBestFit = true;
                 text.resizeTextMinSize = 24;
@@ -200,6 +242,7 @@ namespace WarTable.Game
                 text.fontSize = 48;
                 text.raycastTarget = false;
             }
+            ElevatePanelRenderOrder();
         }
 
         void SetConfirmation(bool confirm)
